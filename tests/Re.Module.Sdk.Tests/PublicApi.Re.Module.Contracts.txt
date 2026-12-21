@@ -960,6 +960,7 @@ type Re.Platform.ProcessSessionSpec
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment
   property System.Collections.Generic.IReadOnlyList<System.String> Arguments
   property System.String Executable
+  property System.String StandardInput
   property System.String WorkingDirectory
 type Re.Product.ActivePartyInvite
   ctor(System.String, System.String, System.String, System.DateTimeOffset, System.Nullable<System.Int32>, System.Nullable<System.Int32>)

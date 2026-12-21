@@ -365,8 +365,11 @@ because a dotted string comparison puts `26.4-snapshot-10` before `26.4-snapshot
 
 ### 5.5 Session durability
 
-Modules are trusted in-process code, not a sandbox. A background netplay sidecar is owned by the
-durable `IProcessSessions` ledger, not by the daemon command child that started it. The child omits
+Modules are admission-controlled: bundled release members and approved official add-ons without
+guest grants run in-process, while registry modules carrying `sandbox.grants.json` run in the
+Linux x86-64 guest runtime and are refused on unqualified platforms. A background netplay sidecar
+is owned by the durable `IProcessSessions` ledger, not by the daemon command child that started it.
+The child omits
 `ROOK_NET_PARENT_PID`, so the sidecar survives the CLI, the desktop and a daemon restart. The
 record's id and pid are a durable process session. Its TTL and an explicit `party leave` are the
 lifetime bounds; `party status` resolves the record's process session id and reports a live

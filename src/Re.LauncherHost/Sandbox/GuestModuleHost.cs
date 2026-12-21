@@ -147,8 +147,19 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                 resolvedRoots[grant.Name] = resolved;
         }
 
-        var stateRoot = Path.GetFullPath(
+        var modernStateRoot = Path.GetFullPath(
             Path.Combine(_paths.Data, "module-state", manifest.Id));
+        var legacyStateRoot = Path.GetFullPath(
+            Path.Combine(_paths.Data, manifest.Id));
+        string stateRoot;
+        if (TryUseLegacyStateRoot(legacyStateRoot, modernStateRoot, out var legacyRoot))
+        {
+            stateRoot = legacyRoot;
+        }
+        else
+        {
+            stateRoot = modernStateRoot;
+        }
         var cacheRoot = Path.GetFullPath(
             Path.Combine(_paths.Cache, "module-cache", manifest.Id));
         Directory.CreateDirectory(stateRoot);
@@ -260,7 +271,7 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                 ResolveEndpointFromEnvironment = _paths.ResolveEndpointFromEnvironment,
             },
             Workspace = BuildWorkspaceSnapshot(),
-            AvailableServices = DescribeAvailableServices(),
+            AvailableServices = DescribeAvailableServices(grants),
             Origin = new GuestOriginSnapshot
             {
                 ManifestVersion = manifest.Version,
@@ -283,7 +294,8 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             _promptBridge,
             moduleId: manifest.Id,
             resolvedWritableRoots: resolvedWritableRoots,
-            writableRoots: [stateRoot, cacheRoot]);
+            writableRoots: [stateRoot, cacheRoot],
+            snapshotDirectory: moduleDirectory);
         return new GuestModuleSession(
             manifest,
             bootstrap,
@@ -317,9 +329,11 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         };
     }
 
-    private IReadOnlyList<string> DescribeAvailableServices()
+    private IReadOnlyList<string> DescribeAvailableServices(ModuleSandboxGrants grants)
     {
         var services = new List<string>();
+        if (grants.State.Count > 0 || grants.Cache.Count > 0)
+            services.Add("import-staging");
         if (_services.Find<IProcessQuery>() is not null)
             services.Add("process-query");
         if (_services.Find<IProcessSessions>() is not null)
@@ -343,7 +357,10 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         if (_services.Find<IAccountDirectory>() is not null)
             services.Add("account.directory");
         if (_services.Find<IAccountSessionBroker>() is not null)
+        {
             services.Add("account.session-broker");
+            services.Add("account.session-file");
+        }
         if (_services.Find<IJavaRuntimeProbe>() is not null)
             services.Add("java-runtime-probe");
         if (_services.Find<ILaunchWorkflow>() is not null)
@@ -471,6 +488,45 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         }
         var segments = value.Split(['/', '\\'], StringSplitOptions.None);
         return !segments.Any(segment => segment is "." or "..");
+    }
+
+    private bool TryUseLegacyStateRoot(
+        string legacyRoot,
+        string modernRoot,
+        out string selected)
+    {
+        selected = string.Empty;
+        if (Directory.Exists(modernRoot) || !Directory.Exists(legacyRoot))
+            return false;
+        try
+        {
+            var info = new DirectoryInfo(legacyRoot);
+            if (info.LinkTarget is not null
+                || (OperatingSystem.IsWindows()
+                    && (info.Attributes & FileAttributes.ReparsePoint) != 0))
+            {
+                return false;
+            }
+            // Only a direct child of the product data root is eligible; a crafted path can never
+            // widen the module's state root outside its own data area.
+            var dataRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_paths.Data));
+            if (!string.Equals(
+                    Path.GetDirectoryName(legacyRoot),
+                    dataRoot,
+                    OperatingSystem.IsWindows()
+                        ? StringComparison.OrdinalIgnoreCase
+                        : StringComparison.Ordinal))
+            {
+                return false;
+            }
+            selected = legacyRoot;
+            return true;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     private static string RequireAbsolutePath(string? value, string label)

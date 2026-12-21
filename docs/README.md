@@ -14,10 +14,10 @@ One map. Pick one route and stop when the task is clear.
 | Add a game module | [`../../rook-games/docs/adding-a-game.md`](../../rook-games/docs/adding-a-game.md) | [`game-module.md`](game-module.md), [`module-sdk.md`](module-sdk.md) |
 | Add a module or provider | [`../../rook-devkit/docs/ONBOARDING.md`](../../rook-devkit/docs/ONBOARDING.md) | [`module-sdk.md`](module-sdk.md), [`../../rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md) |
 | Work on the platform | [`architecture.md`](architecture.md), [`app-invariants.md`](app-invariants.md) | [`../workspace/README.md`](../workspace/README.md) |
-| Review the proposed module sandbox | [`module-sandbox.md`](module-sandbox.md), [terms](../CONTEXT.md) | [`sandbox-protocol.md`](sandbox-protocol.md), [`sandbox-platforms.md`](sandbox-platforms.md), [ADR index](adr/README.md) |
-| Follow module sandbox implementation | [Implementation roadmap](sandbox-roadmap.md) | [Module isolation](module-sandbox.md), [proposed performance budgets](sandbox-performance.md) |
-| Plan module startup, caching and scale tests | [Proposed performance budgets](sandbox-performance.md) | [Isolation decision](adr/0002-module-isolation.md), [current measurements](performance.md) |
-| Run the module experiments | [Sandbox lab](sandbox-lab.md) | [Proposed performance budgets](sandbox-performance.md) |
+| Review the module sandbox and guest protocol | [`module-sandbox.md`](module-sandbox.md), [terms](../CONTEXT.md) | [`sandbox-protocol.md`](sandbox-protocol.md), [`sandbox-platforms.md`](sandbox-platforms.md), [ADR index](adr/README.md) |
+| Follow module sandbox implementation | [Implementation roadmap](sandbox-roadmap.md) | [Module isolation](module-sandbox.md), [performance targets](sandbox-performance.md) |
+| Plan module startup, caching and scale tests | [Performance targets](sandbox-performance.md) | [Isolation decision](adr/0002-module-isolation.md), [current measurements](performance.md) |
+| Run the module experiments | [Sandbox lab](sandbox-lab.md) | [Performance targets](sandbox-performance.md) |
 | Work on CLI performance | [`performance.md`](performance.md) | [`native-candidates.md`](native-candidates.md), [`runbook.md`](runbook.md) |
 | Change a contract | [`../../rook-core/docs/canon.md`](../../rook-core/docs/canon.md) | [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md), [`../../rook-core/docs/adr/`](../../rook-core/docs/adr/) |
 | Check host/module compatibility | [`compatibility-matrix.md`](compatibility-matrix.md) | [`COMPATIBILITY.md`](COMPATIBILITY.md), [`module-schema.md`](module-schema.md), [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md) |

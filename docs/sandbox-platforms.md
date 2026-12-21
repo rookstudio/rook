@@ -1,11 +1,12 @@
 # Qualifying sandbox profiles
 
-Status: proposed, no profile qualified · Owner: rook · Read next: [Module isolation](module-sandbox.md)
+Status: Linux x86-64 managed profile implemented and qualified for guest placement; Windows, macOS and component profiles remain unqualified · Owner: rook · Read next: [Module isolation](module-sandbox.md)
 
 The [guest protocol](sandbox-protocol.md) remains identical across platforms. Each adapter must
 establish the required guarantees before any package-controlled code, loader initializer, compiler
-input or configuration reaches the runner. These are engineering targets, not platform support
-claims. See [current platforms](../STATUS.md).
+input or configuration reaches the runner. Only the Linux x86-64 managed profile is currently
+qualified for production guest placement; the other profiles are engineering targets, not platform
+support claims. See [current platforms](../STATUS.md) and [known gaps](known-gaps.md).
 
 ## Qualification precedes feature migration
 
@@ -274,8 +275,8 @@ host. A guest reporting a refusal is insufficient evidence.
 Include a successful control for every denial, verify identical policy verdicts across adapters
 and fuzz bounded decoders independently. Preserve denial codes and redacted host observations as
 CI artifacts. Requalify after runtime, kernel, OS, runner or policy changes, recording the exact
-patch. The current lab uses bubblewrap namespaces only; its timing is not a qualification result.
-Report absent hardware as unverified.
+patch. The separate `tools/Re.SandboxLab` experiment uses bubblewrap namespaces only; its timing is not a
+qualification result. Report absent hardware as unverified.
 
 The Linux x86-64 hostile-guest harness `scripts/check-sandbox-hostile.sh` runs static hostile
 fixtures through the real helper under delegated systemd and records
@@ -284,8 +285,10 @@ fixtures through the real helper under delegated systemd and records
 perf/userfaultfd/keys, module/kexec/ioctl paths, ptrace/process_vm, pidfd/kill(1,0), chroot,
 fd/env/capability/securebits/rlimit state, W^X, scratch bound and private-PID proc visibility),
 concurrent output-flood rounds, and timeout/churn/cancel kill-and-reap rounds with cgroup
-cleanup and untouched host canaries. It is native guest evidence; managed module admission
-must still pass the same battery after its contract adapter lands.
+cleanup and untouched host canaries. It is native guest evidence and is complemented by the real
+managed guest-module worker path; Windows/macOS still have no qualified profile and refuse guest
+placement. The command-mode helper smoke (`scripts/check-sandbox-command-mode.sh`) exercises a
+confined process session and also requires a delegated cgroup service.
 
 The managed-runtime and protocol layers have their own real-process harnesses:
 `scripts/check-sandbox-hostile-worker.sh` runs 137 hostile checks inside a self-contained

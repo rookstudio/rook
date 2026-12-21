@@ -26,8 +26,9 @@ renumbering of 9 and 10.
 
 Invariant 6 is the enforced half of a narrower claim: contributed prompts and questions go through
 the kernel's `QuestionChannel`, and `SurfaceContractTests` proves that path. The host does not stop
-a plugin from calling `Console.WriteLine` or reading `Environment` directly; that remains part of
-"trusted code, not a sandbox" in [`security.md`](security.md).
+an in-process plugin from calling `Console.WriteLine` or reading `Environment` directly; that
+remains trusted code, while registry modules carrying `sandbox.grants.json` are placed in the Linux
+x86-64 guest runtime when qualified. See [`security.md`](security.md).
 
 ## Structural rules
 
@@ -36,8 +37,11 @@ a plugin from calling `Console.WriteLine` or reading `Environment` directly; tha
   payloads, commands and launch branches live with its module in `rook-games`. Optional providers
   come from `rook-modules`.
 - **Direction.** `rook-core` never references `rook`. `rook` may reference core contracts.
-- **Modules are trusted code.** Signatures and manifests control admission, not process isolation.
-  The limitation is restated in [`security.md`](security.md).
+- **Module admission and placement are separate.** Signatures and manifests control admission, not
+  process isolation. Bundled release members and approved official add-ons without guest grants run
+  in-process as trusted code; registry modules carrying `sandbox.grants.json` run in the Linux
+  x86-64 guest runtime and are refused on unqualified platforms. The boundary and its limits are
+  restated in [`security.md`](security.md).
 - **Declarations, not UI branches.** Commands, forms, game workspaces and payloads are generated
   from module declarations. A new game must not require a desktop page or a core command group.
 - **Durable effects.** Filesystem, network and process effects cross the kernel's declared,

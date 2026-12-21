@@ -963,6 +963,12 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
                 StringComparison.Ordinal) ||
             !SequenceEqual(supplied.ReadOnlyRoots, canonical.ReadOnlyRoots) ||
             !SequenceEqual(supplied.WritableRoots, canonical.WritableRoots) ||
+            supplied.Mode != canonical.Mode ||
+            !SequenceEqual(supplied.Arguments, canonical.Arguments) ||
+            !string.Equals(
+                supplied.WorkingDirectory,
+                canonical.WorkingDirectory,
+                StringComparison.Ordinal) ||
             !EnvironmentEqual(supplied.Environment, canonical.Environment))
             return false;
         return supplied.Probe.IsAvailable && canonical.Probe.IsAvailable;

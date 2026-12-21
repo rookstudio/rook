@@ -108,7 +108,7 @@ internal sealed record ModuleListInput(
     Execution = CommandExecution.ReadOnly,
     Description =
         "Read one installed module's manifest, trust evidence and declared games. The audit path "
-        + "does not load the module assembly or call Register.",
+        + "does not load the module assembly or call Configure.",
     Examples = new[] { "rl module show example-game", "rl --json module show example-provider" })]
 internal sealed class ModuleShowCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleShowInput>(service, "module.show");
@@ -123,7 +123,7 @@ internal sealed record ModuleShowInput(
     Execution = CommandExecution.ReadOnly,
     Description =
         "Verify every installed module's manifest digest and signature against the deployment "
-        + "trust policy without loading module code or calling Register. Report the evidence "
+        + "trust policy without loading module code or calling Configure. Report the evidence "
         + "actually verified: unsigned, digest-only or signed, plus declared permissions. A "
         + "finding means the next startup will refuse that module; use 'rl doctor' for loadability "
         + "and startup diagnostics.",
@@ -192,9 +192,9 @@ internal sealed record ModuleNewInput(
     Execution = CommandExecution.ReadOnly,
     Description =
         "Print the embedded module.json JSON Schema (draft 2020-12) to stdout, or write the same "
-        + "bytes with --output. The document describes manifest schema versions 1 through 4, "
-        + "including fields, required-versus-optional behavior, enums and token patterns. Use "
-        + "--json for the typed payload carrying the manifest schema versions, dialect and path.",
+        + "bytes with --output. The document describes manifest schema 5 exactly, including "
+        + "fields, required-versus-optional behavior, enums and token patterns. Use --json for "
+        + "the typed payload carrying the manifest schema version, dialect and path.",
     Examples = new[]
     {
         "rl module schema",
@@ -211,8 +211,9 @@ internal sealed record ModuleSchemaInput(
     string? Output = null);
 
 /// <summary>Shows or prints the noun-scoped sandbox.grants.json declaration schema without
-/// loading module code. The declaration is not authority: the current launcher still runs trusted
-/// in-process modules and grants are declarations for the future guest host.</summary>
+/// loading module code. The declaration is not self-granted authority: the host resolves its
+/// values and applies its consent policy, and registry modules declaring grants run in the
+/// Linux x86-64 guest runtime when available.</summary>
 [Payload(typeof(ModuleGrantsView))]
 [Command("re.modules/module.grants", Summary = "Show a module's declared sandbox grants",
     Execution = CommandExecution.ReadOnly,
@@ -220,8 +221,10 @@ internal sealed record ModuleSchemaInput(
         "Read one module's optional sandbox.grants.json declaration without loading its assembly. "
         + "Report the declared grant count and noun-scoped summary lines, or use --schema to print "
         + "the embedded module-grants JSON Schema (draft 2020-12) to stdout or write the same bytes "
-        + "with --schema --output. The declaration is not authority: the current launcher still runs "
-        + "trusted in-process modules, and grants are declarations for the future guest host.",
+        + "with --schema --output. The declaration is not self-granted authority: the host resolves "
+        + "declared paths, targets and origins and asks for approval where required. Registry "
+        + "modules carrying the declaration run in the Linux x86-64 guest runtime when available; "
+        + "unqualified platforms refuse guest placement instead of loading them in-process.",
     Examples = new[]
     {
         "rl module grants ./Acme.Game",
@@ -251,8 +254,11 @@ internal sealed record ModuleGrantsInput(
         + "writable user module root. The package is staged and validated data-only: manifest, "
         + "trust policy, revocation, assembly ABI, entry metadata, declared dependencies and "
         + "sealed file tree. No package code executes during installation. Only a package that "
-        + "passes inspection becomes installed; the next launcher startup loads it as trusted "
-        + "in-process code. Bundled modules cannot be replaced this way.",
+        + "passes inspection becomes installed; the next launcher startup places it according to "
+        + "admission policy. Registry modules carrying sandbox.grants.json run in the Linux x86-64 "
+        + "guest runtime when available; unqualified platforms refuse guest placement instead of "
+        + "loading them in-process. Bundled release members and approved official add-ons run as "
+        + "trusted in-process code, and bundled modules cannot be replaced this way.",
     Examples = new[]
     {
         "rl module install ./Re.Sample.ExternalModule",
@@ -278,11 +284,11 @@ internal sealed record ModuleInstallInput(
     Execution = CommandExecution.LongRunning,
     Description =
         "Validate and install a package over the currently installed module with the same id. "
-        + "Validation runs the package's module initialization inside this process, exactly as "
-        + "startup would; update only from sources you trust. The previous directory is retained "
-        + "as a rollback point. The update is atomic: a package that fails the startup loader "
-        + "leaves the old module bootable. Use 'rl module verify' before updating when you want a "
-        + "check that does not execute package code.",
+        + "Validation is data-only: manifest, trust policy, revocation, assembly ABI, entry "
+        + "metadata, declared dependencies and sealed file tree are inspected without executing "
+        + "package code. The previous directory is retained as a rollback point. The update is "
+        + "atomic: a package that fails inspection leaves the old module bootable. Use "
+        + "'rl module verify' before updating when you want a separate check.",
     Examples = new[]
     {
         "rl module update ./Re.Sample.ExternalModule",
@@ -390,9 +396,9 @@ internal sealed record ModuleCheckInput(
     Execution = CommandExecution.LongRunning,
     Description =
         "Publish a module project for a runtime identifier, strip host-owned assemblies, write "
-        + "provenance.json, optionally sign the manifest with a version-4 ECDSA signature, and "
-        + "write a deterministic module archive. This is the authoring path: it invokes dotnet "
-        + "publish, but never loads the module or installs the package.",
+        + "provenance.json, optionally sign the manifest with a canonical version-6 ECDSA "
+        + "descriptor signature, and write a deterministic module archive. This is the authoring "
+        + "path: it invokes dotnet publish, but never loads the module or installs the package.",
     Examples = new[]
     {
         "rl module pack ./Acme.Game",
@@ -518,7 +524,7 @@ internal sealed record ModuleRegistryVerifyInput(
     Description =
         "Validate one child registry source before signing or publishing it: every modules/*.json "
         + "entry must have a local package archive whose sha256, manifest id/version/kind, host API, "
-        + "dependencies, ABI, provenance and version-4 signature agree. Host-owned assemblies, PDBs, "
+        + "dependencies, ABI, provenance and version-6 signature agree. Host-owned assemblies, PDBs, "
         + "XML files and unlisted archives are refused. No package code is loaded.",
     Examples = new[]
     {

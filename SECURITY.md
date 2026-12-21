@@ -18,17 +18,39 @@ We will acknowledge reports within 5 business days and keep you informed of prog
 
 ## Scope
 
-The interesting surface here is the trust model for kernel-mediated effects: declared-effect
-refusal, secrets scoping, and the launch path. The kernel enforces those invariants by test
-(`docs/app-invariants.md`, "Kernel invariants") — a report that an invariant does not hold is a kernel bug
-regardless of which plugin exercised it. OS-level confinement is not enforced: a module runs with
-the launcher user's filesystem, network and process privileges.
+The interesting surface here is module admission, the guest sandbox boundary, host-owned
+capabilities, secrets scoping and the launch path. Admission is enforced by exact manifest schema
+5, package format 2, signature version 6 descriptors, the protected release inventory, the signed
+official add-on snapshot, per-domain revocation and the data-only package inspector; a report that
+one of those invariants does not hold is a security bug regardless of which module exercised it.
 
-Third-party modules can be installed and loaded. They are trusted in-process code: manifest
-signatures and digests are admission control, but there is no sandbox and no per-module hot unload.
-A running daemon can swap a whole module generation and unload the previous collectible context;
-that is lifetime management and best-effort GC, not revocation. Reports that assume an isolated
-plugin runtime are about a mechanism that does not exist.
+Bundled release members and approved official add-ons admitted without guest placement run
+in-process with the launcher user's filesystem, network and process privileges. Manifest signatures
+and digests are admission control, not isolation, and there is no per-module hot unload. A running
+daemon can swap a whole module generation and unload the previous collectible context; that is
+lifetime management and best-effort GC, not revocation.
+
+Registry modules carrying `sandbox.grants.json` are placed in the Linux x86-64 guest runtime
+(fresh confined worker through the native helper, private mount root, namespaces, Landlock,
+seccomp, delegated cgroup v2 limits and rlimits) when the host controls are available and the
+grant declaration is approved per profile. On unqualified platforms (including Windows and macOS)
+or when a required control is unavailable, guest placement is refused with `sandbox.unavailable`
+and never falls back to in-process loading. Registry modules without accepted placement are
+refused.
+
+The guest boundary has documented limits: no in-flight storage/filesystem quota (post-dispatch
+budget checks only; concurrent overrun is possible), a restricted process-helper syscall allowlist
+(no network, no `kill(2)`; some JVM features may fail), a 2 GiB guest HTTP streaming cap, guest
+contributions not yet supported (`accountProvider`, `shareGame`, `launchExtension`,
+`storeIntegration`, `attachment`, `daemonHandler`), and no migration of old in-process SQLite
+module state. Game modules not yet guest-migrated (`minecraft`, `terraria`, `rimworld`, `hytale`,
+`drg`, `drg-mint`) and approved official add-ons without grants continue under existing
+official-add-on/in-process rules. An approved game process is trusted as the user. The full model
+and residual gaps are in [`rook/docs/security.md`](https://github.com/rookstudio/rook/blob/main/docs/security.md),
+[`rook/docs/known-gaps.md`](https://github.com/rookstudio/rook/blob/main/docs/known-gaps.md) and
+[`rook/docs/module-sandbox.md`](https://github.com/rookstudio/rook/blob/main/docs/module-sandbox.md).
+Reports that assume an isolated runtime for a module not admitted as a guest are about a mechanism
+that is not present for that module.
 
 ## Supported versions
 

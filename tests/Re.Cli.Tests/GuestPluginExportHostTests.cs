@@ -373,7 +373,8 @@ public sealed class GuestPluginExportHostTests
                 {
                     ["state"] = state,
                 },
-                writableRoots: [state]);
+                writableRoots: [state],
+                confineProcessSession: spec => spec);
 
             var stateSpec = ProcessSessionJson(stateLauncher, state, new Dictionary<string, string>());
             var noConsent = await Call(bridge, "process-session.start", stateSpec);
@@ -600,7 +601,8 @@ public sealed class GuestPluginExportHostTests
         GuestBootstrapConfig bootstrap,
         ISandboxModuleDispatcher dispatcher,
         string writableRoot,
-        ModuleServices? services = null)
+        ModuleServices? services = null,
+        Func<ProcessSessionSpec, ProcessSessionSpec?>? confineProcessSession = null)
     {
         var grants = new ModuleSandboxGrants(
             [new SandboxStorageGrant("state", 1 << 20)],
@@ -638,7 +640,8 @@ public sealed class GuestPluginExportHostTests
             promptBridge: false,
             moduleId: manifest.Id,
             resolvedWritableRoots: resolvedWritableRoots,
-            writableRoots: [writableRoot]);
+            writableRoots: [writableRoot],
+            confineProcessSession: confineProcessSession ?? (spec => spec));
         return new GuestModuleSession(manifest, bootstrap, launch, dispatcher, "Signed", bridge);
     }
 
@@ -658,7 +661,8 @@ public sealed class GuestPluginExportHostTests
         IEnumerable<string> ownedGames,
         IReadOnlyDictionary<string, string>? resolvedRoots = null,
         IReadOnlyDictionary<string, string>? resolvedWritableRoots = null,
-        IReadOnlyList<string>? writableRoots = null)
+        IReadOnlyList<string>? writableRoots = null,
+        Func<ProcessSessionSpec, ProcessSessionSpec?>? confineProcessSession = null)
     {
         ModuleSandboxGrants.TryParse(grantsJson, out var grants, out var error)
             .Should().BeTrue(error);
@@ -670,7 +674,8 @@ public sealed class GuestPluginExportHostTests
             prompt: null,
             promptBridge: false,
             resolvedWritableRoots: resolvedWritableRoots,
-            writableRoots: writableRoots);
+            writableRoots: writableRoots,
+            confineProcessSession: confineProcessSession);
     }
 
     private static Task<SandboxHostCallOutcome> Call(

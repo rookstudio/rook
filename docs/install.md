@@ -9,8 +9,10 @@ Status: current · Owner: rook · Read next: [runbook.md](runbook.md)
 A release tarball is a self-contained Linux x86-64 archive containing `rl`, its native libraries
 (`libSkiaSharp.so`, `libe_sqlite3.so`) beside it, `rl-complete`, `release-inventory.json`, its
 bundled `modules/` — `library`, `library.local`, `sharing` and the Linux-only `proton` —
-`sdk-feed/`, the passive help seed `catalog/v1/read-models/command-surface.json` and the prototype
-confinement helper `native/rook-sandbox`. Games, the optional `accounts` module, account providers
+`sdk-feed/`, the passive help seed `catalog/v1/read-models/command-surface.json`, and the
+Linux x86-64 guest runtime assets: the `native/rook-sandbox` helper and the
+`sandbox/worker/Re.Sandbox.Worker` and `sandbox/module-worker/Re.Sandbox.ModuleWorker`
+bootstraps. Games, the optional `accounts` module, account providers
 and other registry modules are separate packages and are not in the launcher archive. No system
 .NET runtime is required.
 
@@ -228,7 +230,8 @@ without consulting `SHA256SUMS` or its signature.
 
 Download the archive, checksum list and signature from the latest release, then use the installer
 from the matching release tag. The release archive contains `rl`, `rl-complete`, `libSkiaSharp.so`,
-`libe_sqlite3.so`, `release-inventory.json`, `modules/`, `sdk-feed/`, `catalog/` and `native/rook-sandbox`, not the installer:
+`libe_sqlite3.so`, `release-inventory.json`, `modules/`, `sdk-feed/`, `catalog/`, `native/rook-sandbox`,
+`sandbox/worker/Re.Sandbox.Worker` and `sandbox/module-worker/Re.Sandbox.ModuleWorker`, not the installer:
 
 ```bash
 base=https://github.com/rookstudio/rook/releases/latest/download
@@ -291,9 +294,9 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 The manual path does not check `SHA256SUMS.sig`; the installer does. Keep the native libraries,
-bundled `modules/`, `sdk-feed/`, `catalog/` and `native/rook-sandbox` beside the executable; a copied
-lone binary is not a complete install. `rl` discovers those modules relative to the executable's real
-path, so a symlink is safe.
+bundled `modules/`, `sdk-feed/`, `catalog/`, `native/rook-sandbox` and `sandbox/` beside the
+executable; a copied lone binary is not a complete install. `rl` discovers those modules relative
+to the executable's real path, so a symlink is safe.
 Game modules are installed separately into `$XDG_DATA_HOME/rook/user-modules`; that directory
 lives outside both install roots and survives reinstall and upgrade.
 

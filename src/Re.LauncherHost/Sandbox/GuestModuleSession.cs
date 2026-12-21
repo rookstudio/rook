@@ -347,6 +347,19 @@ internal sealed class GuestModuleSession
                 return;
         }
 
+        // State and cache roots are module-owned writable areas, so game diagnostic, capture and
+        // save results under them are legitimate results of a read operation. Symlink components
+        // and path-type mismatches were already rejected above.
+        foreach (var root in Launch.ResolvedWritableRoots.Values
+                     .Concat(Launch.HostWritableRoots))
+        {
+            if (string.IsNullOrWhiteSpace(root) || !TryResolveNoSymlink(root))
+                continue;
+            var fullRoot = Path.GetFullPath(root);
+            if (Directory.Exists(fullRoot) && IsContainedUnder(fullRoot, full))
+                return;
+        }
+
         throw new GuestModuleFailure(
             "guest.invalid-result",
             $"The guest {label} path is outside the module's granted roots.");
@@ -848,17 +861,8 @@ internal sealed class GuestModuleSession
         return null;
     }
 
-    private static bool IsSafeSnapshotTarget(string target, IReadOnlyList<string> roots)
-    {
-        if (Path.IsPathRooted(target))
-            return Path.IsPathFullyQualified(target) && IsUnderAnyGrantedRoot(target, roots);
-        foreach (var segment in target.Split(['/', '\\'], StringSplitOptions.None))
-        {
-            if (segment is "." or "..")
-                return false;
-        }
-        return true;
-    }
+    private static bool IsSafeSnapshotTarget(string target, IReadOnlyList<string> roots) =>
+        Path.IsPathFullyQualified(target) && IsUnderAnyGrantedRoot(target, roots);
 
     private static bool IsExistingDirectoryUnderGrantedRoot(
         string path,
@@ -1686,6 +1690,12 @@ internal sealed class GuestModuleSession
             throw new GuestModuleFailure(
                 "sandbox.unavailable",
                 $"The guest module worker could not be dispatched: {exception.Message}");
+        }
+        finally
+        {
+            // Each dispatch is a fresh confined worker; any response streams it abandoned must
+            // be closed before the worker's host-call scope goes away.
+            _hostServices.CloseHttpContinuations();
         }
         EnsureStorageBudget();
         if (!result.Succeeded)

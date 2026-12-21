@@ -1,6 +1,16 @@
 using System.Collections.Immutable;
+using System.Text;
 
 namespace Re.Platform.Local.Sandbox;
+
+/// <summary>Launch shape for one helper request: the default closed worker protocol or the
+/// confined command mode that executes a bounded argument vector under the same namespaces,
+/// mount root, Landlock, seccomp and cgroup limits.</summary>
+internal enum SandboxLaunchMode
+{
+    Worker = 0,
+    Command = 1,
+}
 
 /// <summary>Closed host-owned launch request for one worker. The guest never supplies this
 /// object: executable, runtime root, read-only roots and environment are release/host choices.</summary>
@@ -13,6 +23,16 @@ internal sealed record SandboxLaunchRequest(
     /// <summary>Host-owned writable roots (module state/cache directories) mounted read-write
     /// with no execute permission and confined by Landlock write/create/remove/read rules.</summary>
     public ImmutableArray<string> WritableRoots { get; init; } = ImmutableArray<string>.Empty;
+
+    /// <summary>Worker by default; command mode additionally carries a bounded argument vector
+    /// and working directory and permits execution from declared writable roots.</summary>
+    public SandboxLaunchMode Mode { get; init; } = SandboxLaunchMode.Worker;
+
+    /// <summary>Bounded argument vector for command mode (argv[1..]). Must stay empty for workers.</summary>
+    public ImmutableArray<string> Arguments { get; init; } = ImmutableArray<string>.Empty;
+
+    /// <summary>Canonical absolute working directory for command mode, inside a declared root.</summary>
+    public string? WorkingDirectory { get; init; }
 }
 
 /// <summary>A validated host-side launch plan. It records the inputs and control evidence bound
@@ -28,6 +48,15 @@ internal sealed record SandboxLaunchPlan(
 {
     /// <summary>Validated host-owned writable roots carried into the helper request.</summary>
     public ImmutableArray<string> WritableRoots { get; init; } = ImmutableArray<string>.Empty;
+
+    /// <summary>Validated launch mode carried into the helper request.</summary>
+    public SandboxLaunchMode Mode { get; init; } = SandboxLaunchMode.Worker;
+
+    /// <summary>Validated command argument vector (empty for workers).</summary>
+    public ImmutableArray<string> Arguments { get; init; } = ImmutableArray<string>.Empty;
+
+    /// <summary>Validated command working directory (null for workers).</summary>
+    public string? WorkingDirectory { get; init; }
 }
 
 /// <summary>Fail-closed plan result. Refusals are never accompanied by a plan.</summary>
@@ -77,6 +106,70 @@ internal static class LinuxSandboxPlanner
         ArgumentNullException.ThrowIfNull(request);
 
         var refusals = ImmutableArray.CreateBuilder<SandboxRefusal>();
+        var commandMode = request.Mode == SandboxLaunchMode.Command;
+        if (request.Mode is not (SandboxLaunchMode.Worker or SandboxLaunchMode.Command))
+            refusals.Add(new(
+                SandboxRefusalReason.PlanInvalid,
+                "launch mode is invalid"));
+        if (!commandMode &&
+            (!request.Arguments.IsDefaultOrEmpty || request.WorkingDirectory is not null))
+            refusals.Add(new(
+                SandboxRefusalReason.PlanInvalid,
+                "worker plans cannot carry command fields"));
+        var arguments = ImmutableArray<string>.Empty;
+        if (commandMode && !request.Arguments.IsDefaultOrEmpty)
+        {
+            if (request.Arguments.Length > SandboxHelperProtocol.MaximumArgumentCount)
+            {
+                refusals.Add(new(
+                    SandboxRefusalReason.PlanInvalid,
+                    "command argument count is out of range"));
+            }
+            else
+            {
+                foreach (var argument in request.Arguments)
+                {
+                    if (argument is null ||
+                        Encoding.UTF8.GetByteCount(argument) >
+                        SandboxHelperProtocol.MaximumArgumentLength ||
+                        argument.Any(character => character < ' ' || character == '\x7f'))
+                    {
+                        refusals.Add(new(
+                            SandboxRefusalReason.PlanInvalid,
+                            "command argument is invalid"));
+                    }
+                }
+
+                arguments = [.. request.Arguments];
+            }
+        }
+
+        var workingDirectory = string.Empty;
+        if (commandMode)
+        {
+            if (request.WorkingDirectory is null ||
+                request.WorkingDirectory.Length >
+                SandboxHelperProtocol.MaximumPathLength)
+            {
+                refusals.Add(new(
+                    SandboxRefusalReason.PlanInvalid,
+                    "command working directory is missing or too long"));
+            }
+            else if (TryValidateRoot(
+                         request.WorkingDirectory,
+                         out var normalizedWorkingDirectory,
+                         out var workingDirectoryDetail,
+                         "working directory"))
+            {
+                workingDirectory = normalizedWorkingDirectory;
+            }
+            else
+            {
+                refusals.Add(new(
+                    SandboxRefusalReason.PlanInvalid,
+                    $"working directory {workingDirectoryDetail}"));
+            }
+        }
 
         var runtimeValid = false;
         var runtimeNormalized = string.Empty;
@@ -102,7 +195,7 @@ internal static class LinuxSandboxPlanner
             refusals.Add(new(SandboxRefusalReason.ExecutableInvalid, executableDetail));
         }
 
-        if (executableValid && runtimeValid &&
+        if (!commandMode && executableValid && runtimeValid &&
             !IsSameOrWithin(runtimeNormalized, executableNormalized))
             refusals.Add(new(
                 SandboxRefusalReason.ExecutableInvalid,
@@ -206,9 +299,39 @@ internal static class LinuxSandboxPlanner
             }
         }
 
-        refusals.AddRange(DotnetDiagnosticsEnvironment.Validate(
-            request.Environment,
-            runtimeValid ? runtimeNormalized : null));
+        if (commandMode)
+        {
+            if (executableValid &&
+                !normalizedRoots.Exists(root => IsSameOrWithin(root, executableNormalized)) &&
+                !normalizedWritableRoots.Exists(root =>
+                    IsSameOrWithin(root, executableNormalized)))
+            {
+                refusals.Add(new(
+                    SandboxRefusalReason.ExecutableInvalid,
+                    "executable must be inside a declared read-only or writable root"));
+            }
+
+            if (workingDirectory.Length > 0 &&
+                !normalizedRoots.Exists(root =>
+                    IsSameOrWithin(root, workingDirectory)) &&
+                !normalizedWritableRoots.Exists(root =>
+                    IsSameOrWithin(root, workingDirectory)))
+            {
+                refusals.Add(new(
+                    SandboxRefusalReason.PlanInvalid,
+                    "working directory must be inside a declared read-only or writable root"));
+            }
+
+            refusals.AddRange(SandboxCommandEnvironment.Validate(
+                request.Environment,
+                runtimeValid ? runtimeNormalized : null));
+        }
+        else
+        {
+            refusals.AddRange(DotnetDiagnosticsEnvironment.Validate(
+                request.Environment,
+                runtimeValid ? runtimeNormalized : null));
+        }
 
         var probe = LinuxSandboxProbe.Evaluate(snapshot, profile);
         refusals.AddRange(probe.Refusals);
@@ -227,6 +350,9 @@ internal static class LinuxSandboxPlanner
             probe)
         {
             WritableRoots = [.. normalizedWritableRoots],
+            Mode = request.Mode,
+            Arguments = arguments,
+            WorkingDirectory = commandMode ? workingDirectory : null,
         };
         return new SandboxPlanResult(plan, ImmutableArray<SandboxRefusal>.Empty);
     }
@@ -234,7 +360,7 @@ internal static class LinuxSandboxPlanner
     private static SandboxPlanResult Refused(ImmutableArray<SandboxRefusal> refusals) =>
         new(null, refusals);
 
-    private static bool TryValidateRoot(
+    internal static bool TryValidateRoot(
         string? path,
         out string normalized,
         out string detail,
@@ -284,7 +410,7 @@ internal static class LinuxSandboxPlanner
         return true;
     }
 
-    private static bool TryValidateExecutable(
+    internal static bool TryValidateExecutable(
         string? path,
         out string normalized,
         out string detail)
@@ -348,10 +474,11 @@ internal static class LinuxSandboxPlanner
         return true;
     }
 
-    private static bool TryNormalizeAbsolute(string? path, out string normalized)
+    internal static bool TryNormalizeAbsolute(string? path, out string normalized)
     {
         normalized = string.Empty;
         if (string.IsNullOrWhiteSpace(path) ||
+            path.Length > SandboxHelperProtocol.MaximumPathLength ||
             path.Contains('\0') ||
             !Path.IsPathFullyQualified(path))
             return false;
@@ -373,7 +500,7 @@ internal static class LinuxSandboxPlanner
     /// <summary>Walks every component below the filesystem root and refuses link
     /// indirection. The native helper enforces the same rule before mounting or applying
     /// Landlock rules, so a parent-directory swap cannot redirect a later open.</summary>
-    private static bool HasSymlinkComponent(string normalized)
+    internal static bool HasSymlinkComponent(string normalized)
     {
         var root = Path.GetPathRoot(normalized);
         if (string.IsNullOrEmpty(root))
@@ -405,7 +532,7 @@ internal static class LinuxSandboxPlanner
         return false;
     }
 
-    private static bool IsSameOrWithin(string parent, string child)
+    internal static bool IsSameOrWithin(string parent, string child)
     {
         var relative = Path.GetRelativePath(parent, child);
         return relative == "." ||

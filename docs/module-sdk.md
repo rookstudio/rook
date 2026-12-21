@@ -1,6 +1,6 @@
 # External module SDK
 
-Status: current · Owner: rook · Read next: [game-module.md](game-module.md), [proposed guest contract](sandbox-protocol.md)
+Status: current · Owner: rook · Read next: [game-module.md](game-module.md), [guest protocol](sandbox-protocol.md)
 
 `Re.Module.Contracts` is the contract assembly and package. It owns the module entry contract
 (`ILauncherModule`, `IModuleConfiguration`, `ModuleCommandGroup`, `ModuleServices`, `ModuleOptions`,
@@ -17,13 +17,17 @@ implementation dependency. The host runtime, product workflows and test harness 
 launcher and in `Re.Module.Testing`, never in the SDK package. The Steam toolkit remains
 provider-owned under `rook-modules/libs/Re.Steam`.
 
-It is a **compile and shape boundary**, not a sandbox. Modules are trusted startup code:
-registration/configuration, product contributions and plugin activation run in the host process.
-`ModuleExecution.Isolated` and the self-hosted worker protocol were removed at contract 5; the only
-accepted execution declaration is `in-process`. Signed manifests, canonical descriptor v6,
-package format 2 and the release inventory decide which release-member bytes the host admits, not
-what an executing module is allowed to do. External executable packages are guest-only and are not
-opened as an unconfined fallback. Secrets and configuration are attenuated per plugin; see
+It is a **compile and shape boundary**, not a sandbox by itself. Manifest `execution` accepts only
+`in-process` (or absent/empty); `ModuleExecution.Isolated`, `RL_MODULE_WORKER` and the legacy
+self-hosted worker protocol were removed at contract 5. Execution placement is host-owned: bundled
+release members and approved official add-ons without guest grants run in-process; registry modules
+carrying `sandbox.grants.json` are placed in the Linux x86-64 guest runtime when its controls and
+per-profile grant approval are present; on unqualified platforms (Windows/macOS) or missing
+controls guest placement fails closed with `sandbox.unavailable` and never falls back in-process;
+registry modules without accepted placement are refused. Signed manifests, canonical descriptor
+v6, package format 2, the release inventory and the official-addon snapshot decide which bytes the
+host admits, not what an executing in-process module is allowed to do. Guest modules run through
+the confined worker and host-call bridge; secrets and configuration are attenuated per plugin. See
 [`security.md`](security.md).
 
 ## Status
@@ -141,8 +145,9 @@ A module still implements `ILauncherModule`; a game contributes one `IGameStatus
 exactly as a first-party module does. The SDK exists so an author does not have to reference
 `Re.Cli.App`, `Re.Modules` loader internals or the GUI. An extension module can depend on
 `Re.Module.Contracts` alone; a game module that opens kernel sessions, uses local path services or
-renders terminal UI references `Re.Module.Sdk`. Both remain trusted in-process code with the same
-caveats.
+renders terminal UI references `Re.Module.Sdk`. An in-process module remains trusted startup code
+with the same caveats; a registry module carrying `sandbox.grants.json` is placed in the guest
+runtime as described in [`security.md`](security.md).
 
 See `samples/Re.Sample.ExternalModule/` for a complete one-file module and `module.json`.
 `scripts/check-sdk-consumer.sh` packs both and builds a throwaway consumer against each;
@@ -627,8 +632,10 @@ The extended schema is optional; `platforms` restricts the host where the module
 
 `minHostApi` is checked against `ModuleContract.Version`; a newer module is refused with a
 diagnostic. `permissions` is currently advisory metadata: the loader records it, `module list`
-surfaces it, and a deployment can review it, but the host does not enforce it. The trust boundary
-is still "trusted startup code". Do not describe a module as sandboxed.
+surfaces it, and a deployment can review it, but the host does not enforce it. In-process
+admission is still trusted startup code; a guest module is constrained by its approved
+`sandbox.grants.json` and the host-call bridge, not by manifest `permissions`. Do not describe an
+in-process module as sandboxed.
 
 `capabilities` is a schema-1 list of up to 32 lowercase `domain:name` tokens (for example
 `minecraft:instances` or `accounts:provider`). It is descriptive metadata for surfaces that must
@@ -647,7 +654,9 @@ third-party adapter must declare the matching root to be composed for that comma
 
 `execution` accepts only `in-process` (or absent/empty). `isolated`, `ModuleExecution.Isolated`,
 `RL_MODULE_WORKER` and the legacy self-hosted worker protocol are refused at the contract 5 cut;
-there is no process-separation label that claims to be a sandbox. A replaced module binary is
+there is no manifest execution label that claims to be a sandbox. Guest placement is a separate
+host decision based on distribution and `sandbox.grants.json`, and is refused on unqualified
+platforms. A replaced module binary is
 picked up by the next command invocation. A running daemon drains command and operation sessions, loads a
 fresh module generation, activates its plugins and services, then unloads the previous collectible
 load context in the same process. The old generation and its private dependencies are therefore
@@ -792,9 +801,10 @@ manifest that merely declares a signature is not labelled signed until its diges
 verify.
 
 For a distributed module set, run the deployment with `RL_MODULE_TRUST_MODE=pinned` and a pinned
-public key. A pinned launcher installs and starts only signed packages with exact v6 evidence. A
-module is still administrator-placed trusted code once admitted; signatures are admission control,
-not a sandbox.
+public key. A pinned launcher installs and starts only signed packages with exact v6 evidence. An
+in-process module is still administrator-placed trusted code once admitted; signatures are
+admission control, not a sandbox. Guest placement additionally requires the qualified Linux x86-64
+runtime and an approved `sandbox.grants.json` declaration.
 
 A pinned deployment can point at a signed schema-2 per-domain revocation document with
 `RL_MODULE_REVOCATIONS`. The canonical JSON document carries `domain`, `sequence`, `signer`,
@@ -903,8 +913,9 @@ declared dependencies and the file-tree digest, and never loads the assembly or 
 Pass `--load` to request the same structural entry metadata check; no assembly is loaded or module
 code executed. `install`, `update`, `rollback`, `registry install` and `registry update` stage
 packages through the same data-only inspection before committing them. No package code executes
-during a package mutation; the next launcher startup loads an admitted module as trusted in-process
-code, so a later deployment policy refusal does not make the install execute it.
+during a package mutation; the next launcher startup places an admitted module in-process or in
+the guest runtime according to admission and guest placement, so a later deployment policy refusal
+does not make the install execute it.
 
 `rl module registry update ID` and `--all` resolve the newest signed offer for installed modules
 whose manifest declares `distribution: registry`; they reuse the registry install path, so the
@@ -951,8 +962,8 @@ non-zero on a finding. `install` accepts a directory or a `.zip`/`.tar`/`.tar.gz
 containing `module.json` at its root or inside one top-level directory. It stages the package,
 inspects the manifest, trust policy, ABI, entry metadata, dependencies and file tree data-only, and
 only then moves it under `<writable module root>/<id>`. Package code does not execute during the
-mutation; the next startup loads the admitted module as trusted in-process code. An existing target
-requires `--replace`; removal requires `--yes`. Both report the daemon reload when one is running.
+mutation; the next startup places the admitted module according to admission and guest placement.
+An existing target requires `--replace`; removal requires `--yes`. Both report the daemon reload when one is running.
 A package that fails the manifest, contract, digest, signature, revocation, ABI or entry metadata
 check leaves no installed target and cleans its staging directory.
 
@@ -1042,7 +1053,10 @@ The same typed API exposes `IModulesApi.QueryApplicationInstallTriggersAsync`, r
 ordinal-sorted snapshot of detected closed trigger tokens with its observation time and cache flag;
 the host detector probes lazily only when queried or explicitly refreshed and never exposes paths,
 commands or per-probe observations over the API.
-Third-party executable packages stay guest-only and are refused from in-process activation.
+Third-party executable packages are refused from in-process activation. A registry module carrying
+`sandbox.grants.json` is placed in the Linux x86-64 guest runtime when qualified and approved; on
+unqualified platforms guest placement fails closed (`sandbox.unavailable`) rather than loading
+in-process.
 
 `check` is the publisher gate, not an install: it validates every source entry against the exact
 archive bytes, manifest, ABI, provenance and signature without loading module code. The official

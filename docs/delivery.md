@@ -45,7 +45,9 @@ either key. Both are deployment configuration; no previous key is shipped by def
 that names the new current and old previous keys; it never touches a private key or an embedded
 anchor. The module role stages the ordered `RL_MODULE_TRUST_KEYS` set; the registry anchor has no
 key set and remains a release-only anchor. Signatures are admission control, not a sandbox: an
-admitted module runs as trusted code in the launcher process.
+in-process admitted module runs as trusted code in the launcher process, while a registry module
+carrying `sandbox.grants.json` is placed in the Linux x86-64 guest runtime and refused on
+unqualified platforms; see [`security.md`](security.md).
 
 **Transition signatures.** A normal release writes `update.json.sig` and `SHA256SUMS.sig` with the
 current update key. A rotation release additionally writes `update.json.sig.next` and
@@ -219,8 +221,10 @@ offer from a signed registry, and require explicit grants for the applicable `Ne
 effects before a journaled install and daemon generation reload. An official add-on must match the
 current verified official-addon inventory and is promoted into the host-owned content-addressed
 store; a missing or stale inventory is refreshed through the host single-flight service as part of
-the consent-visible network preflight. Third-party executable packages remain guest-only and are
-never activated in-process. After durable commit, the daemon reload runs under the operation lease
+the consent-visible network preflight. Third-party executable packages are never activated
+in-process; a registry module carrying `sandbox.grants.json` is placed in the Linux x86-64 guest
+runtime when qualified and approved, and guest placement on unqualified platforms fails closed
+(`sandbox.unavailable`). After durable commit, the daemon reload runs under the operation lease
 while the previous generation keeps serving; a reload failure leaves the previous generation,
 state identity and disk catalog pointer current and returns a typed installed-but-not-activated
 outcome.

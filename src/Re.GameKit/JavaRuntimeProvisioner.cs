@@ -230,14 +230,15 @@ public sealed class JavaRuntimeProvisioner
                     "The runtime archive did not contain a Java runtime (bin/java).");
             MakeExecutable(JavaHomes.Executable(home));
             progress?.Report(new JavaRuntimeProgress("verify", 0.9));
-            var probe = await _probe.InspectAsync(
-                JavaHomes.Executable(home), request.Major, ct).ConfigureAwait(false);
-            if (!probe.Compatible)
+            var probed = await JavaHomes.InspectAsync(home, _probe, ct).ConfigureAwait(false);
+            if (probed is not { } homeInfo || homeInfo.Major < request.Major)
             {
                 throw new JavaRuntimeException(
                     "java.incompatible",
                     $"The downloaded runtime is not Java {request.Major} or newer "
-                    + $"({probe.Detail}).");
+                    + (probed is { } found
+                        ? $"(found Java {found.Major})."
+                        : "(its release file is missing and the runtime could not be inspected)."));
             }
 
             var target = Path.Combine(root, VersionDirectory(asset.Version, request.Major));

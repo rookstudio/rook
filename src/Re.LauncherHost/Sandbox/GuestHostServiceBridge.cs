@@ -11,6 +11,7 @@ using Re.Abi;
 using Re.Accounts;
 using Re.Application.Launching;
 using Re.Application.Reconciliation;
+using Re.GameKit;
 using Re.Kernel.Contracts;
 using Re.Module.Sdk;
 using Re.Platform;
@@ -29,7 +30,15 @@ internal sealed class GuestHostServiceBridge
 {
     internal const int MaxArgumentBytes = 256 * 1024;
     internal const int MaxHttpRequestBodyBytes = 24 * 1024;
+
+    /// <summary>Legacy non-streaming <c>http.request</c> still buffers its complete body inline
+    /// and keeps the original 4 MiB bound. Guest runtimes opt into true streaming responses;
+    /// that path uses <see cref="MaxHttpStreamingResponseBodyBytes"/>.</summary>
     internal const int MaxHttpResponseBodyBytes = 4 * 1024 * 1024;
+
+    /// <summary>Hard cumulative response-body cap for streaming HTTP responses (2 GiB).</summary>
+    internal const long MaxHttpStreamingResponseBodyBytes = 2L * 1024 * 1024 * 1024;
+
     internal const int HttpResponseChunkBytes = 16 * 1024;
     internal const int MaxHttpHeaders = 128;
     internal const int MaxHttpHeaderValueBytes = 8 * 1024;
@@ -38,7 +47,15 @@ internal sealed class GuestHostServiceBridge
     internal const int MaxHttpContinuations = 4;
     internal const int MaxErrorMessageBytes = 512;
 
+    /// <summary>Legacy non-streaming request budget, preserved from the original bridge.</summary>
     private static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>Time allowed to obtain response headers per hop.</summary>
+    private static readonly TimeSpan DefaultHttpHeadersTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>Idle/per-chunk read timeout; each read chunk gets a fresh budget so a long but
+    /// healthy download is never cut off by a fixed total-response timeout.</summary>
+    private static readonly TimeSpan DefaultHttpChunkTimeout = TimeSpan.FromSeconds(30);
 
     private static readonly HttpClient DefaultHttp = new(new SocketsHttpHandler
     {
@@ -85,6 +102,9 @@ internal sealed class GuestHostServiceBridge
     private readonly IPrompt? _prompt;
     private readonly bool _promptBridge;
     private readonly HttpClient _http;
+    private readonly TimeSpan _httpHeadersTimeout;
+    private readonly TimeSpan _httpChunkTimeout;
+    private readonly long _maxHttpStreamingResponseBodyBytes;
     private readonly HashSet<string> _ownedProcessSessions = new(StringComparer.Ordinal);
     private readonly object _processSessionGate = new();
     private readonly Dictionary<string, HttpContinuation> _httpContinuations =
@@ -95,6 +115,18 @@ internal sealed class GuestHostServiceBridge
     private readonly string _moduleId;
     private readonly HashSet<string> _ownedPlaySessions = new(StringComparer.Ordinal);
     private readonly object _playSessionGate = new();
+    private readonly object _sessionFileGate = new();
+    private readonly Dictionary<string, AccountSessionFileLease> _sessionFileLeases =
+        new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> _sessionFileLeaseTimes =
+        new(StringComparer.Ordinal);
+    private readonly List<string> _sessionFileLeaseOrder = [];
+    private static readonly TimeSpan SessionFileLeaseLifetime = TimeSpan.FromMinutes(10);
+    private AccountSessionFileProjection? _sessionFileProjection;
+    private readonly object _accountSelectionGate = new();
+    private readonly HashSet<string> _capabilitySelectedAccounts = new(StringComparer.Ordinal);
+    private readonly Func<ProcessSessionSpec, ProcessSessionSpec?>? _confineProcessSession;
+    private readonly string? _snapshotDirectory;
 
     internal GuestHostServiceBridge(
         ModuleServices services,
@@ -106,7 +138,12 @@ internal sealed class GuestHostServiceBridge
         HttpClient? http = null,
         string moduleId = "unknown",
         IReadOnlyDictionary<string, string>? resolvedWritableRoots = null,
-        IReadOnlyList<string>? writableRoots = null)
+        IReadOnlyList<string>? writableRoots = null,
+        TimeSpan? httpHeadersTimeout = null,
+        TimeSpan? httpChunkTimeout = null,
+        long maxHttpStreamingResponseBodyBytes = MaxHttpStreamingResponseBodyBytes,
+        Func<ProcessSessionSpec, ProcessSessionSpec?>? confineProcessSession = null,
+        string? snapshotDirectory = null)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
@@ -120,10 +157,33 @@ internal sealed class GuestHostServiceBridge
         _prompt = prompt;
         _promptBridge = promptBridge;
         _http = http ?? DefaultHttp;
+        _httpHeadersTimeout = ValidateHttpTimeout(
+            httpHeadersTimeout ?? DefaultHttpHeadersTimeout,
+            nameof(httpHeadersTimeout));
+        _httpChunkTimeout = ValidateHttpTimeout(
+            httpChunkTimeout ?? DefaultHttpChunkTimeout,
+            nameof(httpChunkTimeout));
+        if (maxHttpStreamingResponseBodyBytes <= 0
+            || maxHttpStreamingResponseBodyBytes > MaxHttpStreamingResponseBodyBytes)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxHttpStreamingResponseBodyBytes));
+        }
+        _maxHttpStreamingResponseBodyBytes = maxHttpStreamingResponseBodyBytes;
+        _confineProcessSession = confineProcessSession;
+        _snapshotDirectory = string.IsNullOrWhiteSpace(snapshotDirectory)
+            ? null
+            : Path.GetFullPath(snapshotDirectory);
         _moduleId = string.IsNullOrWhiteSpace(moduleId) || moduleId.Length > 128
             || moduleId.Any(char.IsControl)
             ? "unknown"
             : moduleId;
+    }
+
+    private static TimeSpan ValidateHttpTimeout(TimeSpan value, string parameterName)
+    {
+        if (value <= TimeSpan.Zero || value == Timeout.InfiniteTimeSpan)
+            throw new ArgumentOutOfRangeException(parameterName);
+        return value;
     }
 
     internal string RegisterProcessStarter(IProcessStarter starter)
@@ -146,13 +206,14 @@ internal sealed class GuestHostServiceBridge
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
+        PruneExpiredSessionFiles();
         try
         {
             return request.Operation switch
             {
                 "http.request" => await HttpRequestAsync(request.Arguments, ct).ConfigureAwait(false),
-                "http.read" => HttpRead(request.Arguments),
-                "http.close" => HttpClose(request.Arguments),
+                "http.read" => await HttpReadAsync(request.Arguments, ct).ConfigureAwait(false),
+                "http.close" => await HttpCloseAsync(request.Arguments, ct).ConfigureAwait(false),
                 "gate.launch" => await LaunchGateAsync(request.Arguments, ct).ConfigureAwait(false),
                 "gate.update" => await UpdateGateAsync(request.Arguments, ct).ConfigureAwait(false),
                 "gate.content-update" => await ContentUpdateGateAsync(request.Arguments, ct)
@@ -179,6 +240,16 @@ internal sealed class GuestHostServiceBridge
                         ct)
                     .ConfigureAwait(false),
                 "java.inspect" => await InspectJavaAsync(request.Arguments, ct).ConfigureAwait(false),
+                "java.inspect-home" => await InspectJavaHomeAsync(
+                        request.Arguments,
+                        consent,
+                        ct)
+                    .ConfigureAwait(false),
+                "import.stage-directory" => await ImportStageDirectoryAsync(
+                        request.Arguments,
+                        consent,
+                        ct)
+                    .ConfigureAwait(false),
                 "account.get" => await AccountGetAsync(request.Arguments, ct).ConfigureAwait(false),
                 "account.resolve" => await AccountResolveAsync(request.Arguments, ct)
                     .ConfigureAwait(false),
@@ -192,6 +263,26 @@ internal sealed class GuestHostServiceBridge
                     .ConfigureAwait(false),
                 "account.session.supports" => AccountSessionSupports(request.Arguments),
                 "account.session.health" => AccountSessionHealth(request.Arguments),
+                "account.session.selected" => await AccountSessionSelectedAsync(
+                        request.Arguments,
+                        ct)
+                    .ConfigureAwait(false),
+                "account.session-file.reserve" => await AccountSessionFileReserveAsync(
+                        request.Arguments,
+                        ct)
+                    .ConfigureAwait(false),
+                "account.session-file.materialize" => await AccountSessionFileMaterializeAsync(
+                        request.Arguments,
+                        ct)
+                    .ConfigureAwait(false),
+                "account.session-file.delete" => await AccountSessionFileDeleteAsync(
+                        request.Arguments,
+                        ct)
+                    .ConfigureAwait(false),
+                "account.session-file.release" => await AccountSessionFileReleaseAsync(
+                        request.Arguments,
+                        ct)
+                    .ConfigureAwait(false),
                 "account.select" => throw Refuse(
                     "host.grant-denied",
                     "Account selection changes are host-owned and require an explicit host action."),
@@ -326,45 +417,138 @@ internal sealed class GuestHostServiceBridge
                 throw Refuse("host.invalid-request", "HTTP request body is too large.");
         }
 
+        if (input.Streaming)
+            return await HttpStreamingRequestAsync(input.Method, uri, headers, body, ct)
+                .ConfigureAwait(false);
+
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(HttpTimeout);
-        using var response = await SendGuestHttpAsync(
-                input.Method,
-                uri,
-                headers,
-                body,
-                timeout.Token)
-            .ConfigureAwait(false);
+        try
+        {
+            using var response = await SendGuestHttpAsync(
+                    input.Method,
+                    uri,
+                    headers,
+                    body,
+                    timeout.Token)
+                .ConfigureAwait(false);
+            var status = ReadHttpStatus(response);
+            var responseHeaders = ReadHttpResponseHeaders(response);
 
+            byte[] responseBody;
+            if (response.Content is null)
+            {
+                responseBody = [];
+            }
+            else
+            {
+                await using var stream = await response.Content
+                    .ReadAsStreamAsync(timeout.Token)
+                    .ConfigureAwait(false);
+                responseBody = await ReadBoundedAsync(
+                        stream,
+                        MaxHttpResponseBodyBytes,
+                        timeout.Token)
+                    .ConfigureAwait(false);
+            }
+
+            return Reply(CreateHttpResponseOutput(status, responseHeaders, responseBody));
+        }
+        catch (OperationCanceledException) when (
+            !ct.IsCancellationRequested && timeout.IsCancellationRequested)
+        {
+            throw Refuse(
+                "host.operation-failed",
+                $"HTTP request timed out after {HttpTimeout.TotalSeconds:0.###} seconds.");
+        }
+    }
+
+    private async Task<SandboxHostCallOutcome> HttpStreamingRequestAsync(
+        string method,
+        Uri uri,
+        IReadOnlyList<HttpHeaderInput> headers,
+        byte[]? body,
+        CancellationToken ct)
+    {
+        var response = await SendGuestHttpAsync(method, uri, headers, body, ct)
+            .ConfigureAwait(false);
+        var ownsResponseLocally = true;
+        HttpContinuation? continuation = null;
+        try
+        {
+            var status = ReadHttpStatus(response);
+            var declaredLength = response.Content?.Headers.ContentLength;
+            if (declaredLength > _maxHttpStreamingResponseBodyBytes)
+            {
+                throw Refuse(
+                    "host.operation-failed",
+                    $"HTTP response body exceeds the guest bound of {_maxHttpStreamingResponseBodyBytes} bytes.");
+            }
+
+            var responseHeaders = ReadHttpResponseHeaders(response);
+            if (response.Content is null)
+                return Reply(new HttpResponseOutput(status, responseHeaders, null));
+
+            var stream = await response.Content
+                .ReadAsStreamAsync(ct)
+                .ConfigureAwait(false);
+            continuation = new HttpContinuation(
+                response,
+                stream,
+                _httpChunkTimeout,
+                _maxHttpStreamingResponseBodyBytes);
+            ownsResponseLocally = false;
+            var first = await continuation.ReadStreamChunkAsync(ct).ConfigureAwait(false);
+            if (!first.More)
+            {
+                continuation.Dispose();
+                continuation = null;
+                return Reply(new HttpResponseOutput(
+                    status,
+                    responseHeaders,
+                    first.Data.Length == 0 ? null : Convert.ToBase64String(first.Data)));
+            }
+
+            var continuationId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16))
+                .ToLowerInvariant();
+            var firstChunk = Convert.ToBase64String(first.Data);
+            StoreHttpContinuation(continuationId, continuation);
+            continuation = null;
+            return Reply(new HttpResponseOutput(
+                status,
+                responseHeaders,
+                firstChunk,
+                continuationId));
+        }
+        catch
+        {
+            continuation?.Dispose();
+            throw;
+        }
+        finally
+        {
+            if (ownsResponseLocally)
+                response.Dispose();
+        }
+    }
+
+    private static int ReadHttpStatus(HttpResponseMessage response)
+    {
         var status = (int)response.StatusCode;
         if (status is < 100 or > 599)
             throw Refuse("host.operation-failed", "HTTP response status is invalid.");
+        return status;
+    }
 
+    private static List<HttpHeaderOutput> ReadHttpResponseHeaders(HttpResponseMessage response)
+    {
         var responseHeaders = new List<HttpHeaderOutput>();
         CollectHeaders(response.Headers, responseHeaders);
         if (response.Content is not null)
             CollectHeaders(response.Content.Headers, responseHeaders);
         if (responseHeaders.Count > MaxHttpHeaders)
             throw Refuse("host.operation-failed", "HTTP response has too many headers.");
-
-        byte[] responseBody;
-        if (response.Content is null)
-        {
-            responseBody = [];
-        }
-        else
-        {
-            await using var stream = await response.Content
-                .ReadAsStreamAsync(timeout.Token)
-                .ConfigureAwait(false);
-            responseBody = await ReadBoundedAsync(
-                    stream,
-                    MaxHttpResponseBodyBytes,
-                    timeout.Token)
-                .ConfigureAwait(false);
-        }
-
-        return Reply(CreateHttpResponseOutput(status, responseHeaders, responseBody));
+        return responseHeaders;
     }
 
     private async Task<HttpResponseMessage> SendGuestHttpAsync(
@@ -420,11 +604,25 @@ internal sealed class GuestHostServiceBridge
                 }
             }
 
-            var response = await _http.SendAsync(
-                    request,
-                    HttpCompletionOption.ResponseHeadersRead,
-                    ct)
-                .ConfigureAwait(false);
+            using var headersTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            headersTimeout.CancelAfter(_httpHeadersTimeout);
+            HttpResponseMessage response;
+            try
+            {
+                response = await _http.SendAsync(
+                        request,
+                        HttpCompletionOption.ResponseHeadersRead,
+                        headersTimeout.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (
+                !ct.IsCancellationRequested && headersTimeout.IsCancellationRequested)
+            {
+                throw Refuse(
+                    "host.operation-failed",
+                    $"HTTP response headers timed out after {_httpHeadersTimeout.TotalSeconds:0.###} seconds.");
+            }
+
             if (!IsHttpRedirect(response.StatusCode))
                 return response;
             var location = response.Headers.Location;
@@ -461,18 +659,25 @@ internal sealed class GuestHostServiceBridge
                 method = "GET";
                 body = null;
             }
-            if (!string.Equals(next.Host, uri.Host, StringComparison.OrdinalIgnoreCase))
+            if (!IsSameHttpOrigin(uri, next))
                 stripSensitiveHeaders = true;
             response.Dispose();
             uri = next;
         }
     }
 
+    private static bool IsSameHttpOrigin(Uri left, Uri right) =>
+        string.Equals(left.Scheme, right.Scheme, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(left.Host, right.Host, StringComparison.OrdinalIgnoreCase)
+        && left.Port == right.Port;
+
     private static bool IsHttpRedirect(HttpStatusCode status) => status is
         HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
         or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
 
-    private SandboxHostCallOutcome HttpRead(string arguments)
+    private async Task<SandboxHostCallOutcome> HttpReadAsync(
+        string arguments,
+        CancellationToken ct)
     {
         var input = ReadArguments<HttpChunkInput>(arguments);
         if (string.IsNullOrWhiteSpace(input.ContinuationId)
@@ -482,25 +687,54 @@ internal sealed class GuestHostServiceBridge
             throw Refuse("host.invalid-request", "HTTP continuation id is invalid.");
         }
 
-        byte[] chunk;
-        bool more;
+        HttpContinuation state;
+        byte[]? bufferedChunk = null;
+        var bufferedMore = false;
+        var buffered = false;
         lock (_httpContinuationGate)
         {
-            if (!_httpContinuations.TryGetValue(input.ContinuationId, out var state))
+            if (!_httpContinuations.TryGetValue(input.ContinuationId, out state!))
                 throw Refuse("host.http-stream-not-found", "HTTP response continuation no longer exists.");
-            var remaining = state.Body.Length - state.Offset;
-            var take = Math.Min(HttpResponseChunkBytes, remaining);
-            chunk = state.Body.AsSpan(state.Offset, take).ToArray();
-            state.Offset += take;
-            more = state.Offset < state.Body.Length;
-            if (!more)
-                _httpContinuations.Remove(input.ContinuationId);
+            if (state.IsBuffered)
+            {
+                buffered = true;
+                (bufferedChunk, bufferedMore) = state.ReadBuffered();
+                if (!bufferedMore)
+                    _httpContinuations.Remove(input.ContinuationId);
+            }
         }
 
-        return Reply(new HttpChunkOutput(Convert.ToBase64String(chunk), more));
+        if (buffered)
+        {
+            return Reply(new HttpChunkOutput(
+                bufferedChunk!.Length == 0 ? null : Convert.ToBase64String(bufferedChunk),
+                bufferedMore));
+        }
+
+        try
+        {
+            var (data, more) = await state.ReadStreamChunkAsync(ct).ConfigureAwait(false);
+            if (!more)
+            {
+                RemoveHttpContinuation(input.ContinuationId, state);
+                await state.CloseAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return Reply(new HttpChunkOutput(
+                data.Length == 0 ? null : Convert.ToBase64String(data),
+                more));
+        }
+        catch
+        {
+            RemoveHttpContinuation(input.ContinuationId, state);
+            await state.CloseAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
     }
 
-    private SandboxHostCallOutcome HttpClose(string arguments)
+    private async Task<SandboxHostCallOutcome> HttpCloseAsync(
+        string arguments,
+        CancellationToken ct)
     {
         var input = ReadArguments<HttpChunkInput>(arguments);
         if (string.IsNullOrWhiteSpace(input.ContinuationId)
@@ -510,9 +744,138 @@ internal sealed class GuestHostServiceBridge
             throw Refuse("host.invalid-request", "HTTP continuation id is invalid.");
         }
 
+        HttpContinuation? state = null;
         lock (_httpContinuationGate)
-            _httpContinuations.Remove(input.ContinuationId);
+            _httpContinuations.Remove(input.ContinuationId, out state);
+        if (state is not null)
+            await state.CloseAsync(ct).ConfigureAwait(false);
         return ReplyElement(null);
+    }
+
+    /// <summary>Closes every live response continuation (streams and legacy buffers). Called
+    /// after one guest worker dispatch finishes and when the owning session is disposed so an
+    /// abandoned stream cannot keep an HTTP response or connection alive.</summary>
+    internal void CloseHttpContinuations()
+    {
+        List<HttpContinuation> states;
+        lock (_httpContinuationGate)
+        {
+            states = [.. _httpContinuations.Values];
+            _httpContinuations.Clear();
+        }
+
+        foreach (var state in states)
+            state.Dispose();
+    }
+
+    public void Dispose()
+    {
+        CloseHttpContinuations();
+        List<AccountSessionFileLease> leases;
+        lock (_sessionFileGate)
+        {
+            leases = [.. _sessionFileLeases.Values];
+            _sessionFileLeases.Clear();
+            _sessionFileLeaseOrder.Clear();
+            _sessionFileLeaseTimes.Clear();
+        }
+        foreach (var lease in leases)
+            _ = lease.DisposeAsync();
+    }
+
+    private void PruneExpiredSessionFiles()
+    {
+        List<AccountSessionFileLease> expired = [];
+        var cutoff = DateTimeOffset.UtcNow - SessionFileLeaseLifetime;
+        lock (_sessionFileGate)
+        {
+            if (_sessionFileLeases.Count == 0)
+                return;
+            for (var index = _sessionFileLeaseOrder.Count - 1; index >= 0; index--)
+            {
+                var id = _sessionFileLeaseOrder[index];
+                if (!_sessionFileLeaseTimes.TryGetValue(id, out var created)
+                    || created > cutoff)
+                {
+                    continue;
+                }
+                _sessionFileLeaseOrder.RemoveAt(index);
+                _sessionFileLeaseTimes.Remove(id);
+                if (_sessionFileLeases.Remove(id, out var lease))
+                    expired.Add(lease);
+            }
+        }
+
+        foreach (var lease in expired)
+            _ = lease.DisposeAsync();
+    }
+
+    private ProcessSessionSpec ConfineProcessSession(ProcessSessionSpec validated)
+    {
+        if (_confineProcessSession is not null)
+        {
+            return _confineProcessSession(validated)
+                ?? throw Refuse(
+                    "host.grant-denied",
+                    "The confined process boundary refused this guest process.");
+        }
+
+        var factory = SandboxedGuestProcessFactory.ForCurrentRelease();
+        var result = factory.Build(
+            _grants,
+            _resolvedRoots,
+            _resolvedWritableRoots,
+            _extraWritableRoots,
+            _snapshotDirectory,
+            validated);
+        if (!result.IsAllowed || result.Process is null)
+        {
+            var detail = result.Refusals.IsDefaultOrEmpty
+                ? "The confined process plan was refused."
+                : string.Join(
+                    "; ",
+                    result.Refusals
+                        .Take(3)
+                        .Select(refusal => refusal.Detail)
+                        .Where(text => !string.IsNullOrWhiteSpace(text)));
+            throw Refuse("host.grant-denied", Bound(detail));
+        }
+        return result.Process.Session;
+    }
+
+    private void RemoveHttpContinuation(string continuationId, HttpContinuation state)
+    {
+        lock (_httpContinuationGate)
+        {
+            if (_httpContinuations.TryGetValue(continuationId, out var current)
+                && ReferenceEquals(current, state))
+            {
+                _httpContinuations.Remove(continuationId);
+            }
+        }
+    }
+
+    private void StoreHttpContinuation(string continuationId, HttpContinuation state)
+    {
+        List<HttpContinuation>? evicted = null;
+        lock (_httpContinuationGate)
+        {
+            while (_httpContinuations.Count >= MaxHttpContinuations)
+            {
+                var oldest = _httpContinuations.Keys.First();
+                if (_httpContinuations.Remove(oldest, out var old))
+                    (evicted ??= []).Add(old);
+                else
+                    break;
+            }
+
+            _httpContinuations[continuationId] = state;
+        }
+
+        if (evicted is null)
+            return;
+        foreach (var item in evicted)
+            item.Dispose();
     }
 
     private HttpResponseOutput CreateHttpResponseOutput(
@@ -531,18 +894,9 @@ internal sealed class GuestHostServiceBridge
         var continuationId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16))
             .ToLowerInvariant();
         var firstChunk = body.AsSpan(0, HttpResponseChunkBytes).ToArray();
-        lock (_httpContinuationGate)
-        {
-            while (_httpContinuations.Count >= MaxHttpContinuations)
-            {
-                var oldest = _httpContinuations.Keys.First();
-                _httpContinuations.Remove(oldest);
-            }
-
-            _httpContinuations[continuationId] = new HttpContinuation(
-                body,
-                HttpResponseChunkBytes);
-        }
+        StoreHttpContinuation(
+            continuationId,
+            new HttpContinuation(body, HttpResponseChunkBytes));
 
         return new HttpResponseOutput(
             status,
@@ -551,11 +905,204 @@ internal sealed class GuestHostServiceBridge
             continuationId);
     }
 
-    private sealed class HttpContinuation(byte[] body, int offset)
+    private sealed class HttpContinuation : IDisposable
     {
-        internal byte[] Body { get; } = body;
+        private readonly byte[]? _bufferedBody;
+        private int _bufferedOffset;
+        private readonly HttpResponseMessage? _response;
+        private readonly Stream? _stream;
+        private readonly TimeSpan _chunkTimeout;
+        private readonly long _maxBytes;
+        private readonly SemaphoreSlim _gate = new(1, 1);
+        private readonly CancellationTokenSource _abort = new();
+        private long _bytesRead;
+        private volatile bool _closed;
+        private int _disposed;
 
-        internal int Offset { get; set; } = offset;
+        internal HttpContinuation(byte[] body, int offset)
+        {
+            _bufferedBody = body;
+            _bufferedOffset = offset;
+        }
+
+        internal HttpContinuation(
+            HttpResponseMessage response,
+            Stream stream,
+            TimeSpan chunkTimeout,
+            long maxBytes)
+        {
+            _response = response;
+            _stream = stream;
+            _chunkTimeout = chunkTimeout;
+            _maxBytes = maxBytes;
+        }
+
+        internal bool IsBuffered => _bufferedBody is not null;
+
+        internal (byte[] Data, bool More) ReadBuffered()
+        {
+            var body = _bufferedBody!;
+            var remaining = body.Length - _bufferedOffset;
+            var take = Math.Min(HttpResponseChunkBytes, remaining);
+            var data = body.AsSpan(_bufferedOffset, take).ToArray();
+            _bufferedOffset += take;
+            return (data, _bufferedOffset < body.Length);
+        }
+
+        internal async ValueTask<(byte[] Data, bool More)> ReadStreamChunkAsync(
+            CancellationToken ct)
+        {
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (_closed)
+                {
+                    throw Refuse(
+                        "host.http-stream-not-found",
+                        "HTTP response continuation no longer exists.");
+                }
+
+                using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(
+                    ct,
+                    _abort.Token);
+                readTimeout.CancelAfter(_chunkTimeout);
+
+                async ValueTask<int> ReadAsync(Memory<byte> buffer)
+                {
+                    try
+                    {
+                        return await _stream!.ReadAsync(buffer, readTimeout.Token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (OperationCanceledException) when (_abort.IsCancellationRequested)
+                    {
+                        _closed = true;
+                        throw Refuse(
+                            "host.http-stream-not-found",
+                            "HTTP response continuation was closed.");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        _closed = true;
+                        throw Refuse(
+                            "host.operation-failed",
+                            $"HTTP response read timed out after {_chunkTimeout.TotalSeconds:0.###} seconds.");
+                    }
+                }
+
+                var remaining = _maxBytes - _bytesRead;
+                if (remaining <= 0)
+                {
+                    var probe = new byte[1];
+                    var read = await ReadAsync(probe).ConfigureAwait(false);
+                    if (read == 0)
+                    {
+                        _closed = true;
+                        return ([], false);
+                    }
+
+                    _closed = true;
+                    throw Refuse(
+                        "host.operation-failed",
+                        $"HTTP response body exceeds the guest bound of {_maxBytes} bytes.");
+                }
+
+                var take = (int)Math.Min(HttpResponseChunkBytes, remaining);
+                var buffer = new byte[take];
+                var total = 0;
+                while (total < take)
+                {
+                    var read = await ReadAsync(buffer.AsMemory(total, take - total))
+                        .ConfigureAwait(false);
+                    if (read == 0)
+                        break;
+                    total += read;
+                }
+
+                if (total == 0)
+                {
+                    _closed = true;
+                    return ([], false);
+                }
+
+                _bytesRead += total;
+                var more = total == take;
+                if (!more)
+                    _closed = true;
+                var data = total == buffer.Length
+                    ? buffer
+                    : buffer.AsSpan(0, total).ToArray();
+                return (data, more);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        internal async Task CloseAsync(CancellationToken ct)
+        {
+            _abort.Cancel();
+            var entered = false;
+            try
+            {
+                await _gate.WaitAsync(ct).ConfigureAwait(false);
+                entered = true;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            if (!entered)
+            {
+                CloseCore();
+                return;
+            }
+
+            try
+            {
+                CloseCore();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        public void Dispose()
+        {
+            _abort.Cancel();
+            if (_gate.Wait(0))
+            {
+                try
+                {
+                    CloseCore();
+                }
+                finally
+                {
+                    _gate.Release();
+                }
+            }
+            else
+            {
+                CloseCore();
+            }
+        }
+
+        private void CloseCore()
+        {
+            _closed = true;
+            _abort.Cancel();
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                _stream?.Dispose();
+                _response?.Dispose();
+            }
+        }
     }
 
     private static async ValueTask<Stream> ConnectPublicAddressAsync(
@@ -872,8 +1419,9 @@ internal sealed class GuestHostServiceBridge
 
         var spec = ReadStrictArguments<ProcessSessionSpec>(arguments);
         var validated = ValidateProcessSessionSpec(spec);
+        var confined = ConfineProcessSession(validated);
         var sessions = RequireService<IProcessSessions>();
-        var session = await sessions.StartAsync(validated, ct).ConfigureAwait(false);
+        var session = await sessions.StartAsync(confined, ct).ConfigureAwait(false);
         if (session is null
             || string.IsNullOrWhiteSpace(session.Id)
             || session.Id.Length > 128
@@ -1185,6 +1733,86 @@ internal sealed class GuestHostServiceBridge
                     throw Refuse("host.invalid-request", "Process query contains an invalid argument.");
             }
         }
+    }
+
+    private async Task<SandboxHostCallOutcome> InspectJavaHomeAsync(
+        string arguments,
+        GuestDispatchConsent? consent,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<JavaHomeInspectInput>(arguments);
+        if (input.MinimumMajor is <= 0 or > 1000)
+            throw Refuse("host.invalid-request", "Java minimum major is out of range.");
+        var probe = RequireService<IJavaRuntimeProbe>();
+        try
+        {
+            var info = await GuestJavaHomeInspection.InspectAsync(
+                    input.Home ?? string.Empty,
+                    input.MinimumMajor,
+                    ResolvedReadRoots(),
+                    ResolvedWritableRoots(),
+                    probe,
+                    consent,
+                    ct)
+                .ConfigureAwait(false);
+            return OptionalReply(info);
+        }
+        catch (GuestHostRefusal refusal)
+        {
+            throw Refuse(refusal.Code, refusal.Message);
+        }
+    }
+
+    private async Task<SandboxHostCallOutcome> ImportStageDirectoryAsync(
+        string arguments,
+        GuestDispatchConsent? consent,
+        CancellationToken ct)
+    {
+        var input = ReadStrictArguments<ImportStagingInput>(arguments);
+        try
+        {
+            var staged = await GuestImportStaging.StageDirectoryAsync(
+                    input.SourcePath ?? string.Empty,
+                    input.DestinationRoot ?? string.Empty,
+                    ResolvedReadRoots(),
+                    ResolvedWritableRoots(),
+                    consent,
+                    ct)
+                .ConfigureAwait(false);
+            return Reply(staged);
+        }
+        catch (GuestHostRefusal refusal)
+        {
+            throw Refuse(refusal.Code, refusal.Message);
+        }
+    }
+
+    private IReadOnlyList<string> ResolvedReadRoots()
+    {
+        var roots = new List<string>();
+        foreach (var (name, root) in _resolvedRoots)
+        {
+            var grant = _grants.Roots.FirstOrDefault(item =>
+                string.Equals(item.Name, name, StringComparison.Ordinal));
+            if (grant is not null
+                && string.Equals(grant.Access, "read", StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(root))
+            {
+                roots.Add(root);
+            }
+        }
+        return roots;
+    }
+
+    private IReadOnlyList<string> ResolvedWritableRoots()
+    {
+        var roots = new List<string>();
+        foreach (var root in _resolvedWritableRoots.Values.Concat(_extraWritableRoots))
+        {
+            if (!string.IsNullOrWhiteSpace(root) && !roots.Contains(root, StringComparer.Ordinal))
+                roots.Add(root);
+        }
+        return roots;
     }
 
     private async Task<SandboxHostCallOutcome> InspectJavaAsync(
@@ -1582,6 +2210,243 @@ internal sealed class GuestHostServiceBridge
             throw Refuse("host.invalid-request", "Capability is too long.");
         var broker = RequireService<IAccountSessionBroker>();
         return Reply(broker.GetHealth(input.Account, input.Capability));
+    }
+
+    private async Task<SandboxHostCallOutcome> AccountSessionSelectedAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<AccountSessionSelectionInput>(arguments);
+        RequireText(input.Capability, "capability", 128);
+        string? preferred = null;
+        if (!string.IsNullOrWhiteSpace(input.PreferredConsumerId))
+        {
+            RequireText(input.PreferredConsumerId, "preferredConsumerId", 256);
+            if (!AllowedAccountConsumers().Contains(input.PreferredConsumerId))
+            {
+                throw Refuse(
+                    "host.grant-denied",
+                    "The preferred account consumer is not owned by this guest module.");
+            }
+            preferred = input.PreferredConsumerId;
+        }
+
+        var broker = RequireService<IAccountSessionBroker>();
+        var account = await broker
+            .GetSelectedForCapabilityAsync(input.Capability, preferred, ct)
+            .ConfigureAwait(false);
+        if (account is not null && !string.IsNullOrWhiteSpace(account.Id))
+        {
+            lock (_accountSelectionGate)
+                _capabilitySelectedAccounts.Add(account.Id);
+        }
+        return OptionalReply(account);
+    }
+
+    private async Task<Account> RequireAuthorizedAccountAsync(
+        Account? supplied,
+        CancellationToken ct)
+    {
+        if (supplied is null
+            || string.IsNullOrWhiteSpace(supplied.Id)
+            || supplied.Id.Length > 512
+            || HasControl(supplied.Id))
+        {
+            throw Refuse("host.invalid-request", "Account identity is invalid.");
+        }
+
+        var directory = RequireService<IAccountDirectory>();
+        var account = await directory.GetAsync(supplied.Id, ct).ConfigureAwait(false);
+        if (account is null)
+            throw Refuse("host.grant-denied", "The account is not available to this guest.");
+        var allowed = await AllowedAccountIdsAsync(ct).ConfigureAwait(false);
+        if (!allowed.Contains(account.Id))
+        {
+            lock (_accountSelectionGate)
+            {
+                if (!_capabilitySelectedAccounts.Contains(account.Id))
+                {
+                    throw Refuse(
+                        "host.grant-denied",
+                        "The account is not selected for this guest or its capabilities.");
+                }
+            }
+        }
+
+        return account;
+    }
+
+    private AccountSessionFileProjection RequireSessionFileProjection()
+    {
+        lock (_sessionFileGate)
+        {
+            if (_sessionFileProjection is not null)
+                return _sessionFileProjection;
+            var broker = RequireService<IAccountSessionBroker>();
+            var moduleKey = Convert.ToHexStringLower(
+                SHA256.HashData(Encoding.UTF8.GetBytes(_moduleId)));
+            var directory = Path.GetFullPath(Path.Combine(
+                Path.GetTempPath(),
+                "rl-guest-sessions",
+                moduleKey[..24]));
+            foreach (var root in ResolvedReadRoots().Concat(ResolvedWritableRoots()))
+            {
+                if (IsLexicallyUnder(root, directory) || IsLexicallyUnder(directory, root))
+                {
+                    throw Refuse(
+                        "host.grant-denied",
+                        "The host session directory overlaps a guest-accessible root.");
+                }
+            }
+
+            _sessionFileProjection = new AccountSessionFileProjection(broker, directory);
+            return _sessionFileProjection;
+        }
+    }
+
+    private static bool IsLexicallyUnder(string root, string path)
+    {
+        try
+        {
+            var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+            var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            var comparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            if (string.Equals(fullRoot, fullPath, comparison))
+                return true;
+            var relative = Path.GetRelativePath(fullRoot, fullPath);
+            return relative != ".."
+                && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                && !Path.IsPathRooted(relative);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<SandboxHostCallOutcome> AccountSessionFileReserveAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadStrictArguments<AccountSessionFileReserveInput>(arguments);
+        if (input.Request is null)
+            throw Refuse("host.invalid-request", "The session file projection request is missing.");
+        try
+        {
+            AccountSessionFileFormat.ValidateRequest(input.Request);
+        }
+        catch (ArgumentException exception)
+        {
+            throw Refuse("host.invalid-request", Bound(exception.Message));
+        }
+
+        var account = await RequireAuthorizedAccountAsync(input.Account, ct).ConfigureAwait(false);
+        var projection = RequireSessionFileProjection();
+        try
+        {
+            var reservation = await projection
+                .ReserveAsync(account, input.Request, ct)
+                .ConfigureAwait(false);
+            return Reply(reservation);
+        }
+        catch (AccountProviderException exception)
+        {
+            throw Refuse("host.operation-failed", Bound(exception.Message));
+        }
+        catch (ArgumentException exception)
+        {
+            throw Refuse("host.invalid-request", Bound(exception.Message));
+        }
+    }
+
+    private async Task<SandboxHostCallOutcome> AccountSessionFileMaterializeAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadStrictArguments<AccountSessionFileMaterializeInput>(arguments);
+        if (input.Reservation is null
+            || string.IsNullOrWhiteSpace(input.Reservation.Path)
+            || input.Reservation.Path.Length > 4096
+            || HasControl(input.Reservation.Path)
+            || !Path.IsPathFullyQualified(input.Reservation.Path))
+        {
+            throw Refuse("host.invalid-request", "Session file reservation is invalid.");
+        }
+
+        var account = await RequireAuthorizedAccountAsync(input.Account, ct).ConfigureAwait(false);
+        var projection = RequireSessionFileProjection();
+        try
+        {
+            var lease = await projection
+                .MaterializeAsync(account, input.Reservation, ct)
+                .ConfigureAwait(false);
+            lock (_sessionFileGate)
+            {
+                while (_sessionFileLeaseOrder.Count >= MaxHttpContinuations)
+                {
+                    var oldest = _sessionFileLeaseOrder[0];
+                    _sessionFileLeaseOrder.RemoveAt(0);
+                    _sessionFileLeaseTimes.Remove(oldest);
+                    if (_sessionFileLeases.Remove(oldest, out var evicted))
+                        _ = evicted.DisposeAsync();
+                }
+                _sessionFileLeases[lease.Id] = lease;
+                _sessionFileLeaseTimes[lease.Id] = DateTimeOffset.UtcNow;
+                _sessionFileLeaseOrder.Add(lease.Id);
+            }
+            return Reply(new AccountSessionFileMaterializedOutput(lease.Id, lease.Path));
+        }
+        catch (AccountProviderException exception)
+        {
+            throw Refuse("host.operation-failed", Bound(exception.Message));
+        }
+        catch (ArgumentException exception)
+        {
+            throw Refuse("host.invalid-request", Bound(exception.Message));
+        }
+    }
+
+    private async Task<SandboxHostCallOutcome> AccountSessionFileDeleteAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<AccountSessionFileLeaseIdInput>(arguments);
+        RequireText(input.Id, "id", 128);
+        AccountSessionFileLease? lease = null;
+        lock (_sessionFileGate)
+        {
+            if (_sessionFileLeases.Remove(input.Id, out var found))
+                lease = found;
+            _sessionFileLeaseOrder.Remove(input.Id);
+            _sessionFileLeaseTimes.Remove(input.Id);
+        }
+        if (lease is not null)
+            await lease.DisposeAsync().ConfigureAwait(false);
+        return ReplyElement(null);
+    }
+
+    private async Task<SandboxHostCallOutcome> AccountSessionFileReleaseAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<AccountSessionFileReservationInput>(arguments);
+        if (input.Reservation is null
+            || string.IsNullOrWhiteSpace(input.Reservation.Path)
+            || input.Reservation.Path.Length > 4096
+            || HasControl(input.Reservation.Path))
+        {
+            throw Refuse("host.invalid-request", "Session file reservation is invalid.");
+        }
+
+        AccountSessionFileProjection? projection;
+        lock (_sessionFileGate)
+            projection = _sessionFileProjection;
+        if (projection is not null)
+            await projection.ReleaseAsync(input.Reservation, ct).ConfigureAwait(false);
+        return ReplyElement(null);
     }
 
     private async Task<SandboxHostCallOutcome> PromptConfirmAsync(
@@ -2259,7 +3124,8 @@ internal sealed class GuestHostServiceBridge
         string Method,
         string Url,
         IReadOnlyList<HttpHeaderInput>? Headers,
-        string? BodyBase64 = null);
+        string? BodyBase64 = null,
+        bool Streaming = false);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record HttpHeaderInput(string Name, IReadOnlyList<string>? Values);
@@ -2306,6 +3172,36 @@ internal sealed class GuestHostServiceBridge
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record JavaInspectInput(string Executable, int MinimumMajor);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record JavaHomeInspectInput(string? Home, int MinimumMajor);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record ImportStagingInput(string? SourcePath, string? DestinationRoot);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record AccountSessionSelectionInput(
+        string Capability,
+        string? PreferredConsumerId = null);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record AccountSessionFileReserveInput(
+        Account? Account,
+        AccountSessionFileRequest? Request);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record AccountSessionFileMaterializeInput(
+        Account? Account,
+        AccountSessionFileReservation? Reservation);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record AccountSessionFileLeaseIdInput(string Id);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record AccountSessionFileReservationInput(
+        AccountSessionFileReservation? Reservation);
+
+    public sealed record AccountSessionFileMaterializedOutput(string Id, string Path);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record AccountIdInput(string AccountId);

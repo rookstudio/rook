@@ -18,7 +18,8 @@ paths produce and validate one artifact shape.
   `modules/proton`, `sdk-feed/` with the matching
   `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` packages, the release-owned
   `catalog/v1/read-models/command-surface.json` seed for first-run passive help, and the Linux
-  x86-64 prototype confinement helper at `native/rook-sandbox`. Optional providers, the `accounts`
+  x86-64 guest runtime assets: `native/rook-sandbox`, `sandbox/worker/Re.Sandbox.Worker` and
+  `sandbox/module-worker/Re.Sandbox.ModuleWorker`. Optional providers, the `accounts`
   module and games are separate registry packages. Native libraries travel unextracted beside the
   single-file managed host so a passive command does not create a hash directory under
   `$HOME/.net`.

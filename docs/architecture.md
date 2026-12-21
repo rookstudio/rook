@@ -1,6 +1,6 @@
 # Architecture
 
-Status: current · Owner: rook · Read next: [app-invariants.md](app-invariants.md), [proposed activation model](sandbox-performance.md)
+Status: current · Owner: rook · Read next: [app-invariants.md](app-invariants.md), [activation and budgets](sandbox-performance.md)
 
 Rook is a modular platform, not a single launcher binary with game branches. The base artifact
 contains the host, the kernel, durable product services, the CLI and the typed daemon. Games,
@@ -17,7 +17,7 @@ meets the product before the C# assembly list.
 | Host | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry and dispatcher. |
 | Product | Surface-neutral command contracts, product models, workflows, reconciliation, supervised launch, progress and operation submission. Domain runtime implementations stay with their owning modules. |
 | Surfaces | The terminal CLI (`Re.Cli`/`Re.Cli.App`), the typed daemon protocol/client library (`Re.Daemon.Protocol`/`Re.Daemon.Client`), and the in-tree Avalonia desktop shell (`apps/desktop/Rook.Desktop.App` over toolkit-neutral `Rook.Desktop.Core`). Payloads and command groups are generated from module declarations, not hardcoded per game. Desktop packaging is not yet available. |
-| Modules | Trusted startup packages. A game module adds one game's commands, status, adapters and launch behavior. The base archive bundles `library`, `library.local` and `sharing`, plus `proton` on Linux. `library` is a read model over every game contribution plus the user overlay; `library.local` contributes local recipes and their launchable subject. Optional registry providers add accounts, Steam, netplay, Discord presence and family game packs. |
+| Modules | Admission-controlled packages. Bundled release members and approved official add-ons without guest grants run as trusted in-process code; registry modules carrying `sandbox.grants.json` run in the Linux x86-64 guest runtime when controls and per-profile grant approval exist, and guest placement on unqualified platforms is refused. A game module adds one game's commands, status, adapters and launch behavior. The base archive bundles `library`, `library.local` and `sharing`, plus `proton` on Linux. `library` is a read model over every game contribution plus the user overlay; `library.local` contributes local recipes and their launchable subject. Optional registry providers add accounts, Steam, netplay, Discord presence and family game packs. |
 
 ## Repositories
 
@@ -52,7 +52,9 @@ contracts; a game name does not appear in core or in the launcher's shared compo
 | `src/Re.Product` | internal host/product assembly | Surface-neutral product command contracts, presentation helpers and operation helpers shared by modules; not bundled in the thin SDK. |
 | `src/Re.Sharing` | internal | Game-neutral shared profiles: portable codes, revisions, attachment custody, durable follows, feeds and synchronisation. |
 | `src/Re.Application` | internal host assembly | Product workflows for reconciliation, supervised launch, background operations, progress models and diagnostics; not bundled in the thin SDK. |
-| `src/Re.Platform.Local` | internal host assembly | XDG-aware SQLite state, local jobs and Linux Secret Service credentials; not bundled in the thin SDK. |
+| `src/Re.Platform.Local` | internal host assembly | XDG-aware SQLite state, local jobs, Linux Secret Service credentials, and the Linux sandbox host probe, grant planner, native-helper executor and confined process-session factory; not bundled in the thin SDK. |
+| `src/Re.Sandbox.Guest` | internal guest runtime | Guest-side module runtime, host-call transport, capability proxies, bounded HTTP handler, atomic guest store and account session-file projection client loaded only inside the module worker. |
+| `src/Re.Sandbox.ModuleWorker` | release-owned worker bootstrap | Minimal module worker executable that runs guest module registration/command/status operations over the framed host channel; it references no host/product/module project. |
 | `src/Re.Kernel` | internal host assembly | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection and process supervision; not bundled in the thin SDK. |
 | `src/Re.Accounts` | internal | Provider-neutral account records, capabilities, credential bundles, selectors and session broker. |
 | `modules/Re.Module.Accounts` | optional registry module | Offline identity, durable account storage, per-consumer selection and the global `rl account` surface; not bundled in the base archive. |
@@ -65,17 +67,25 @@ contracts; a game name does not appear in core or in the launcher's shared compo
    digests and, under pinned trust, the signature and revocation state. Bundled release members
    are admitted by the protected release inventory; optional first-party official add-ons are
    admitted only from the host-owned content-addressed store under `<user-modules>/.official/`
-   when an exact update-key-signed snapshot entry approves them. Other external executable
-   packages remain guest-only.
-3. A module's `Configure` runs in the launcher process and contributes commands, product plugins,
-   game status and adapters. A typed module install is planned under a reviewed consent grant for
-   its applicable network, store-write and in-process execution effects; after a durable install
-   the host swaps generations while the previous generation keeps serving until its leases drain.
+   when an exact update-key-signed snapshot entry approves them. Registry modules carrying
+   `sandbox.grants.json` are placed in the Linux x86-64 guest runtime when the helper/profile
+   controls and per-profile grant approval are present; on unqualified platforms or missing
+   controls guest placement is refused and never falls back in-process. Other external executable
+   packages are refused.
+3. An in-process module's `Configure` runs in the launcher process and contributes commands,
+   product plugins, game status and adapters. A guest module is registered through a fresh confined
+   worker and a host-side shim; its commands, status and supported plugin exports call the host
+   through the bounded host-call bridge, and no guest assembly loads into the launcher. A typed
+   module install is planned under a reviewed consent grant for its applicable network,
+   store-write and in-process execution effects; after a durable install the host swaps
+   generations while the previous generation keeps serving until its leases drain.
 4. The kernel executes declared filesystem, network and process effects with a journal and
-   capability handles. A module that performs its own effects owns their recovery.
+   capability handles. A module that performs its own effects owns their recovery. Host
+   `LaunchWorkflow` remains the only approved game launch path; guest tool process sessions require
+   per-dispatch host consent and run in native-helper command mode.
 
-Signatures are admission control, not a sandbox. The authoritative boundary is
-[`security.md`](security.md).
+Signatures are admission control, not a sandbox. The authoritative boundary, including guest
+placement and its current limits, is [`security.md`](security.md).
 
 ## Further reading
 

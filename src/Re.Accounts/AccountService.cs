@@ -291,6 +291,63 @@ public sealed class AccountService(
     }
 
     /// <inheritdoc />
+    public async Task<Account?> GetSelectedForCapabilityAsync(
+        string capability,
+        string? preferredConsumerId = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(capability);
+        ct.ThrowIfCancellationRequested();
+        var checkedAccountIds = new HashSet<string>(StringComparer.Ordinal);
+
+        // 1. The caller's own explicit selection, when it names a different consumer.
+        if (!string.IsNullOrWhiteSpace(preferredConsumerId)
+            && !string.Equals(preferredConsumerId, "default", StringComparison.Ordinal))
+        {
+            var preferred = await accounts.GetBindingAsync(preferredConsumerId, ct)
+                .ConfigureAwait(false);
+            if (preferred?.AccountId is { Length: > 0 } preferredAccountId)
+            {
+                var account = await accounts.GetAsync(preferredAccountId, ct).ConfigureAwait(false);
+                if (IsCapable(account, capability))
+                    return account;
+                checkedAccountIds.Add(preferredAccountId);
+            }
+        }
+
+        // 2. The launcher-wide default selection.
+        var defaultBinding = await accounts.GetBindingAsync("default", ct).ConfigureAwait(false);
+        if (defaultBinding?.AccountId is { Length: > 0 } defaultAccountId
+            && checkedAccountIds.Add(defaultAccountId))
+        {
+            var account = await accounts.GetAsync(defaultAccountId, ct).ConfigureAwait(false);
+            if (IsCapable(account, capability))
+                return account;
+        }
+
+        // 3. Any other consumer selection, in stable consumer order.
+        foreach (var binding in await accounts.ListBindingsAsync(ct).ConfigureAwait(false))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (binding.AccountId is not { Length: > 0 } accountId
+                || !checkedAccountIds.Add(accountId))
+            {
+                continue;
+            }
+            var account = await accounts.GetAsync(accountId, ct).ConfigureAwait(false);
+            if (IsCapable(account, capability))
+                return account;
+        }
+
+        return null;
+    }
+
+    private bool IsCapable(Account? account, string capability) =>
+        account is not null
+        && !account.IsOffline
+        && Supports(account, capability);
+
+    /// <inheritdoc />
     public AccountHealth GetHealth(Account account, string? capability = null)
     {
         ArgumentNullException.ThrowIfNull(account);

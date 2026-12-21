@@ -438,6 +438,79 @@ public sealed class ProcessSessionsTests
     }
 
     [Fact]
+    public async Task StandardInputIsDeliveredClosedAndNotPersistedOrRendered()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var root = NewRoot();
+        var secret = "stdin-secret-value-" + Guid.NewGuid().ToString("n");
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root);
+            var spec = new ProcessSessionSpec(
+                "/bin/cat",
+                [],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["ENV_SECRET"] = "environment-secret-value",
+                })
+            {
+                StandardInput = secret + "\n",
+            };
+            var session = await sessions.StartAsync(spec);
+
+            var result = await session.WaitAsync();
+
+            result.Started.Should().BeTrue();
+            result.Successful.Should().BeTrue();
+            (await session.ReadOutputAsync()).Should().Be(secret + "\n");
+            var record = await File.ReadAllTextAsync(
+                Path.Combine(root, session.Id + ".json"));
+            record.Should().NotContain(secret);
+            record.Should().NotContain("StandardInput");
+            var rendered = spec.ToString();
+            rendered.Should().NotContain(secret);
+            rendered.Should().NotContain("environment-secret-value");
+            rendered.Should().NotContain("StandardInput");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task StandardInputBrokenPipeDoesNotFailASession()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var root = NewRoot();
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root);
+            var session = await sessions.StartAsync(new ProcessSessionSpec(
+                "/bin/sh",
+                ["-c", "exit 0"],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal))
+            {
+                StandardInput = new string('x', 256 * 1024),
+            });
+
+            var result = await session.WaitAsync().WaitAsync(TimeSpan.FromSeconds(8));
+
+            result.Started.Should().BeTrue();
+            result.Successful.Should().BeTrue();
+            result.ExitCode.Should().Be(0);
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
     public async Task APipeHoldingDescendantDoesNotHangCompletionOrStop()
     {
         if (OperatingSystem.IsWindows())

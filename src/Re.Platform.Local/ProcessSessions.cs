@@ -369,6 +369,7 @@ internal sealed class LocalProcessSession : IProcessSession
     private Task<ProcessSessionResult>? _completion;
     private Task _stdout = Task.CompletedTask;
     private Task _stderr = Task.CompletedTask;
+    private Task _stdin = Task.CompletedTask;
     private bool _adopted;
     private bool _stopRequested;
     private int _disposed;
@@ -483,6 +484,7 @@ internal sealed class LocalProcessSession : IProcessSession
             WorkingDirectory = spec.WorkingDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = spec.StandardInput is not null,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
@@ -525,7 +527,46 @@ internal sealed class LocalProcessSession : IProcessSession
 
         _stdout = PumpAsync(_process.StandardOutput);
         _stderr = PumpAsync(_process.StandardError);
+        if (spec.StandardInput is not null)
+            _stdin = WriteStandardInputAsync(_process, spec.StandardInput);
         _completion = CompleteAsync();
+    }
+
+    /// <summary>Feeds the bounded UTF-8 input and closes stdin immediately. A helper or child that
+    /// exits before consuming the pipe produces a broken pipe; that is not a session failure, the
+    /// exit code and output remain authoritative.</summary>
+    private static async Task WriteStandardInputAsync(Process process, string input)
+    {
+        StreamWriter? writer = null;
+        try
+        {
+            writer = process.StandardInput;
+            var bytes = Encoding.UTF8.GetBytes(input);
+            var stream = writer.BaseStream;
+            await stream.WriteAsync(bytes.AsMemory(), CancellationToken.None)
+                .ConfigureAwait(false);
+            await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is IOException
+                or ObjectDisposedException
+                or InvalidOperationException
+                or System.ComponentModel.Win32Exception)
+        {
+        }
+        finally
+        {
+            try
+            {
+                writer?.Close();
+            }
+            catch (Exception exception) when (
+                exception is IOException
+                    or ObjectDisposedException
+                    or InvalidOperationException)
+            {
+            }
+        }
     }
 
     public void Refresh()
@@ -772,6 +813,9 @@ internal sealed class LocalProcessSession : IProcessSession
         try
         {
             await _process!.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            // A writer blocked on a full pipe completes once the child exits (broken pipe) or
+            // after a normal read; it is never persisted or included in the result.
+            await _stdin.ConfigureAwait(false);
             // Drain both pumps before closing the outcome so ReadOutputAsync sees the final tail,
             // but never wait forever on a pipe inherited by a still-running descendant.
             await DrainOutputAsync().ConfigureAwait(false);

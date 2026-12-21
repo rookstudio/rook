@@ -120,16 +120,21 @@ supported.
   manual `rl library set` values always win. IGDB needs `RL_IGDB_CLIENT_ID`/`RL_IGDB_CLIENT_SECRET`;
   SteamGridDB needs `RL_STEAMGRIDDB_API_KEY`. Heroic, GOG, Bottles and RetroArch scans still use
   local files only; their importer does not fetch remote artwork URLs by itself.
-- Modules are trusted startup code in the launcher process. Signatures are admission control, not a
-  sandbox: a module can read the launcher's filesystem, environment and network.
+- Modules are admitted by signature/digest and placement. Bundled release members and approved
+  official add-ons admitted without guest grants run as trusted in-process startup code; registry
+  modules carrying `sandbox.grants.json` run in the Linux x86-64 guest runtime when its controls
+  and per-profile grant approval are present; guest placement on unqualified platforms fails closed
+  with `sandbox.unavailable` and never falls back in-process. Signatures are admission control, not
+  a sandbox.
 - A malformed command declaration is a registration diagnostic naming the plugin; that declaration
   loses its handler and the rest of the surface stays live. A module whose `Configure` throws is not
-  loaded, and the base CLI still runs. This is degradation, not isolation: admitted code remains
-  trusted in-process code.
+  loaded, and the base CLI still runs. This is degradation, not isolation: in-process admitted code
+  remains trusted code, and guest registration failures refuse that guest module.
 - The account contract now carries typed challenges (`DeviceCode`, `BrowserUri`, `Credentials`,
   `ApiKey`, `None`) and provider-derived named session material. First-party providers use the typed
   path; the legacy three-string constructor remains source-compatible for a caller that has not
-  migrated. Games still ask by capability, never by provider id.
+  migrated. Games still ask by capability, never by provider id. Guest modules receive account
+  selection/capability queries and a host-owned session-file projection; raw tokens stay host-side.
 - `Re.Module.Contracts` and the thin `Re.Module.Sdk` authoring package are compile surfaces, not
   isolation. Contracts owns the entry contract, conformance, product/account/share seams, progress
   and daemon submit contracts; `Re.Module.Sdk` adds only the manifest schema and contract facade,
@@ -137,7 +142,8 @@ supported.
   deterministic test host; `.github/workflows/sdk-release.yml` publishes the SDK packages through
   NuGet Trusted Publishing using the configured policy, `NUGET_USER`, and the matching `sdk-vX.Y.Z`
   tag. Isolated execution and the self-hosted worker protocol are removed at contract 5; there is
-  no process-separation label that acts as a sandbox.
+  no manifest execution label that acts as a sandbox. Guest placement is a separate host decision
+  based on distribution and `sandbox.grants.json` and is refused on unqualified platforms.
 - A module implements `ILauncherModule.Configure(IModuleConfiguration)`; commands are declared with
   `[Command]` and typed payloads. The legacy `IModuleBuilder`/`Register` names, schema 1-4
   manifests, package format other than 2 and signature versions other than 6 are refused. The
@@ -179,7 +185,8 @@ supported.
   `--load` requests the same structural entry metadata check and never executes module code.
   `install`, `update`, `rollback`, `registry install` and `registry update` stage packages through
   the same data-only inspection; no package code executes during a package mutation. The next
-  launcher startup still loads an admitted module as trusted in-process code.
+  launcher startup places an admitted module according to its admission and guest placement; a
+  package that is later refused by placement or deployment policy is not executed.
   Every mutating path resolves the signed revocation feed first; a revoked version is refused before
   any installed directory moves. A module root lock and a journal make installs, updates, rollbacks
   and index installs recoverable after a crash; the next module operation or launcher/daemon
@@ -203,22 +210,35 @@ supported.
   atomic path so their stored version is never bypassed. The local-library repository uses it, so
   two CLI processes cannot both create the same id or lose a launch-count update. A store that does
   not expose `IStoreAtomic` still falls back to the repository's process-local gate.
-- No plugin isolation path is supported at contract 5. External executable modules are guest-only
-  unless an exact approved official-addon entry admits them as trusted first-party code;
-  the production worker admission gate is closed and refuses guest execution with
-  `sandbox.unavailable` until sandbox qualification is complete. Bundled release members run as
-  trusted in-process code. Official first-party add-ons are executable only from the host-owned
-  content-addressed store under `<user-modules>/.official/store/` when an exact entry in the
-  update-key-signed `official-addons` snapshot approves the bytes, role, RID, contract/API,
-  descriptor, file tree and dependency closure. The verified cache/watermark lives under
-  `trust/official-addons/<channel>/`; missing, corrupt or expired evidence disables only the add-on
-  branch while bundled modules continue. The explicit foreground `rl module official refresh`
+- Guest placement is the supported isolation path on Linux x86-64. A registry module carrying
+  `sandbox.grants.json` runs in the guest runtime when the helper/profile controls and the
+  per-profile grant approval are present; otherwise placement fails closed (`sandbox.unavailable`
+  or `sandbox.grant-consent-required`) and the module is refused, never loaded in-process. Registry
+  modules without a grant declaration or approved official-add-on authority are refused. Bundled
+  release members run as trusted in-process code. Official first-party add-ons are executable only
+  from the host-owned content-addressed store under `<user-modules>/.official/store/` when an exact
+  entry in the update-key-signed `official-addons` snapshot approves the bytes, role, RID,
+  contract/API, descriptor, file tree and dependency closure. The verified cache/watermark lives
+  under `trust/official-addons/<channel>/`; missing, corrupt or expired evidence disables only the
+  add-on branch while bundled modules continue. The explicit foreground `rl module official refresh`
   command and signed-registry install/update/rollback store path exist, but no background refresh
   scheduler is registered yet; withdrawal takes effect on the next generation/startup, not in
-  already-executed code. One module
+  already-executed code. Guest placement also has these current limits: no in-flight storage or
+  cgroup filesystem quota (state/cache budgets are checked before and after dispatch only, so
+  concurrent writes can overrun until the next check); the native helper command mode used for guest
+  process sessions has a restricted syscall allowlist with no network sockets and no `kill(2)`, so some JVM
+  or tool features may fail, and its qualification smoke needs a delegated cgroup service; guest
+  HTTP streaming has a 2 GiB cumulative response cap and a per-chunk idle timeout; unsupported
+  guest contributions (`accountProvider`, `shareGame`, `launchExtension`, `storeIntegration`,
+  `attachment`, `daemonHandler`) are recorded and unavailable until migrated; old in-process SQLite
+  module state is not migrated (the legacy data directory is preserved as the state root when
+  migrating to guest, but records may need user re-creation or import); and there is no background
+  grant/refresh scheduler beyond the current explicit commands. Remaining game modules not yet
+  guest-migrated (`minecraft`, `terraria`, `rimworld`, `hytale`, `drg`, `drg-mint`) continue under
+  existing official-add-on/in-process rules. One module
   generation uses one collectible `AssemblyLoadContext`, so
-  modules can share private dependencies; unloading is all-or-nothing and modules in one generation
-  remain able to see each other's types and services.
+  modules can share private dependencies; unloading is all-or-nothing and in-process modules in one
+  generation remain able to see each other's types and services.
   A running daemon drains command and operation sessions, swaps to a fresh generation and unloads
   the old context in the same process. A one-shot CLI process exits instead. The unload is a GC
   boundary, not a guarantee that an object graph with an external root disappears; on Windows a

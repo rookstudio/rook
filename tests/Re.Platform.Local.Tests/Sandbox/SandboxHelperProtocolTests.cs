@@ -69,6 +69,106 @@ public sealed class SandboxHelperProtocolTests
     }
 
     [Fact]
+    public void EncodeRequestEmitsCommandModeFieldsBeforeCgroupParent()
+    {
+        using var fixture = new SandboxFixture();
+        var state = Directory.CreateDirectory(Path.Combine(fixture.Root, "state")).FullName;
+        var work = Directory.CreateDirectory(Path.Combine(state, "work")).FullName;
+        var executable = Path.Combine(state, "tool");
+        File.Copy(fixture.Executable, executable, overwrite: true);
+        SandboxFixture.MakeExecutable(executable);
+        var environment = SandboxCommandEnvironment.BuildForGuest(
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["TOOL_VAR"] = "value" },
+            fixture.RuntimeRoot,
+            out var environmentRefusals);
+        Assert.Empty(environmentRefusals);
+        var request = new SandboxLaunchRequest(
+            executable,
+            fixture.RuntimeRoot,
+            ImmutableArray.Create(fixture.RuntimeRoot, fixture.PackageRoot),
+            environment)
+        {
+            WritableRoots = ImmutableArray.Create(state),
+            Mode = SandboxLaunchMode.Command,
+            Arguments = ImmutableArray.Create("--flag", ""),
+            WorkingDirectory = work,
+        };
+        var planned = LinuxSandboxPlanner.Plan(
+            Profile,
+            request,
+            SandboxTestSupport.AvailableSnapshot());
+        Assert.True(planned.IsAllowed, string.Join("; ", planned.Refusals.Select(r => $"{r.Code}:{r.Detail}")));
+        var plan = Assert.IsType<SandboxLaunchPlan>(planned.Plan);
+
+        var bytes = SandboxHelperProtocol.EncodeRequest(
+            plan,
+            "/sys/fs/cgroup/user.slice/test");
+        var text = Encoding.UTF8.GetString(bytes);
+        var lines = text.Split('\n');
+
+        Assert.Equal(
+            "mode " + Convert.ToHexString(Encoding.UTF8.GetBytes("command")),
+            lines.Single(line => line.StartsWith("mode ", StringComparison.Ordinal)));
+        var arguments = lines
+            .Where(line => line.StartsWith("argument ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(
+            new[]
+            {
+                "--flag",
+                "",
+            }.Select(value =>
+                "argument " + Convert.ToHexString(Encoding.UTF8.GetBytes(value))),
+            arguments);
+        Assert.Contains(
+            "working-directory " + Convert.ToHexString(Encoding.UTF8.GetBytes(work)),
+            lines);
+        Assert.Equal(
+            "cgroup-parent " + Convert.ToHexString(Encoding.UTF8.GetBytes(
+                "/sys/fs/cgroup/user.slice/test")),
+            lines[^2]);
+    }
+
+    [Fact]
+    public void ValidateBoundsEnforcesCommandArgumentAndWorkingDirectoryLimits()
+    {
+        using var fixture = new SandboxFixture();
+        var planned = LinuxSandboxPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            SandboxTestSupport.AvailableSnapshot());
+        var plan = Assert.IsType<SandboxLaunchPlan>(planned.Plan);
+
+        var tooMany = plan with
+        {
+            Mode = SandboxLaunchMode.Command,
+            Arguments = ImmutableArray.CreateRange(
+                Enumerable.Range(0, SandboxHelperProtocol.MaximumArgumentCount + 1)
+                    .Select(index => $"arg-{index}")),
+            WorkingDirectory = fixture.RuntimeRoot,
+            WritableRoots = ImmutableArray.Create(fixture.PackageRoot),
+        };
+        Assert.Contains(SandboxHelperProtocol.ValidateBounds(tooMany), refusal =>
+            refusal.Reason == SandboxRefusalReason.PlanInvalid);
+
+        var tooLong = plan with
+        {
+            Mode = SandboxLaunchMode.Command,
+            Arguments = ImmutableArray.Create(new string('a', 4097)),
+            WorkingDirectory = fixture.RuntimeRoot,
+        };
+        Assert.Contains(SandboxHelperProtocol.ValidateBounds(tooLong), refusal =>
+            refusal.Reason == SandboxRefusalReason.PlanInvalid);
+
+        var workerWithArguments = plan with
+        {
+            Arguments = ImmutableArray.Create("unexpected"),
+        };
+        Assert.Contains(SandboxHelperProtocol.ValidateBounds(workerWithArguments), refusal =>
+            refusal.Reason == SandboxRefusalReason.PlanInvalid);
+    }
+
+    [Fact]
     public void ParseRefusalMapsWritableRootInvalidToken()
     {
         var refusals = SandboxHelperProtocol.ParseRefusal(

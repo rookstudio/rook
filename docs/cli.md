@@ -125,6 +125,77 @@ dynamic-root help also falls through to the active composition when the stored s
 dynamic command roots. Library renders from
 its profile snapshot and reports `unknown` until one exists.
 
+### Guest modules, grants and process consent
+
+Bundled release members and exact approved official add-ons without guest grants run in-process.
+A registry module carrying `sandbox.grants.json` is placed in the Linux x86-64 guest runtime when
+the helper/profile controls are available and the declaration is approved for the profile. On
+unqualified platforms (Windows and macOS), when a required Linux control is missing, or when
+approval is absent, placement fails closed (`sandbox.unavailable` or
+`sandbox.grant-consent-required`); the module is refused and never loaded in-process. A registry
+module without accepted guest placement or approved official add-on authority is refused. Game
+modules not yet guest-migrated (`minecraft`, `terraria`, `rimworld`, `hytale`, `drg`, `drg-mint`)
+continue under existing official-add-on/in-process rules.
+
+Inspect a module's declaration without loading its assembly (passive, read-only):
+
+```bash
+rl module grants ./Acme.Game
+rl module grants --schema
+rl module grants --schema --output sandbox.grants.schema.json
+```
+
+`rl module grants` reports the declared grant count and noun-scoped summary lines; it does not
+approve, apply or change grants. Every non-empty declaration is bound to a fingerprint of the
+verified package snapshot, declared grants and resolved read-only/read-write/host storage roots. An
+interactive session prompts for that exact fingerprint and stores the approval under the profile's
+data directory (`$XDG_DATA_HOME/rook/sandbox/grant-approvals.json` on Linux, mode `0600`). A
+non-interactive or daemon run fails with `sandbox.grant-consent-required` until the same fingerprint
+was approved; declining prompts fails with `sandbox.grant-denied`. Any package, grant, access mode
+or resolved-root change requires a new approval.
+
+There is no dedicated `rl module grant approve|revoke` command in this release. To revoke an
+approval or force re-approval, remove the module's entry from `grant-approvals.json` (or delete the
+file to clear all approvals) and restart; the next interactive start asks again. Removing the
+module also ends its use of the approval. Do not treat the approval file as portable authority.
+
+The Linux x86-64 guest profile requires kernel 5.13 or newer, Landlock ABI 4 or newer, seccomp,
+compatible user namespaces/AppArmor, and a delegated cgroup v2 parent exposing `cpu`, `memory` and
+`pids`. A plain user shell commonly refuses with
+`sandbox.unavailable cgroup_controllers_missing cpu`; run the qualification or command-mode smoke
+under a delegated service such as:
+
+```bash
+systemd-run --user --wait --pipe --collect --property=Delegate=yes \
+  --property=DelegateSubgroup=supervisor -- ./scripts/check-sandbox-command-mode.sh --no-build
+```
+
+The release image carries `native/rook-sandbox`, `sandbox/worker/Re.Sandbox.Worker` and
+`sandbox/module-worker/Re.Sandbox.ModuleWorker`; keep them beside `rl`.
+
+Guest path, launch and process authority is derived host-side per dispatch from the command
+declaration and the values the host CLI parsed. A flag or option marked `ParamEffect.Process`
+(for example a game module's `--allow-launch`) must be present and non-empty; directory or file
+input controls grant read consent only for the exact selected path. A guest cannot create, widen
+or reuse this consent. Guest `process-session.start` requires that consent, checks the executable
+and working directory stay inside granted roots without symlink traversal, and runs through the
+native helper in command mode under the same namespaces, private mount root, Landlock, seccomp,
+cgroup and rlimit confinement, with a restricted command allowlist (no network sockets, no
+`kill(2)`, no namespaces/mount, no W^X; local AF_UNIX socketpairs are permitted for the runtime;
+declared writable roots may execute in command mode). Some JVM or tool features may fail under that
+allowlist. Host `LaunchWorkflow` remains the only approved game
+launch path; an approved game process runs as the launcher user and is trusted at that level.
+
+`state` and `cache` grants are bounded per declaration (1 GiB maximum each) and map to the module's
+host-owned state/cache directories. Budgets are checked before and after each guest dispatch only;
+there is no in-flight filesystem or cgroup quota, so concurrent writes can overrun until the next
+check. When a module migrates from legacy in-process state and only `<data>/<id>` exists, that
+directory is preserved as the state root, but old SQLite records are not migrated into the guest
+store and may need user re-creation or import. The guest store provides atomic `IStore` and
+`IStoreAtomic` semantics. Unsupported guest contributions (account providers, share games, launch
+extensions, store integrations, attachments and daemon handlers) are recorded and remain
+unavailable.
+
 The same CLI is the authoring surface; no source checkout is required:
 
 ```bash

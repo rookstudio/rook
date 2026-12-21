@@ -163,6 +163,29 @@ public sealed record ProcessSessionSpec(
 
     /// <summary>Whether inherited credential-shaped variables are removed. Defaults to true.</summary>
     public bool ScrubSensitiveEnvironment { get; init; } = true;
+
+    /// <summary>Optional UTF-8 text written to the child's standard input and then closed.
+    /// The value is never persisted in durable session records or rendered by
+    /// <see cref="ToString"/>.</summary>
+    public string? StandardInput { get; init; }
+
+    /// <summary>Renders only non-sensitive invocation shape; standard input, environment values
+    /// and censor replacements are deliberately omitted.</summary>
+    public override string ToString()
+    {
+        var argumentList = Arguments is null
+            ? "null"
+            : "[" + string.Join(", ", Arguments) + "]";
+        var environmentKeys = Environment is null
+            ? "null"
+            : "[" + string.Join(", ", Environment.Keys) + "]";
+        var censorKeys = Censor is null
+            ? "null"
+            : "[" + string.Join(", ", Censor.Keys) + "]";
+        return $"ProcessSessionSpec {{ Executable = {Executable}, Arguments = {argumentList}, " +
+            $"WorkingDirectory = {WorkingDirectory}, Environment = {environmentKeys}, " +
+            $"Censor = {censorKeys}, ScrubSensitiveEnvironment = {ScrubSensitiveEnvironment} }}";
+    }
 }
 
 /// <summary>The terminal conclusion of one session process.</summary>

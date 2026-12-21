@@ -820,11 +820,16 @@ See [`sharing.md`](sharing.md) for the contract and the consent rules.
 - Add the module's tests to the solution and the gate's test set.
 - Prove the journey with `Re.Testing` or a dedicated acceptance fixture: a fresh store, create an
   instance, plan/install with canned bytes, launch the stub process, and inspect the journal.
-- Modules are trusted startup code today. Digest and ECDSA signature verification exist, and a
-  pinned deployment refuses unsigned packages; there is still no sandbox. Under permissive trust an
-  unsigned module still loads, contributes subject kinds and launches through the consented
-  workflow. A running daemon hot-unloads a module generation; a one-shot process exits.
-  Permissions are advisory metadata, not enforcement.
+- Modules are admitted by manifest trust and placement. Bundled release members and approved
+  official add-ons admitted without guest placement run as trusted in-process startup code; a
+  registry module carrying `sandbox.grants.json` runs in the Linux x86-64 guest runtime when its
+  controls and per-profile grant approval are present, and guest placement on unqualified platforms
+  is refused (`sandbox.unavailable`) rather than falling back in-process. Digest and ECDSA
+  signature verification exist, and a pinned deployment refuses unsigned packages; signatures are
+  admission control, not a sandbox. Under permissive trust an unsigned approved module can still
+  load, contribute subject kinds and launch through the consented workflow. A running daemon
+  hot-unloads a module generation; a one-shot process exits. Permissions are advisory metadata,
+  not enforcement.
 - `Re.Steam` and Steam install-state tokens are available for external-store games. They read the
   client's manifests and launch requests; they never download a game or own its process.
 

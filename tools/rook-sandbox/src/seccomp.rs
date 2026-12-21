@@ -36,8 +36,20 @@ const RET_K: u16 = BPF_RET | BPF_K;
 const NR_CLONE: u32 = 56;
 const NR_MMAP: u32 = 9;
 const NR_MPROTECT: u32 = 10;
+const NR_FORK: u32 = 57;
+const NR_VFORK: u32 = 58;
+const NR_SOCKETPAIR: u32 = 53;
 
 const CLONE_THREAD: u32 = 0x0001_0000;
+const CLONE_NAMESPACE_FLAGS: u32 = 0x0000_0080 // CLONE_NEWTIME
+    | 0x0002_0000 // CLONE_NEWNS
+    | 0x0200_0000 // CLONE_NEWCGROUP
+    | 0x0400_0000 // CLONE_NEWUTS
+    | 0x0800_0000 // CLONE_NEWIPC
+    | 0x1000_0000 // CLONE_NEWUSER
+    | 0x2000_0000 // CLONE_NEWPID
+    | 0x4000_0000; // CLONE_NEWNET
+const AF_UNIX: u32 = 1;
 const PROT_READ: u32 = 0x1;
 const PROT_WRITE: u32 = 0x2;
 const PROT_EXEC: u32 = 0x4;
@@ -203,6 +215,50 @@ const ALLOWED_SYSCALLS: &[u32] = &[
     456, // futex_requeue
 ];
 
+/// Additional syscalls permitted for confined helper commands (scripts and JVM tools) beyond the
+/// worker allowlist. Process creation/exec and local-only IPC are included; network, namespace
+/// creation, privileged kernel interfaces and host-safe kill remain denied.
+const COMMAND_ADDITIONAL_ALLOWED_SYSCALLS: &[u32] = &[
+    40,  // sendfile
+    57,  // fork
+    58,  // vfork
+    109, // setpgid
+    112, // setsid
+    127, // rt_sigpending
+    128, // rt_sigtimedwait
+    129, // rt_sigqueueinfo
+    130, // rt_sigsuspend
+    132, // utime
+    137, // statfs
+    138, // fstatfs
+    144, // sched_setscheduler
+    149, // mlock
+    150, // munlock
+    160, // setrlimit
+    162, // sync
+    187, // readahead
+    222, // timer_create
+    223, // timer_settime
+    224, // timer_gettime
+    225, // timer_getoverrun
+    226, // timer_delete
+    235, // utimes
+    237, // mbind
+    238, // set_mempolicy
+    239, // get_mempolicy
+    254, // inotify_add_watch
+    255, // inotify_rm_watch
+    275, // splice
+    276, // tee
+    277, // sync_file_range
+    278, // vmsplice
+    294, // inotify_init1
+    306, // syncfs
+    322, // execveat
+    325, // mlock2
+    434, // pidfd_open (pidfd_getfd stays denied)
+];
+
 /// Dangerous interfaces denied explicitly with EPERM. All other unlisted calls fall through to
 /// the ENOSYS default, including clone3 so libc can use clone instead.
 const DENIED_SYSCALLS: &[u32] = &[
@@ -323,6 +379,25 @@ fn push_wx_guard(program: &mut Vec<SockFilter>, nr: u32) {
     program.push(stmt(RET_K, SECCOMP_RET_ALLOW));
 }
 
+fn push_socketpair_guard(program: &mut Vec<SockFilter>) {
+    // socketpair is allowed only for AF_UNIX (local) pairs; network families are refused.
+    program.push(jump(JMP_JEQ_K, NR_SOCKETPAIR, 0, 4));
+    program.push(stmt(LD_W_ABS, SECCOMP_DATA_ARG0_LOW_OFFSET));
+    program.push(jump(JMP_JEQ_K, AF_UNIX, 0, 1));
+    program.push(stmt(RET_K, SECCOMP_RET_ALLOW));
+    program.push(stmt(RET_K, ret_errno(sys::EPERM)));
+}
+
+fn push_clone_command_guard(program: &mut Vec<SockFilter>) {
+    // Confined commands may create threads and ordinary child processes, but never new namespaces.
+    program.push(jump(JMP_JEQ_K, NR_CLONE, 0, 5));
+    program.push(stmt(LD_W_ABS, SECCOMP_DATA_ARG0_LOW_OFFSET));
+    program.push(stmt(ALU_AND_K, CLONE_NAMESPACE_FLAGS));
+    program.push(jump(JMP_JEQ_K, 0, 0, 1));
+    program.push(stmt(RET_K, SECCOMP_RET_ALLOW));
+    program.push(stmt(RET_K, ret_errno(sys::EPERM)));
+}
+
 pub fn build_filter() -> Vec<SockFilter> {
     let mut program = Vec::with_capacity(512);
     // Verify the syscall ABI architecture; a foreign arch kills the process.
@@ -353,6 +428,40 @@ pub fn build_filter() -> Vec<SockFilter> {
         push_equal_ret(&mut program, nr, ret_errno(sys::EPERM));
     }
     // Default deny with ENOSYS so libc probes newer calls and falls back.
+    program.push(stmt(RET_K, ret_errno(sys::ENOSYS)));
+    program
+}
+
+/// Command-mode filter: confined helper scripts and Java processes may create processes, execute
+/// programs and use local Unix socketpairs, but keep the worker's no-network, no-namespace, no-W^X,
+/// no-host-kill and default-ENOSYS guarantees.
+pub fn build_command_filter() -> Vec<SockFilter> {
+    let mut program = Vec::with_capacity(640);
+    program.push(stmt(LD_W_ABS, SECCOMP_DATA_ARCH_OFFSET));
+    program.push(jump(JMP_JEQ_K, AUDIT_ARCH_X86_64, 1, 0));
+    program.push(stmt(RET_K, SECCOMP_RET_KILL_PROCESS));
+    program.push(stmt(LD_W_ABS, SECCOMP_DATA_NR_OFFSET));
+
+    push_clone_command_guard(&mut program);
+    push_socketpair_guard(&mut program);
+    push_wx_guard(&mut program, NR_MMAP);
+    push_wx_guard(&mut program, NR_MPROTECT);
+
+    for &nr in ALLOWED_SYSCALLS {
+        if nr == NR_CLONE || nr == NR_MMAP || nr == NR_MPROTECT {
+            continue;
+        }
+        push_equal_ret(&mut program, nr, SECCOMP_RET_ALLOW);
+    }
+    for &nr in COMMAND_ADDITIONAL_ALLOWED_SYSCALLS {
+        push_equal_ret(&mut program, nr, SECCOMP_RET_ALLOW);
+    }
+    for &nr in DENIED_SYSCALLS {
+        if nr == NR_FORK || nr == NR_VFORK || nr == NR_SOCKETPAIR {
+            continue;
+        }
+        push_equal_ret(&mut program, nr, ret_errno(sys::EPERM));
+    }
     program.push(stmt(RET_K, ret_errno(sys::ENOSYS)));
     program
 }
@@ -509,6 +618,66 @@ mod tests {
         assert_eq!(eval(&program, 999, [0; 6]), ret_errno(sys::ENOSYS));
         assert_eq!(eval(&program, 435, [0; 6]), ret_errno(sys::ENOSYS));
         assert_eq!(eval(&program, 41, [0; 6]), ret_errno(sys::EPERM)); // socket
+    }
+
+    #[test]
+    fn command_filter_allows_process_exec_but_denies_namespaces_network_and_wx() {
+        let program = build_command_filter();
+        for nr in [NR_FORK, NR_VFORK, 59u32, 322, 40, 137, 138, 254, 294, 202, 231] {
+            assert_eq!(eval(&program, nr, [0; 6]), SECCOMP_RET_ALLOW, "nr {nr}");
+        }
+        assert_eq!(eval(&program, NR_CLONE, [0, 0, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        assert_eq!(
+            eval(&program, NR_CLONE, [CLONE_THREAD as u64 | 0x100, 0, 0, 0, 0, 0]),
+            SECCOMP_RET_ALLOW
+        );
+        for flag in [0x80u64, 0x0002_0000, 0x0200_0000, 0x0400_0000, 0x0800_0000,
+                     0x1000_0000, 0x2000_0000, 0x4000_0000] {
+            assert_eq!(
+                eval(&program, NR_CLONE, [flag, 0, 0, 0, 0, 0]),
+                ret_errno(sys::EPERM),
+                "clone flag {flag:#x}"
+            );
+        }
+        for nr in [41u32, 42, 43, 44, 45, 46, 47, 48, 49, 50, 54, 55, 272, 165, 166, 308] {
+            assert_eq!(eval(&program, nr, [0; 6]), ret_errno(sys::EPERM), "nr {nr}");
+        }
+        assert_eq!(eval(&program, 62, [0; 6]), ret_errno(sys::EPERM)); // kill
+        assert_eq!(
+            eval(&program, NR_SOCKETPAIR, [AF_UNIX as u64, 1, 0, 0, 0, 0]),
+            SECCOMP_RET_ALLOW
+        );
+        assert_eq!(
+            eval(&program, NR_SOCKETPAIR, [2u64, 1, 0, 0, 0, 0]),
+            ret_errno(sys::EPERM)
+        );
+        assert_eq!(
+            eval(&program, NR_MMAP, [0, 4096, (PROT_WRITE | PROT_EXEC) as u64, 0, 0, 0]),
+            ret_errno(sys::EPERM)
+        );
+        assert_eq!(
+            eval(&program, NR_MPROTECT, [0, 4096, (PROT_WRITE | PROT_EXEC) as u64, 0, 0, 0]),
+            ret_errno(sys::EPERM)
+        );
+        assert_eq!(eval(&program, 999, [0; 6]), ret_errno(sys::ENOSYS));
+        assert_eq!(eval(&program, 435, [0; 6]), ret_errno(sys::ENOSYS));
+    }
+
+    #[test]
+    fn command_filter_is_bounded_and_has_no_duplicate_allow_rules() {
+        let program = build_command_filter();
+        assert!(program.len() <= MAX_FILTER_INSTRUCTIONS);
+        for (index, nr) in COMMAND_ADDITIONAL_ALLOWED_SYSCALLS.iter().enumerate() {
+            assert!(
+                !ALLOWED_SYSCALLS.contains(nr),
+                "duplicate additional allowed syscall {nr}"
+            );
+            assert!(
+                !COMMAND_ADDITIONAL_ALLOWED_SYSCALLS[..index].contains(nr),
+                "duplicate additional syscall {nr}"
+            );
+        }
+        assert_eq!(program.last().expect("default rule").k, ret_errno(sys::ENOSYS));
     }
 
     #[test]

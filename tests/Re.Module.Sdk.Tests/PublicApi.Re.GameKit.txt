@@ -688,8 +688,24 @@ type Re.GameKit.IContentDigest
   method System.Void Append(System.ReadOnlySpan<System.Byte>)
   property System.Int32 HexLength
   property System.String Algorithm
+type Re.GameKit.IImportStaging
+  method System.Threading.Tasks.Task<Re.GameKit.StagedImportDirectory> StageDirectoryAsync(Re.GameKit.ImportStagingRequest, System.Threading.CancellationToken)
+type Re.GameKit.IJavaHomeProbe
+  method System.Threading.Tasks.Task<Re.Platform.JavaRuntimeInfo> InspectHomeAsync(System.String, System.Int32, System.Threading.CancellationToken)
 type Re.GameKit.ImageArt
   method Re.Product.FetchArt FromFile(System.String)
+type Re.GameKit.ImportStagingRequest
+  ctor(System.String, System.String)
+  method Re.GameKit.ImportStagingRequest <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ImportStagingRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ImportStagingRequest, Re.GameKit.ImportStagingRequest)
+  method System.Boolean op_Inequality(Re.GameKit.ImportStagingRequest, Re.GameKit.ImportStagingRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String DestinationRoot
+  property System.String SourcePath
 type Re.GameKit.InstallProbe
   field System.Int32 WrapperDepth = 1
   method Re.GameKit.InstallProbeResult Find(System.String, Re.GameKit.InstallProbeLayout)
@@ -1146,6 +1162,19 @@ type Re.GameKit.SignedManifestVerifier
   method System.Boolean Verify(System.ReadOnlySpan<System.Byte>, System.String, System.String, System.String)
   method System.Boolean VerifyMessage(System.ReadOnlySpan<System.Byte>, System.String)
   method System.Byte[] Message(System.String, System.String, System.ReadOnlySpan<System.Byte>)
+type Re.GameKit.StagedImportDirectory
+  ctor(System.String, System.Int32, System.Int64)
+  method Re.GameKit.StagedImportDirectory <Clone>$()
+  method System.Boolean Equals(Re.GameKit.StagedImportDirectory)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.StagedImportDirectory, Re.GameKit.StagedImportDirectory)
+  method System.Boolean op_Inequality(Re.GameKit.StagedImportDirectory, Re.GameKit.StagedImportDirectory)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int32, ref System.Int64)
+  property System.Int32 Files
+  property System.Int64 Bytes
+  property System.String Path
 type Re.GameKit.ToolException
   ctor(System.String, System.Exception)
 type Re.GameKit.ToolRequest

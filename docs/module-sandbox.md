@@ -1,11 +1,28 @@
 # Module isolation and trust
 
-Status: implementation in progress — Linux x86-64 guest module runtime, noun-scoped grants and host-call bridge landed; Windows and macOS guest isolation remain unqualified · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
+Status: implemented for Linux x86-64 guest placement; Windows/macOS guest isolation and universal contribution forwarding remain open; residual gaps in [known-gaps.md](known-gaps.md) · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
 
 [ADR 0002](adr/0002-module-isolation.md) and the [product ADR index](adr/README.md) define the
 decisions. [Vocabulary](../CONTEXT.md)
 defines the terms. [Security](security.md) describes the running product. All rules below are
-implementation requirements, including those written in the present tense.
+implementation requirements, including those written in the present tense; see the implementation
+status below for what is wired today and what remains a requirement.
+
+## Implementation status
+
+The Linux x86-64 guest runtime is wired into launcher startup and daemon generations. Registry
+modules carrying `sandbox.grants.json` are dispatched as fresh confined workers through the
+release-owned native helper and `Re.Sandbox.ModuleWorker`; bundled release members and approved
+official add-ons without grants run in-process; guest placement on unqualified platforms or with
+missing controls refuses with `sandbox.unavailable` and never falls back in-process. Implemented
+pieces include noun-scoped grants with per-profile fingerprint approval, the host-call service
+bridge and capability proxies, bounded HTTP streaming, host-derived per-dispatch path/process
+consent, confined command-mode process sessions, host-owned account session-file projection, import
+staging, host-proxied Java home inspection and an atomic guest store. Deliberately open or limited:
+no in-flight storage/filesystem quota (post-dispatch budget checks only), no universal contribution
+forwarding, no migration of legacy in-process SQLite module state, no background grant/refresh
+scheduler, and no Windows/macOS qualification. Unsupported guest contributions are recorded and
+left unavailable; see [known-gaps.md](known-gaps.md) for the operator-facing list.
 
 **Installing a package must never execute it.** Listing a command must be safe even if its handler
 would immediately read the user's home, impersonate the daemon or exit the process. Calling it must
@@ -234,7 +251,7 @@ two stages have evidence. No stage exposes external packages through trusted leg
 | Stage | Owners and deliverable | Evidence required to advance |
 |---|---|---|
 | 1. Read path | Re.Modules, release tooling and CLI prototype static descriptors, release inventory, one data-only inspector shared by startup, install, update, rollback, verify and registry, and indexed views | Run the [scale matrix](sandbox-performance.md#evidence-before-changing-the-sdk) on the production one-shot CLI and daemon, not only the lab reader. A sentinel stays inert through install, verify, update, rollback, help, completion, list, status, reload and refusal, and installing a package whose entry would act never executes it. No guest dependency resolves in the launcher. The production passive path meets the measured budgets or the plan revises them |
-| 2. Execution | Re.Platform.Local qualifies one Linux x86-64 runner with the real control stack. Re.Host binds descriptors. Re.Application prototypes grants, batched operations and provider fan-out | Validate the constrained sorter and metadata preview, measure a real managed dependency tree and a multi-provider fan-out, and evaluate the component target for pure work. Compare fresh and reserved workers under the [platform suite](sandbox-platforms.md#qualification-suite), including W^X/seccomp/Landlock/cgroup v2; current lab numbers use namespaces only. Keep unqualified targets disabled. Qualify the Windows LPAC/Job managed candidate before stage 4 migrates features shipped on Windows |
+| 2. Execution | Re.Platform.Local qualifies one Linux x86-64 runner with the real control stack. Re.Host binds descriptors. Re.Application prototypes grants, batched operations and provider fan-out | Validate the constrained sorter and metadata preview, measure a real managed dependency tree and a multi-provider fan-out, and evaluate the component target for pure work. Compare fresh and reserved workers under the [platform suite](sandbox-platforms.md#qualification-suite), including W^X/seccomp/Landlock/cgroup v2; the separate `tools/Re.SandboxLab` fixture uses namespaces only, while the production Linux x86-64 helper qualification covers the full control stack. Keep unqualified targets disabled. Qualify the Windows LPAC/Job managed candidate before stage 4 migrates features shipped on Windows |
 | 3. Contract | SDK, analyzers, testing package and rook-devkit generate descriptors, clients, fixtures and diagnostics. rook-registry checks package and index agreement | One fixture through CLI, daemon and desktop; a release-member adapter and a guest exercise the same generated operation contract and host validation path. No host reflection on guest code. Prove upgrade, disable, recovery and rollback before opening admission |
 | 4. Features | Base modules, rook-modules and rook-games migrate providers, recipes, accounts, deployment, external handoff and netplay. Re.Kernel stays domain-neutral | Prove offline library reads, a store handoff and a managed game through exit. Test each [privileged operation](sandbox-protocol.md#privileged-operations), interrupted steps and revocation. No game-specific branch in shared code. Do not migrate a feature on a platform without a qualified profile or an explicit narrowed support decision |
 | 5. More targets | Qualify additional managed, component and VM targets independently | Publish measured combinations with limits, support status, security review and a tested emergency disable path. Requalify after runtime, kernel, OS or runner patch changes |
@@ -275,7 +292,7 @@ without echoing untrusted content.
 | List | Fields | Rules |
 |---|---|---|
 | `state`, `cache` | `name`, `maxBytes` | `maxBytes` is 1 to 1073741824 (1 GiB). |
-| `roots` | `name`, `role`, `access`, `optional?` | `role`: `game`, `instance`, `library`, `runtime`, `user-config`, `content-store`; `access`: `read`, `write`, `stage`. `read` binds a read-only root; `write` binds a confined read-write root with no execute or special-file creation; `stage` is reserved and refused by current profiles. |
+| `roots` | `name`, `role`, `access`, `optional?` | `role`: `game`, `instance`, `library`, `runtime`, `user-config`, `content-store`; `access`: `read`, `write`, `stage`. `read` binds a read-only root; `write` binds a confined read-write root with no execute or special-file creation in worker mode (process command mode allows execution from declared writable roots); `stage` is reserved and refused by current profiles. |
 | `origins` | `name`, `host`, `port?`, `pathPrefix?`, `optional?` | Implicit `https`. `host` is a lowercase DNS hostname with at least one dot and no wildcard, IP literal or `localhost` label; `port` defaults to 443; `pathPrefix` defaults to `/`, is at most 256 characters and excludes `..`, `?`, `#`, `*`, backslash, whitespace and control characters. |
 | `credentials` | `name`, `origins`, `usage`, `optional?` | `origins` is 1 to 8 unique names that exist in this document's `origins` list; `usage`: `http`, `launch`, `tool`. |
 | `launchables` | `name`, `target`, `schemes?`, `optional?` | `target`: `game`, `tool`, `store-app`, `external-uri`. `schemes` is allowed only for `external-uri` and is then required: 1 to 8 unique lowercase scheme tokens `[a-z][a-z0-9+.-]{0,31}`, excluding `file`, `http`, `https`, `javascript`, `data`, `smb`, `ftp`, `ws`, `wss` and `mailto`. |
@@ -292,6 +309,11 @@ and host-owned storage roots; an interactive session asks the operator to approv
 fingerprint and stores the decision under the profile's `data/rook/sandbox/grant-approvals.json`
 with owner-only permissions. Non-interactive and daemon runs fail closed until the same
 fingerprint was approved, and any package, grant, access mode or resolved-path change requires a
-new approval. Write roots are mounted read-write only inside the worker mount namespace and
-remain constrained by Landlock (no execute, no device/socket/FIFO/symlink creation) and the
-worker's nested no-exec seccomp policy.
+new approval. `state` and `cache` grants resolve to the host-owned `module-state/<id>` and
+`module-cache/<id>` directories; a legacy `<data>/<id>` directory is preserved as the state root
+when migrating and no modern state directory exists, but old in-process SQLite records are not
+migrated into the guest store. Write roots are mounted read-write only inside the worker mount
+namespace and remain constrained by Landlock (no execute and no device/socket/FIFO/symlink
+creation in worker mode; process command mode adds execute for declared writable roots) and the
+seccomp allowlist. There is no in-flight filesystem quota: declared state/cache byte budgets are
+checked around dispatch, so concurrent writes can overrun until the next check.

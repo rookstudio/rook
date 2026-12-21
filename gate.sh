@@ -324,6 +324,20 @@ step 'package release archive'
 ./scripts/package-cli.sh || fail 'package the CLI archive'
 publish_dir=artifacts/rl-publish
 archive=artifacts/rl-linux-x64.tar.gz
+
+step 'sandbox command-mode smoke'
+if [ -x "$publish_dir/native/rook-sandbox" ]; then
+  smoke_status=0
+  ./scripts/check-sandbox-command-mode.sh \
+    --helper "$publish_dir/native/rook-sandbox" --no-build || smoke_status=$?
+  case "$smoke_status" in
+    0) ;;
+    3) printf '  delegated host cgroup controls unavailable; command-mode smoke skipped\n' ;;
+    *) fail 'confined guest command-mode smoke failed' ;;
+  esac
+else
+  fail 'packaged native sandbox helper is missing'
+fi
 sdk_version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' \
   src/Re.Module.Sdk/Re.Module.Sdk.csproj | head -1)
 [ -n "$sdk_version" ] || fail 'Re.Module.Sdk has no version'

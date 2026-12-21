@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 29,
+      "version": 30,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "90a74e8d3ed6c1690f56b380c6e9034099e26e9024c4b45a7d4ffacc3e293b22",
+      "sha256": "3dfc210b1c116b63a3acda41c7f81b89d06ebe5c79f1627e43a4b642025fbe0f",
       "lastDecision": {
         "date": "2026-12-21",
-        "reason": "Add noun-scoped sandbox grants contract and planner public surface",
+        "reason": "Add optional ProcessSessionSpec.StandardInput for confined host helper launch",
         "adr": "",
-        "version": 29
+        "version": 30
       }
     }
   }

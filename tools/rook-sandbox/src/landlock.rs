@@ -83,6 +83,12 @@ pub fn writable_rights(abi: u32) -> u64 {
     data_rights(abi)
 }
 
+/// Command-mode writable-root rights additionally allow executing helper programs stored under a
+/// granted writable root. The mount and Landlock rules still confine them to the private root.
+pub fn writable_command_rights(abi: u32) -> u64 {
+    data_rights(abi) | ACCESS_FS_EXECUTE
+}
+
 fn data_rights(abi: u32) -> u64 {
     let mut rights = ACCESS_FS_READ_FILE
         | ACCESS_FS_READ_DIR
@@ -287,6 +293,7 @@ mod tests {
             assert_eq!(read_rights(abi) & !handled, 0);
             assert_eq!(scratch_rights(abi) & !handled, 0);
             assert_eq!(writable_rights(abi) & !handled, 0);
+            assert_eq!(writable_command_rights(abi) & !handled, 0);
             assert_eq!(device_rights(abi, true) & !handled, 0);
         }
         assert_eq!(
@@ -295,6 +302,14 @@ mod tests {
         );
         assert_eq!(scratch_rights(4) & ACCESS_FS_EXECUTE, 0);
         assert_eq!(writable_rights(4) & ACCESS_FS_EXECUTE, 0);
+        assert_eq!(
+            writable_command_rights(4) & ACCESS_FS_EXECUTE,
+            ACCESS_FS_EXECUTE
+        );
+        assert_eq!(
+            writable_command_rights(4) & ACCESS_FS_MAKE_SYM,
+            0
+        );
         assert_eq!(writable_rights(4) & ACCESS_FS_MAKE_CHAR, 0);
         assert_eq!(writable_rights(4) & ACCESS_FS_MAKE_BLOCK, 0);
         assert_eq!(writable_rights(4) & ACCESS_FS_MAKE_SOCK, 0);

@@ -40,6 +40,11 @@ External module development is **experimental, not supported**:
 
 - The host contract is stabilizing; breaking changes should be expected.
 - There is no compatibility, migration or official-registry guarantee for third-party modules.
-- Modules are trusted executable code, not a sandbox. See [`docs/security.md`](docs/security.md).
+- Bundled release members and approved official add-ons without guest grants run as trusted
+  in-process code; registry modules carrying `sandbox.grants.json` run in the Linux x86-64 guest
+  runtime when its controls and per-profile grant approval are present, and guest placement on
+  unqualified platforms is refused rather than falling back in-process. Signatures are admission
+  control, not isolation; residual guest limits are in [`docs/known-gaps.md`](docs/known-gaps.md).
+  See [`docs/security.md`](docs/security.md).
 
 First-party integrations are the path that stabilizes the contracts.

@@ -254,9 +254,28 @@ The account core stores only the name. Each game derives its own local identity:
 
 ## Remaining boundaries
 
-- Provider modules are trusted startup code; optional signed manifests are verified before load,
-  but there is no sandbox. A running daemon hot-unloads a module generation; a one-shot process
-  exits. Permissions are advisory.
+- Account provider modules are not yet guest-migrated; when admitted under the signed official
+  add-on inventory they run as trusted in-process code. Registry modules carrying
+  `sandbox.grants.json` run in the Linux x86-64 guest runtime when controls and grant approval are
+  present, and guest placement on unqualified platforms fails closed rather than falling back
+  in-process. A running daemon hot-unloads a module generation; a one-shot process exits.
+  Permissions are advisory.
+- In a guest module, account session material stays host-side. The guest account directory and
+  session broker expose capability queries (`Supports`, `GetHealth`, `GetSelectedForCapability`)
+  and a host-owned session-file projection; `AcquireAsync`, `AcquireMaterialAsync` and
+  `ReadAccessTokenAsync` fail in the guest seam, so raw token values never cross the host-call
+  channel. `IAccountSessionFileProjection.ReserveAsync` reserves a single-use host path,
+  `MaterializeAsync` asks the host broker to derive the requested named material and write a
+  private session file (owner-only permissions), and returns only the path and lease id; disposal
+  or lease expiry deletes the file host-side. Reservations are bound to the account id/provider
+  and capability, expire, and are validated against the guest's authorized account set. The host
+  session directory lives outside guest-accessible roots and is refused if it overlaps one.
+- Guest account selection is capability-scoped and host-authorized: `account.session.selected`
+  authorizes the returned account for that guest session, a preferred consumer id must be owned by
+  the guest module (an `eco:`-prefixed owned consumer is accepted), and `account.select` is refused
+  because selection changes are host-owned. In-process provider modules still use the full
+  `IAccountSessionBroker`; the host session-file projection is not a general information-flow
+  boundary.
 - The account record carries a primary `profileId` in addition to `profiles`; providers publish
   the Minecraft profile under `profiles["minecraft:java"]`, and the game consumes the generic
   session material rather than a provider id.

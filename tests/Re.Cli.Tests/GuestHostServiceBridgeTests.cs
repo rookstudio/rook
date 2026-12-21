@@ -633,6 +633,369 @@ public sealed class GuestHostServiceBridgeTests
     }
 
     [Fact]
+    public async Task StreamingHttpResponseAboveFourMiBStreamsWithoutWholeBodyBuffering()
+    {
+        var payload = new byte[5 * 1024 * 1024 + 137];
+        for (var index = 0; index < payload.Length; index++)
+            payload[index] = (byte)((index * 31 + 7) % 251);
+        var handler = new StreamingHttpHandler(payload);
+        var bridge = CreateBridge(
+            new ModuleServices(),
+            grantsJson: """
+                {"schemaVersion":1,"origins":[{"name":"api","host":"api.example.com"}]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(handler));
+
+        var first = await Call(
+            bridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/large.bin","headers":[],"streaming":true}""");
+        first.Succeeded.Should().BeTrue();
+        var firstValue = GuestHostReplyCodec.Parse(first.Value!).Value!.Value;
+        firstValue.GetProperty("status").GetInt32().Should().Be(200);
+        var continuationId = firstValue.GetProperty("continuationId").GetString();
+        continuationId.Should().NotBeNullOrWhiteSpace();
+        var firstBodyBase64 = firstValue.GetProperty("bodyBase64").GetString();
+        firstBodyBase64.Should().NotBeNull();
+        Convert.FromBase64String(firstBodyBase64!).Length
+            .Should().Be(GuestHostServiceBridge.HttpResponseChunkBytes);
+        handler.Stream!.BytesRead
+            .Should().Be(GuestHostServiceBridge.HttpResponseChunkBytes);
+
+        var (body, reads) = await ReadHttpContinuationAsync(
+            bridge,
+            continuationId!,
+            firstBodyBase64);
+        reads.Should().BeGreaterThan(250);
+        body.Length.Should().Be(payload.Length);
+        body.AsSpan().SequenceEqual(payload).Should().BeTrue();
+        handler.Stream.Disposed.Should().BeTrue();
+
+        var afterEnd = await Call(
+            bridge,
+            "http.read",
+            JsonSerializer.Serialize(new { continuationId }));
+        afterEnd.Succeeded.Should().BeFalse();
+        afterEnd.Code.Should().Be("host.http-stream-not-found");
+    }
+
+    [Fact]
+    public async Task StreamingHttpResponseRejectsDeclaredLengthAndCumulativeOverflow()
+    {
+        var declaredPayload = new byte[30_000];
+        var declaredHandler = new StreamingHttpHandler(
+            declaredPayload,
+            byteArrayContent: true);
+        var declaredBridge = CreateBridge(
+            new ModuleServices(),
+            grantsJson: """
+                {"schemaVersion":1,"origins":[{"name":"api","host":"api.example.com"}]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(declaredHandler),
+            maxHttpStreamingResponseBodyBytes: 20_000);
+        var declared = await Call(
+            declaredBridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/declared","headers":[],"streaming":true}""");
+        declared.Succeeded.Should().BeFalse();
+        declared.Code.Should().Be("host.operation-failed");
+        declared.Message.Should().Contain("exceeds");
+        declaredHandler.SendCount.Should().Be(1);
+        declaredHandler.Stream.Should().BeNull();
+
+        var payload = new byte[25_000];
+        for (var index = 0; index < payload.Length; index++)
+            payload[index] = (byte)(index % 251);
+        var handler = new StreamingHttpHandler(payload);
+        var bridge = CreateBridge(
+            new ModuleServices(),
+            grantsJson: """
+                {"schemaVersion":1,"origins":[{"name":"api","host":"api.example.com"}]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(handler),
+            maxHttpStreamingResponseBodyBytes: 20_000);
+
+        var first = await Call(
+            bridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/overflow","headers":[],"streaming":true}""");
+        first.Succeeded.Should().BeTrue();
+        var firstValue = GuestHostReplyCodec.Parse(first.Value!).Value!.Value;
+        var continuationId = firstValue.GetProperty("continuationId").GetString();
+        continuationId.Should().NotBeNullOrWhiteSpace();
+        using var stream = new MemoryStream();
+        stream.Write(Convert.FromBase64String(
+            firstValue.GetProperty("bodyBase64").GetString()!));
+
+        var second = await Call(
+            bridge,
+            "http.read",
+            JsonSerializer.Serialize(new { continuationId }));
+        second.Succeeded.Should().BeTrue();
+        var secondValue = GuestHostReplyCodec.Parse(second.Value!).Value!.Value;
+        stream.Write(Convert.FromBase64String(
+            secondValue.GetProperty("bodyBase64").GetString()!));
+        secondValue.GetProperty("more").GetBoolean().Should().BeTrue();
+        stream.Length.Should().Be(20_000);
+
+        var overflow = await Call(
+            bridge,
+            "http.read",
+            JsonSerializer.Serialize(new { continuationId }));
+        overflow.Succeeded.Should().BeFalse();
+        overflow.Code.Should().Be("host.operation-failed");
+        overflow.Message.Should().Contain("exceeds");
+        handler.Stream!.Disposed.Should().BeTrue();
+
+        var afterOverflow = await Call(
+            bridge,
+            "http.read",
+            JsonSerializer.Serialize(new { continuationId }));
+        afterOverflow.Succeeded.Should().BeFalse();
+        afterOverflow.Code.Should().Be("host.http-stream-not-found");
+    }
+
+    [Fact]
+    public async Task StreamingHttpResponseCloseAndCleanupDisposeAbandonedStreams()
+    {
+        var payload = new byte[64 * 1024];
+        var cleanupHandler = new StreamingHttpHandler(payload);
+        var cleanupBridge = CreateBridge(
+            new ModuleServices(),
+            grantsJson: """
+                {"schemaVersion":1,"origins":[{"name":"api","host":"api.example.com"}]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(cleanupHandler));
+        var abandoned = await Call(
+            cleanupBridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/abandoned","headers":[],"streaming":true}""");
+        abandoned.Succeeded.Should().BeTrue();
+        var abandonedId = GuestHostReplyCodec.Parse(abandoned.Value!)
+            .Value!.Value.GetProperty("continuationId").GetString();
+        abandonedId.Should().NotBeNullOrWhiteSpace();
+        cleanupHandler.Stream!.Disposed.Should().BeFalse();
+        cleanupBridge.Dispose();
+        cleanupHandler.Stream.Disposed.Should().BeTrue();
+        var afterCleanup = await Call(
+            cleanupBridge,
+            "http.read",
+            JsonSerializer.Serialize(new { continuationId = abandonedId }));
+        afterCleanup.Succeeded.Should().BeFalse();
+        afterCleanup.Code.Should().Be("host.http-stream-not-found");
+
+        var closeHandler = new StreamingHttpHandler(payload);
+        var closeBridge = CreateBridge(
+            new ModuleServices(),
+            grantsJson: """
+                {"schemaVersion":1,"origins":[{"name":"api","host":"api.example.com"}]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(closeHandler));
+        var explicitFirst = await Call(
+            closeBridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/closeme","headers":[],"streaming":true}""");
+        explicitFirst.Succeeded.Should().BeTrue();
+        var closeId = GuestHostReplyCodec.Parse(explicitFirst.Value!)
+            .Value!.Value.GetProperty("continuationId").GetString();
+        closeId.Should().NotBeNullOrWhiteSpace();
+        var closed = await Call(
+            closeBridge,
+            "http.close",
+            JsonSerializer.Serialize(new { continuationId = closeId }));
+        closed.Succeeded.Should().BeTrue();
+        closeHandler.Stream!.Disposed.Should().BeTrue();
+        var afterClose = await Call(
+            closeBridge,
+            "http.read",
+            JsonSerializer.Serialize(new { continuationId = closeId }));
+        afterClose.Succeeded.Should().BeFalse();
+        afterClose.Code.Should().Be("host.http-stream-not-found");
+    }
+
+    [Fact]
+    public async Task StreamingHttpResponseCancellationAndIdleTimeoutDisposeState()
+    {
+        var payload = new byte[64 * 1024];
+        var blockedHandler = new StreamingHttpHandler(
+            payload,
+            blockAfterBytes: GuestHostServiceBridge.HttpResponseChunkBytes);
+        var timeoutBridge = CreateBridge(
+            new ModuleServices(),
+            grantsJson: """
+                {"schemaVersion":1,"origins":[{"name":"api","host":"api.example.com"}]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(blockedHandler),
+            httpChunkTimeout: TimeSpan.FromMilliseconds(100));
+        var blocked = await Call(
+            timeoutBridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/blocked","headers":[],"streaming":true}""");
+        blocked.Succeeded.Should().BeTrue();
+        var blockedId = GuestHostReplyCodec.Parse(blocked.Value!)
+            .Value!.Value.GetProperty("continuationId").GetString();
+        blockedId.Should().NotBeNullOrWhiteSpace();
+
+        var timedOut = await Call(
+            timeoutBridge,
+            "http.read",
+            JsonSerializer.Serialize(new { continuationId = blockedId }));
+        timedOut.Succeeded.Should().BeFalse();
+        timedOut.Code.Should().Be("host.operation-failed");
+        timedOut.Message.Should().Contain("timed out");
+        blockedHandler.Stream!.Disposed.Should().BeTrue();
+        var afterTimeout = await Call(
+            timeoutBridge,
+            "http.read",
+            JsonSerializer.Serialize(new { continuationId = blockedId }));
+        afterTimeout.Succeeded.Should().BeFalse();
+        afterTimeout.Code.Should().Be("host.http-stream-not-found");
+
+        var cancelHandler = new StreamingHttpHandler(
+            payload,
+            blockAfterBytes: GuestHostServiceBridge.HttpResponseChunkBytes);
+        var cancelBridge = CreateBridge(
+            new ModuleServices(),
+            grantsJson: """
+                {"schemaVersion":1,"origins":[{"name":"api","host":"api.example.com"}]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(cancelHandler),
+            httpChunkTimeout: TimeSpan.FromSeconds(30));
+        var cancelledFirst = await Call(
+            cancelBridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/cancel","headers":[],"streaming":true}""");
+        cancelledFirst.Succeeded.Should().BeTrue();
+        var cancelledId = GuestHostReplyCodec.Parse(cancelledFirst.Value!)
+            .Value!.Value.GetProperty("continuationId").GetString();
+        cancelledId.Should().NotBeNullOrWhiteSpace();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        await FluentActions.Awaiting(() => cancelBridge.HandleAsync(
+                new SandboxHostCallRequest(
+                    "http.read",
+                    null,
+                    JsonSerializer.Serialize(new { continuationId = cancelledId })),
+                cancellation.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+        cancelHandler.Stream!.Disposed.Should().BeTrue();
+        var afterCancel = await Call(
+            cancelBridge,
+            "http.read",
+            JsonSerializer.Serialize(new { continuationId = cancelledId }));
+        afterCancel.Succeeded.Should().BeFalse();
+        afterCancel.Code.Should().Be("host.http-stream-not-found");
+
+        var headerHandler = new StreamingHttpHandler(
+            payload,
+            delayHeaders: true);
+        var headerBridge = CreateBridge(
+            new ModuleServices(),
+            grantsJson: """
+                {"schemaVersion":1,"origins":[{"name":"api","host":"api.example.com"}]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(headerHandler),
+            httpHeadersTimeout: TimeSpan.FromMilliseconds(100));
+        var headerTimeout = await Call(
+            headerBridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/slow-headers","headers":[],"streaming":true}""");
+        headerTimeout.Succeeded.Should().BeFalse();
+        headerTimeout.Code.Should().Be("host.operation-failed");
+        headerTimeout.Message.Should().Contain("timed out");
+        headerHandler.SendCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task StreamingHttpResponseChunkTimeoutIsPerChunkNotTotal()
+    {
+        var payload = new byte[4 * GuestHostServiceBridge.HttpResponseChunkBytes];
+        for (var index = 0; index < payload.Length; index++)
+            payload[index] = (byte)(index % 251);
+        var handler = new StreamingHttpHandler(
+            payload,
+            perReadDelay: TimeSpan.FromMilliseconds(80));
+        var bridge = CreateBridge(
+            new ModuleServices(),
+            grantsJson: """
+                {"schemaVersion":1,"origins":[{"name":"api","host":"api.example.com"}]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(handler),
+            httpChunkTimeout: TimeSpan.FromMilliseconds(250));
+        var first = await Call(
+            bridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/slow","headers":[],"streaming":true}""");
+        first.Succeeded.Should().BeTrue();
+        var value = GuestHostReplyCodec.Parse(first.Value!).Value!.Value;
+        var continuationId = value.GetProperty("continuationId").GetString();
+        continuationId.Should().NotBeNullOrWhiteSpace();
+
+        var (body, reads) = await ReadHttpContinuationAsync(
+            bridge,
+            continuationId!,
+            value.GetProperty("bodyBase64").GetString());
+        reads.Should().BeGreaterThanOrEqualTo(4);
+        body.Length.Should().Be(payload.Length);
+        body.AsSpan().SequenceEqual(payload).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task HttpRedirectToSameHostDifferentPortStripsSensitiveHeaders()
+    {
+        var handler = new OriginRecordingRedirectHandler();
+        var bridge = CreateBridge(
+            new ModuleServices(),
+            grantsJson: """
+                {"schemaVersion":1,"origins":[
+                  {"name":"api","host":"api.example.com","pathPrefix":"/v1"},
+                  {"name":"api-alt","host":"api.example.com","port":8443,"pathPrefix":"/v1"}
+                ]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(handler));
+
+        var success = await Call(
+            bridge,
+            "http.request",
+            """
+            {"method":"GET","url":"https://api.example.com/v1/start","streaming":true,
+             "headers":[
+               {"name":"Authorization","values":["Bearer secret"]},
+               {"name":"Cookie","values":["session=abc"]},
+               {"name":"X-Guest","values":["yes"]}
+             ]}
+            """);
+        success.Succeeded.Should().BeTrue();
+        handler.Calls.Should().HaveCount(2);
+        handler.Calls[0].Uri.Port.Should().Be(443);
+        handler.Calls[0].Headers.Should().ContainKey("Authorization");
+        handler.Calls[0].Headers.Should().ContainKey("Cookie");
+        handler.Calls[0].Headers.Should().ContainKey("X-Guest");
+        handler.Calls[1].Uri.Port.Should().Be(8443);
+        handler.Calls[1].Headers.Should().NotContainKey("Authorization");
+        handler.Calls[1].Headers.Should().NotContainKey("Cookie");
+        handler.Calls[1].Headers.Should().ContainKey("X-Guest");
+
+        handler.Calls.Clear();
+        var denied = await Call(
+            bridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/v1/denied-port","headers":[],"streaming":true}""");
+        denied.Succeeded.Should().BeFalse();
+        denied.Code.Should().Be("host.grant-denied");
+        handler.Calls.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task ReadOnlyHostServicesForwardWithoutMutation()
     {
         var services = new ModuleServices();
@@ -796,12 +1159,43 @@ public sealed class GuestHostServiceBridgeTests
         empty.Code.Should().Be("host.service-unavailable");
     }
 
+    private static async Task<(byte[] Body, int Reads)> ReadHttpContinuationAsync(
+        GuestHostServiceBridge bridge,
+        string continuationId,
+        string? firstBodyBase64)
+    {
+        using var stream = new MemoryStream();
+        if (!string.IsNullOrEmpty(firstBodyBase64))
+            stream.Write(Convert.FromBase64String(firstBodyBase64));
+        var reads = 0;
+        while (true)
+        {
+            var reply = await Call(
+                bridge,
+                "http.read",
+                JsonSerializer.Serialize(new { continuationId }));
+            reply.Succeeded.Should().BeTrue();
+            var value = GuestHostReplyCodec.Parse(reply.Value!).Value!.Value;
+            var body = value.GetProperty("bodyBase64").GetString();
+            if (!string.IsNullOrEmpty(body))
+                stream.Write(Convert.FromBase64String(body));
+            reads++;
+            if (!value.GetProperty("more").GetBoolean())
+                break;
+        }
+
+        return (stream.ToArray(), reads);
+    }
+
     private static GuestHostServiceBridge CreateBridge(
         ModuleServices services,
         string grantsJson,
         IEnumerable<string> ownedGames,
         IReadOnlyDictionary<string, string>? resolvedRoots = null,
-        HttpClient? http = null)
+        HttpClient? http = null,
+        TimeSpan? httpHeadersTimeout = null,
+        TimeSpan? httpChunkTimeout = null,
+        long? maxHttpStreamingResponseBodyBytes = null)
     {
         ModuleSandboxGrants.TryParse(grantsJson, out var grants, out var error)
             .Should().BeTrue(error);
@@ -812,7 +1206,11 @@ public sealed class GuestHostServiceBridgeTests
             ownedGames.ToHashSet(StringComparer.Ordinal),
             prompt: null,
             promptBridge: false,
-            http: http);
+            http: http,
+            httpHeadersTimeout: httpHeadersTimeout,
+            httpChunkTimeout: httpChunkTimeout,
+            maxHttpStreamingResponseBodyBytes: maxHttpStreamingResponseBodyBytes
+                ?? GuestHostServiceBridge.MaxHttpStreamingResponseBodyBytes);
     }
 
     private static Task<SandboxHostCallOutcome> Call(
@@ -1048,6 +1446,175 @@ public sealed class GuestHostServiceBridgeTests
         {
             LastSpec = query;
             return new ProcessQueryResult(true, [42]);
+        }
+    }
+
+    private sealed class StreamingHttpHandler : HttpMessageHandler
+    {
+        private readonly byte[] _payload;
+        private readonly bool _byteArrayContent;
+        private readonly TimeSpan _perReadDelay;
+        private readonly int? _blockAfterBytes;
+        private readonly bool _delayHeaders;
+
+        public StreamingHttpHandler(
+            byte[] payload,
+            bool byteArrayContent = false,
+            TimeSpan? perReadDelay = null,
+            int? blockAfterBytes = null,
+            bool delayHeaders = false)
+        {
+            _payload = payload;
+            _byteArrayContent = byteArrayContent;
+            _perReadDelay = perReadDelay ?? TimeSpan.Zero;
+            _blockAfterBytes = blockAfterBytes;
+            _delayHeaders = delayHeaders;
+        }
+
+        public TrackingReadStream? Stream { get; private set; }
+
+        public int SendCount { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            SendCount++;
+            if (_delayHeaders)
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            HttpContent content;
+            if (_byteArrayContent)
+            {
+                content = new ByteArrayContent(_payload);
+            }
+            else
+            {
+                Stream = new TrackingReadStream(
+                    _payload,
+                    _perReadDelay,
+                    _blockAfterBytes);
+                content = new StreamContent(Stream);
+            }
+
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = content,
+            };
+            response.Headers.TryAddWithoutValidation("X-Test", "ok");
+            return response;
+        }
+    }
+
+    private sealed class TrackingReadStream : Stream
+    {
+        private readonly byte[] _payload;
+        private readonly TimeSpan _perReadDelay;
+        private readonly int? _blockAfterBytes;
+        private int _offset;
+        private int _disposeCount;
+
+        public TrackingReadStream(
+            byte[] payload,
+            TimeSpan perReadDelay,
+            int? blockAfterBytes)
+        {
+            _payload = payload;
+            _perReadDelay = perReadDelay;
+            _blockAfterBytes = blockAfterBytes;
+        }
+
+        public int BytesRead => Volatile.Read(ref _offset);
+
+        public bool Disposed => Volatile.Read(ref _disposeCount) != 0;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => _payload.Length;
+
+        public override long Position
+        {
+            get => _offset;
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(Disposed, this);
+            if (_perReadDelay > TimeSpan.Zero)
+                await Task.Delay(_perReadDelay, cancellationToken).ConfigureAwait(false);
+            if (_blockAfterBytes is { } limit && _offset >= limit)
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            if (_offset >= _payload.Length)
+                return 0;
+            var count = Math.Min(buffer.Length, _payload.Length - _offset);
+            _payload.AsSpan(_offset, count).CopyTo(buffer.Span);
+            _offset += count;
+            return count;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            ReadAsync(buffer.AsMemory(offset, count), CancellationToken.None)
+                .AsTask()
+                .GetAwaiter()
+                .GetResult();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                Interlocked.Increment(ref _disposeCount);
+            base.Dispose(disposing);
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) =>
+            throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class OriginRecordingRedirectHandler : HttpMessageHandler
+    {
+        public List<(Uri Uri, Dictionary<string, string> Headers)> Calls { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri!;
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var header in request.Headers)
+                headers[header.Key] = string.Join(",", header.Value);
+            Calls.Add((uri, headers));
+            var path = uri.AbsolutePath;
+            if (path == "/v1/start")
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.Found);
+                response.Headers.Location = new Uri("https://api.example.com:8443/v1/next");
+                return Task.FromResult(response);
+            }
+            if (path == "/v1/denied-port")
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.Found);
+                response.Headers.Location = new Uri("https://api.example.com:9443/v1/next");
+                return Task.FromResult(response);
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([4, 5, 6]),
+            });
         }
     }
 

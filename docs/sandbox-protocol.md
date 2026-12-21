@@ -1,9 +1,43 @@
 # Guest interface and authority
 
-Status: proposed, examples are design sketches · Owner: rook · Read next: [Platform profiles](sandbox-platforms.md)
+Status: current protocol for the Linux x86-64 guest runtime; examples are illustrative, and some sections remain requirements for future targets · Owner: rook · Read next: [Platform profiles](sandbox-platforms.md), [Module isolation](module-sandbox.md)
 
-This specifies the guest side of [module isolation](module-sandbox.md). Names below are proposed
-contract names. They do not describe available SDK types or commands.
+This specifies the guest side of [module isolation](module-sandbox.md). The Linux x86-64
+implementation exists in `src/Re.Sandbox.Guest`, `src/Re.Sandbox.ModuleWorker`,
+`src/Re.LauncherHost/Sandbox` and the native helper; some names and examples below describe the
+intended closed contract rather than public SDK types.
+
+## Current implementation notes
+
+- Registry modules carrying `sandbox.grants.json` run as fresh confined workers per invocation
+  through the native helper and `Re.Sandbox.ModuleWorker`; bundled release members and approved
+  official add-ons without grants run in-process. Unqualified platforms (Windows/macOS) or missing
+  controls refuse guest placement with `sandbox.unavailable`; there is no unconfined fallback.
+- The host follows HTTP redirects itself (at most five hops), revalidating scheme, user info,
+  fragment, granted origin host/port/path prefix and public routable address on every hop. It
+  disables ambient proxy/cookies and strips `Authorization` and `Cookie` when a redirect changes
+  origin. Guest HTTP is streamed through bounded `http.request`/`http.read`/`http.close` calls with
+  a 2 GiB cumulative response cap and a per-chunk idle timeout; request bodies are capped at 24 KiB.
+- Guest path and process authority is host-derived per dispatch from the host command declaration
+  and parsed values. Directory/file input controls consent only the exact selected path; a
+  `ParamEffect.Process` flag/option must be present and non-empty before launch or process-session
+  calls are allowed. The guest cannot manufacture, widen or reuse this consent.
+- Guest process sessions (`process-session.start`) are not the game launch path: they require
+  dispatch consent, validate executable/working-directory roots without symlink traversal and run
+  through the native helper in command mode under the same namespaces, private mount root,
+  Landlock, seccomp, cgroup and rlimit confinement, with a restricted command allowlist (no
+  network sockets, no `kill(2)`, no namespaces/mount, no W^X; local AF_UNIX socketpairs are
+  permitted for the runtime, and writable roots may execute in command mode).
+  Host `LaunchWorkflow` remains the only approved game launch path; approved game processes are
+  trusted as the user.
+- Account session material never crosses the guest host-call seam: the guest receives capability
+  checks and a host-owned session-file projection path/lease id, while the host materializes and
+  deletes the private file. Import staging, Java home inspection and the atomic guest store are
+  host-owned/host-proxied as described in [security.md](security.md).
+- Known limits: no in-flight storage/filesystem quota (post-dispatch budget checks only; concurrent
+  overrun possible), restricted command-mode syscall allowlist may fail some JVM/tool features,
+  unsupported guest contributions are recorded and unavailable, and legacy in-process SQLite module
+  state is not migrated into the guest store.
 
 ## Author experience
 
@@ -214,11 +248,11 @@ private input. Never send private diagnostics, titles or hit indicators to a pub
 |---|---|---|
 | Settings and state | Declared non-secret values and scoped records | Per-principal quota, schema and revision. No profile enumeration. State migration is a host-mediated import subject to the same flow checks |
 | Files, saves and captures | Selected object ids, paged reads, drafts, content hashes | Bind roots to opened directory identities. Handle-relative traversal, regular files only, no links, reparse points, device paths or hard-link writes. Stage new bytes, validate, recheck parent and target at commit, journal and atomically replace or refuse |
-| Download and artwork | Catalog source, item and version, bounded blob handle | Fixed HTTPS origins, methods, routes, ports and parameters. Resolve and pin a permitted public address at connect while verifying TLS name. Deny local, private, link-local, metadata and mapped address variants. Disable ambient proxy, cookies and redirects. Cap time, bytes and expansion. Validate digest and media in isolation |
-| Accounts | Pseudonymous selection, supported action and success status | Trusted login, refresh and audience-specific credential use. No access token, vault projection, refresh result, credential prompt, raw authenticated response or secret-bearing log goes to a guest |
+| Download and artwork | Catalog source, item and version, bounded blob handle | Fixed HTTPS origins, methods, routes, ports and parameters. Resolve and pin a permitted public address at connect while verifying TLS name. Deny local, private, link-local, metadata and mapped address variants. Disable ambient proxy and cookies. Follow redirects host-side only, revalidating the scheme, user info, fragment, granted origin/path and public address on every hop (at most five) and stripping `Authorization`/`Cookie` across origins. Cap time, bytes and expansion (guest streaming cap 2 GiB with per-chunk idle timeout). Validate digest and media in isolation |
+| Accounts | Pseudonymous selection, supported action and success status | Trusted login, refresh and audience-specific credential use. No access token value, raw refresh result, credential prompt, raw authenticated response or secret-bearing log goes to a guest; host-owned session-file projection returns only a path and lease id |
 | Netplay and sharing | Session intent, invitation or structured listing | Host transport owns sockets, relay credentials, peer policy, expiry and rate limits. Join uses the same launch checks. Never pass the daemon token or a generic socket |
 | Prompts, UI and diagnostics | Structured progress, choices and bounded plain data | Host labels origin, escapes terminal controls, markup, bidi and links, disables automatic remote content and never treats guest output as commands or trusted consent |
-| Installation and launch | A typed draft with approved object references | Separate code trust and a single-use handoff as below. No general shell, process, arbitrary URI, unrestricted file writer or raw network tunnel |
+| Installation and launch | A typed draft with approved object references | Separate code trust and a single-use handoff as below. Host `LaunchWorkflow` is the only approved game launch path; no arbitrary host process, general shell, arbitrary URI, unrestricted file writer or raw network tunnel. Guest tool process sessions are a separate host-consented path confined in helper command mode |
 
 ## Crossing into executable content
 
@@ -244,7 +278,9 @@ Use the same sequence for CLI, desktop, daemon, store, recipe and join. The curr
 [launch gate](../src/Re.Application/Launching/LauncherLaunchGate.cs) can invoke
 [deployment recovery](../src/Re.Application/Launching/ContentDeploymentRecoveryGate.cs) and
 [automatic updates](../src/Re.Application/ContentUpdates/ContentUpdateWorkflow.cs).
-Split this work from the final check before integrating the guest path.
+The host `LaunchWorkflow` remains the only approved game launch path for guests; a guest launch
+request is host-proxied and requires host launch consent, and separate guest process sessions run
+only through host-consented helper command mode.
 
 1. **Prepare.** Resolve recovery first. Give each update its own authorization, required code
    decision and journal. A preview only reports pending work. A stored automatic-update preference
@@ -256,7 +292,8 @@ Split this work from the final check before integrating the guest path.
    never secret values. Reject an unverified recipient, including modified targets.
 3. **Approve.** Present that exact plan in trusted UI. Bind one approval to its digest and issue
    a single-use ticket to request the plan. A changed input requires a new plan and decision.
-   No guest-created ProcessSpec, arbitrary hook or substitution by matching path strings.
+   No guest-created launch ProcessSpec, arbitrary hook or substitution by matching path strings.
+   Guest tool process sessions are not game launches and still require host dispatch consent.
 4. **Commit.** Consume the ticket once into a host-owned operation. Give each allowed step
    one durable claim keyed by operation and step. Recheck predecessor outcomes, current authority,
    approval, expiry, recovery state, update requirements and held identities at each dispatch.
@@ -304,7 +341,9 @@ stdout and stderr separately under a discard cap, never parse them as trusted ou
 
 Initial test budgets per interactive invocation are 1 MiB per frame, depth 32, 64 KiB per chunk,
 8 MiB cumulative messages, 8 concurrent requests, 128 requests total, one delegated edge, 5 s
-bootstrap, 30 s active wall time and 1 s cancellation grace. Use a host-owned deadline independent
+bootstrap, 30 s active wall time and 1 s cancellation grace. Guest process sessions in helper
+command mode use larger bounded defaults (4 GiB memory, 4 CPU millicores, 512 pids, 1 GiB scratch,
+1024 file descriptors and 1 h wall time). Use a host-owned deadline independent
 of guest progress. Bound prompt waits separately. Long transfers are host jobs with explicit byte
 and time ceilings. Test 256 MiB worker memory, 1 CPU equivalent, 64 tasks and 32 MiB scratch as
 starting limits. Managed guest module workers receive 512 open files so the runtime can load the

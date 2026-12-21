@@ -416,6 +416,137 @@ public sealed class SandboxPlannerTests
     }
 
     [Fact]
+    public void CommandModeAllowsExecutableUnderWritableRootWhileWorkerStaysStrict()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+        var state = Directory.CreateDirectory(Path.Combine(fixture.Root, "state")).FullName;
+        var work = Directory.CreateDirectory(Path.Combine(state, "work")).FullName;
+        var executable = Path.Combine(state, "tool");
+        File.Copy(fixture.Executable, executable, overwrite: true);
+        SandboxFixture.MakeExecutable(executable);
+        var environment = SandboxCommandEnvironment.BuildForGuest(
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["JAVA_HOME"] = "/usr/lib/jvm",
+            },
+            fixture.RuntimeRoot,
+            out var environmentRefusals);
+        Assert.Empty(environmentRefusals);
+        var request = new SandboxLaunchRequest(
+            executable,
+            fixture.RuntimeRoot,
+            ImmutableArray.Create(fixture.RuntimeRoot, fixture.PackageRoot),
+            environment)
+        {
+            WritableRoots = ImmutableArray.Create(state),
+            Mode = SandboxLaunchMode.Command,
+            Arguments = ImmutableArray.Create("--flag", "value"),
+            WorkingDirectory = work,
+        };
+
+        var result = LinuxSandboxPlanner.Plan(Profile, request, snapshot);
+
+        Assert.True(result.IsAllowed);
+        var plan = Assert.IsType<SandboxLaunchPlan>(result.Plan);
+        Assert.Equal(SandboxLaunchMode.Command, plan.Mode);
+        Assert.Equal(["--flag", "value"], plan.Arguments.ToArray());
+        Assert.Equal(work, plan.WorkingDirectory);
+        Assert.Contains(state, plan.WritableRoots);
+
+        var workerResult = LinuxSandboxPlanner.Plan(
+            Profile,
+            request with
+            {
+                Mode = SandboxLaunchMode.Worker,
+                Arguments = ImmutableArray<string>.Empty,
+                WorkingDirectory = null,
+                Environment = fixture.EnvironmentWith(),
+            },
+            snapshot);
+        Assert.False(workerResult.IsAllowed);
+        Assert.Null(workerResult.Plan);
+        Assert.Contains(workerResult.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.ExecutableInvalid &&
+            refusal.Code == SandboxRefusals.PlanExecutable);
+    }
+
+    [Fact]
+    public void CommandModeRejectsInvalidEnvironmentWorkingDirectoryAndArguments()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+        var state = Directory.CreateDirectory(Path.Combine(fixture.Root, "state")).FullName;
+        var work = Directory.CreateDirectory(Path.Combine(state, "work")).FullName;
+        var outsider = Directory.CreateDirectory(Path.Combine(fixture.Root, "outsider")).FullName;
+        var executable = Path.Combine(state, "tool");
+        File.Copy(fixture.Executable, executable, overwrite: true);
+        SandboxFixture.MakeExecutable(executable);
+        var environment = SandboxCommandEnvironment.BuildForGuest(
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            fixture.RuntimeRoot,
+            out _);
+        SandboxLaunchRequest Base(ImmutableDictionary<string, string> env, string workingDirectory,
+            ImmutableArray<string>? arguments = null) =>
+            new(
+                executable,
+                fixture.RuntimeRoot,
+                ImmutableArray.Create(fixture.RuntimeRoot, fixture.PackageRoot),
+                env)
+            {
+                WritableRoots = ImmutableArray.Create(state),
+                Mode = SandboxLaunchMode.Command,
+                Arguments = arguments ?? ImmutableArray.Create("arg"),
+                WorkingDirectory = workingDirectory,
+            };
+
+        var dangerousEnvironment = environment.ToBuilder();
+        dangerousEnvironment["LD_PRELOAD"] = "/tmp/evil";
+        var dangerous = Base(dangerousEnvironment.ToImmutable(), work);
+        var dangerousResult = LinuxSandboxPlanner.Plan(Profile, dangerous, snapshot);
+        Assert.False(dangerousResult.IsAllowed);
+        Assert.Contains(dangerousResult.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.EnvironmentUnsafe);
+
+        var missingTmp = Base(environment.Remove("TMPDIR"), work);
+        var missingTmpResult = LinuxSandboxPlanner.Plan(Profile, missingTmp, snapshot);
+        Assert.False(missingTmpResult.IsAllowed);
+        Assert.Contains(missingTmpResult.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.EnvironmentNotMinimal);
+
+        var outsideWork = Base(environment, outsider);
+        var outsideWorkResult = LinuxSandboxPlanner.Plan(Profile, outsideWork, snapshot);
+        Assert.False(outsideWorkResult.IsAllowed);
+        Assert.Contains(outsideWorkResult.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.PlanInvalid);
+
+        var missingWork = Base(environment, work) with { WorkingDirectory = null };
+        var missingWorkResult = LinuxSandboxPlanner.Plan(Profile, missingWork, snapshot);
+        Assert.False(missingWorkResult.IsAllowed);
+        Assert.Contains(missingWorkResult.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.PlanInvalid);
+
+        var tooLongArgument = Base(
+            environment,
+            work,
+            ImmutableArray.Create(new string('a', 4097)));
+        var tooLongResult = LinuxSandboxPlanner.Plan(Profile, tooLongArgument, snapshot);
+        Assert.False(tooLongResult.IsAllowed);
+        Assert.Contains(tooLongResult.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.PlanInvalid);
+
+        var workerCommandFields = Base(environment, work) with
+        {
+            Mode = SandboxLaunchMode.Worker,
+            Environment = fixture.EnvironmentWith(),
+        };
+        var workerFieldsResult = LinuxSandboxPlanner.Plan(Profile, workerCommandFields, snapshot);
+        Assert.False(workerFieldsResult.IsAllowed);
+        Assert.Contains(workerFieldsResult.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.PlanInvalid);
+    }
+
+    [Fact]
     public void RealHostPlanIsAvailableWithControlsOrTypedRefusalWithoutPlan()
     {
         using var fixture = new SandboxFixture();

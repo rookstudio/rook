@@ -404,6 +404,8 @@ internal static class GuestPluginExportValidation
     {
         if (spec is null)
             return "process session spec is missing";
+        if (spec.StandardInput is not null)
+            return "guest process sessions may not supply standard input";
         if (!IsBoundedText(spec.Executable, MaxPathLength))
             return "process session executable is invalid";
         if (spec.WorkingDirectory is null
@@ -732,15 +734,37 @@ internal static class GuestPluginExportValidation
         return null;
     }
 
-    internal static bool IsDangerousProcessEnvironment(string key) =>
-        key.ToUpperInvariant() is "LD_PRELOAD" or "LD_LIBRARY_PATH" or "LD_AUDIT" or "LD_DEBUG"
+    internal static bool IsDangerousProcessEnvironment(string key)
+    {
+        var upper = key.ToUpperInvariant();
+        if (upper is "LD_PRELOAD" or "LD_LIBRARY_PATH" or "LD_AUDIT" or "LD_DEBUG"
+            or "LD_PROFILE" or "GCONV_PATH" or "LOCPATH" or "HOSTALIASES"
             or "DYLD_INSERT_LIBRARIES" or "DYLD_LIBRARY_PATH" or "DYLD_FRAMEWORK_PATH"
+            or "DYLD_FALLBACK_LIBRARY_PATH" or "DYLD_FALLBACK_FRAMEWORK_PATH"
             or "DOTNET_STARTUP_HOOKS" or "DOTNET_STARTUP_HOOK"
             or "DOTNET_PROFILER" or "DOTNET_PROFILER_PATH"
+            or "DOTNET_ADDITIONAL_DEPS" or "DOTNET_SHARED_STORE"
             or "CORECLR_ENABLE_PROFILING" or "CORECLR_PROFILER" or "CORECLR_PROFILER_PATH"
+            or "CORECLR_PROFILER_PATH_32" or "CORECLR_PROFILER_PATH_64"
             or "DOTNET_DIAGNOSTICPORTS" or "DOTNET_DBGENABLEMINIDUMP"
             or "DOTNET_DBGMINIDUMPNAME" or "COMPLUS_DBGENABLEMINIDUMP"
-            or "COMPLUS_DBGMINIDUMPNAME" or "DOTNET_ROOT";
+            or "COMPLUS_DBGMINIDUMPNAME" or "DOTNET_ROOT"
+            or "JAVA_TOOL_OPTIONS" or "_JAVA_OPTIONS" or "JDK_JAVA_OPTIONS"
+            or "CLASSPATH" or "PYTHONPATH" or "PYTHONSTARTUP" or "PYTHONHOME"
+            or "PYTHONINSPECT" or "NODE_OPTIONS" or "NODE_PATH" or "RUBYOPT" or "RUBYLIB"
+            or "PERL5OPT" or "PERL5LIB" or "BASH_ENV" or "ENV" or "ZDOTDIR"
+            or "SHELLOPTS" or "BASHOPTS" or "PROMPT_COMMAND" or "PS4"
+            or "TMPDIR" or "TEMP" or "TMP")
+        {
+            return true;
+        }
+
+        return upper.StartsWith("DOTNET_", StringComparison.Ordinal)
+            || upper.StartsWith("COMPLUS_", StringComparison.Ordinal)
+            || upper.StartsWith("CORECLR_", StringComparison.Ordinal)
+            || upper.StartsWith("LD_", StringComparison.Ordinal)
+            || upper.StartsWith("DYLD_", StringComparison.Ordinal);
+    }
 
     private static string? ValidateHooks(IReadOnlyList<LaunchHook>? hooks, string label)
     {

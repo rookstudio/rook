@@ -1,4 +1,5 @@
 using Re.Accounts;
+using Re.GameKit;
 using Re.Platform;
 using Re.Product;
 
@@ -169,8 +170,10 @@ internal sealed class GuestProcessQuery(GuestHostCaller caller) : IProcessQuery
     }
 }
 
-/// <summary>Host-proxied Java runtime probe: <c>java.inspect</c>.</summary>
-internal sealed class GuestJavaRuntimeProbe(GuestHostCaller caller) : IJavaRuntimeProbe
+/// <summary>Host-proxied Java runtime probe: <c>java.inspect</c> for granted executables and
+/// <c>java.inspect-home</c> for an explicit host-selected Java home or managed runtime.</summary>
+internal sealed class GuestJavaRuntimeProbe(GuestHostCaller caller)
+    : IJavaRuntimeProbe, IJavaHomeProbe
 {
     public async Task<JavaRuntimeInfo> InspectAsync(
         string executable,
@@ -183,6 +186,24 @@ internal sealed class GuestJavaRuntimeProbe(GuestHostCaller caller) : IJavaRunti
             throw new ArgumentOutOfRangeException(nameof(minimumMajor));
         return await caller.CallValueAsync<JavaRuntimeInfo>(
             "java.inspect", null, new { executable, minimumMajor }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<JavaRuntimeInfo?> InspectHomeAsync(
+        string home,
+        int minimumMajor,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(home)
+            || home.Length > 4096
+            || GuestJson.HasControl(home)
+            || !Path.IsPathFullyQualified(home))
+        {
+            throw new ArgumentException("Java home path is invalid.", nameof(home));
+        }
+        if (minimumMajor <= 0)
+            throw new ArgumentOutOfRangeException(nameof(minimumMajor));
+        return await caller.CallOptionalValueAsync<JavaRuntimeInfo>(
+            "java.inspect-home", null, new { home, minimumMajor }, ct).ConfigureAwait(false);
     }
 }
 
@@ -276,6 +297,30 @@ internal sealed class GuestAccountSessionBroker(GuestHostCaller caller) : IAccou
             throw new ArgumentException("Capability is invalid.", nameof(capability));
         return caller.CallValueSync<bool>(
             "account.session.supports", null, new { account, capability });
+    }
+
+    public async Task<Account?> GetSelectedForCapabilityAsync(
+        string capability,
+        string? preferredConsumerId = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(capability) || capability.Length > 128 || GuestJson.HasControl(capability))
+            throw new ArgumentException("Capability is invalid.", nameof(capability));
+        if (preferredConsumerId is not null
+            && (string.IsNullOrWhiteSpace(preferredConsumerId)
+                || preferredConsumerId.Length > 256
+                || GuestJson.HasControl(preferredConsumerId)))
+        {
+            throw new ArgumentException(
+                "The preferred consumer id is invalid.",
+                nameof(preferredConsumerId));
+        }
+
+        return await caller.CallOptionalValueAsync<Account>(
+            "account.session.selected",
+            null,
+            new { capability, preferredConsumerId },
+            ct).ConfigureAwait(false);
     }
 
     public Task<string> ReadAccessTokenAsync(

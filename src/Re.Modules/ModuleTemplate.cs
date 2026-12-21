@@ -284,8 +284,11 @@ public static partial class ModuleTemplate
         - Register commands only under `{{group}}`; do not claim another module's root.
         - Keep `sandbox.grants.json` explicit and declare nouns only (`state`, `cache`, `roots`,
           `origins`, `credentials`, `launchables`, `endpoints`, `exports`), with no wildcards.
-          The current launcher still runs trusted in-process modules; grants are declarations for
-          the future guest host, not authority.
+          The host resolves declared paths, targets and origins and applies its consent policy.
+          Registry packages carrying the declaration run in the Linux x86-64 guest runtime when
+          available; unqualified platforms refuse guest placement instead of loading them
+          in-process. Bundled release members and approved official add-ons run as trusted
+          in-process code.
         - A test must prove the conformance surface and at least one host journey. A refusal path
           is part of the behavior, not an afterthought.
         - Never commit a secret or a machine path. A generated `nuget.config` points at the
@@ -753,8 +756,11 @@ public static partial class ModuleTemplate
 
         `sandbox.grants.json` is an explicit, noun-scoped declaration. Keep it limited to the
         nouns `state`, `cache`, `roots`, `origins`, `credentials`, `launchables`, `endpoints`
-        and `exports`, with no wildcards. The current launcher still runs trusted in-process
-        modules; grants are declarations for the future guest host, not authority.
+        and `exports`, with no wildcards. The host resolves declared paths, targets and origins
+        and applies its consent policy. Registry packages carrying the declaration run in the
+        Linux x86-64 guest runtime when available; unqualified platforms refuse guest placement
+        instead of loading them in-process. Bundled release members and approved official add-ons
+        run as trusted in-process code.
 
         ## Build and test
 
@@ -782,11 +788,14 @@ public static partial class ModuleTemplate
         rl module install ./publish
         ```
 
-        The next `rl` invocation loads the module; a running daemon reloads after the current
-        command session. Contract 5 accepts only `in-process` execution and admits in-process code
-        from the protected release inventory; external executable packages are guest-only. The
-        manifest is unsigned by default. To distribute it under pinned trust, add the canonical v6
-        descriptor signature and files as described in `docs/module-sdk.md`.
+        The next `rl` invocation admits the module; a running daemon reloads after the current
+        command session. Contract 5 accepts only `in-process` as the manifest execution declaration;
+        placement is decided at admission. Registry packages carrying `sandbox.grants.json` run in
+        the Linux x86-64 guest runtime when available; unqualified platforms refuse guest
+        placement instead of loading them in-process. Bundled release members and approved official
+        add-ons run as trusted in-process code. The manifest is unsigned by default. To distribute
+        it under pinned trust, add the canonical v6 descriptor signature and files as described in
+        `docs/module-sdk.md`.
 
         ## Next steps
 
@@ -809,8 +818,11 @@ public static partial class ModuleTemplate
 
         `sandbox.grants.json` is an explicit, noun-scoped declaration. Keep it limited to the
         nouns `state`, `cache`, `roots`, `origins`, `credentials`, `launchables`, `endpoints`
-        and `exports`, with no wildcards. The current launcher still runs trusted in-process
-        modules; grants are declarations for the future guest host, not authority.
+        and `exports`, with no wildcards. The host resolves declared paths, targets and origins
+        and applies its consent policy. Registry packages carrying the declaration run in the
+        Linux x86-64 guest runtime when available; unqualified platforms refuse guest placement
+        instead of loading them in-process. Bundled release members and approved official add-ons
+        run as trusted in-process code.
 
         ## Build and test
 

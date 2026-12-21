@@ -101,6 +101,17 @@ public interface IAccountSessionBroker
     /// refreshing or revealing a credential.</summary>
     bool Supports(Account account, string capability);
 
+    /// <summary>Resolves the selected account for <paramref name="capability"/> without
+    /// revealing credentials. A broker that owns selection checks the preferred consumer's
+    /// explicit selection, then the launcher-wide default selection, then other consumer
+    /// selections in deterministic order, skipping accounts whose provider does not advertise
+    /// the capability or that are offline. The default returns no account.</summary>
+    Task<Account?> GetSelectedForCapabilityAsync(
+        string capability,
+        string? preferredConsumerId = null,
+        CancellationToken ct = default) =>
+        Task.FromResult<Account?>(null);
+
     /// <summary>Reads the access token through the account's vault reference.</summary>
     Task<string> ReadAccessTokenAsync(AccountSession session, CancellationToken ct = default);
 

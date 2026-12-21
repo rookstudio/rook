@@ -16,6 +16,8 @@ pub const MAX_ENVIRONMENT_KEY_LENGTH: usize = 256;
 pub const MAX_ENVIRONMENT_VALUE_LENGTH: usize = 8192;
 pub const MAX_CONTROLLER_COUNT: usize = 16;
 pub const MAX_CONTROLLER_LENGTH: usize = 32;
+pub const MAX_ARGUMENT_COUNT: usize = 128;
+pub const MAX_ARGUMENT_LENGTH: usize = 4096;
 
 pub const PROFILE_ID: &str = "linux-x64-managed";
 pub const PROFILE_VERSION: u32 = 1;
@@ -43,6 +45,76 @@ const ENV_NO_LOGO: &str = "DOTNET_NOLOGO";
 const ENV_ROOT: &str = "DOTNET_ROOT";
 const ENV_LANG: &str = "LANG";
 const ENV_PATH: &str = "PATH";
+const ENV_TMPDIR: &str = "TMPDIR";
+
+const FORBIDDEN_COMMAND_ENV: &[&str] = &[
+    "CORECLR_ENABLE_PROFILING",
+    "CORECLR_PROFILER",
+    "CORECLR_PROFILER_PATH",
+    "CORECLR_PROFILER_PATH_32",
+    "CORECLR_PROFILER_PATH_64",
+    "DOTNET_ADDITIONAL_DEPS",
+    "DOTNET_SHARED_STORE",
+    "DOTNET_STARTUP_HOOKS",
+    "DOTNET_STARTUP_HOOK",
+    "DOTNET_PROFILER",
+    "DOTNET_PROFILER_PATH",
+    "DOTNET_DBGENABLEMINIDUMP",
+    "COMPLUS_DBGENABLEMINIDUMP",
+    "DOTNET_DBGMINIDUMPNAME",
+    "COMPLUS_DBGMINIDUMPNAME",
+    "DOTNET_DBGMINIDUMPTYPE",
+    "COMPLUS_DBGMINIDUMPTYPE",
+    "DOTNET_DIAGNOSTICPORTS",
+    "DOTNET_DEFAULTDIAGNOSTICPORTSUSPEND",
+    "DOTNET_WAITFORDEBUGGER",
+    "COMPLUS_ENABLEDIAGNOSTICS",
+    "DOTNET_ENABLECRASHREPORT",
+    "DOTNET_ENABLEEVENTPIPE",
+    "COREHOST_TRACE",
+    "COREHOST_TRACEFILE",
+    "COREHOST_TRACE_VERBOSITY",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "LD_DEBUG",
+    "LD_PROFILE",
+    "GCONV_PATH",
+    "LOCPATH",
+    "HOSTALIASES",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "DYLD_FRAMEWORK_PATH",
+    "DYLD_FALLBACK_LIBRARY_PATH",
+    "DYLD_FALLBACK_FRAMEWORK_PATH",
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+    "JDK_JAVA_OPTIONS",
+    "CLASSPATH",
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "PYTHONHOME",
+    "PYTHONINSPECT",
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "RUBYOPT",
+    "RUBYLIB",
+    "PERL5OPT",
+    "PERL5LIB",
+    "BASH_ENV",
+    "ENV",
+    "ZDOTDIR",
+    "SHELLOPTS",
+    "BASHOPTS",
+    "PROMPT_COMMAND",
+    "PS4",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxMode {
+    Worker,
+    Command,
+}
 
 const FORBIDDEN_ENV: &[&str] = &[
     "DOTNET_STARTUP_HOOKS",
@@ -93,7 +165,10 @@ pub struct Limits {
 pub struct SandboxPlan {
     pub profile: Profile,
     pub limits: Limits,
+    pub mode: SandboxMode,
     pub executable: String,
+    pub arguments: Vec<String>,
+    pub working_directory: Option<String>,
     pub private_runtime_root: String,
     pub read_only_roots: Vec<String>,
     pub writable_roots: Vec<String>,
@@ -114,7 +189,10 @@ struct Decoded {
     file_descriptors: Option<u64>,
     output_bytes: Option<u64>,
     wall_time_millis: Option<u64>,
+    mode: Option<SandboxMode>,
     executable: Option<String>,
+    arguments: Vec<String>,
+    working_directory: Option<String>,
     private_runtime_root: Option<String>,
     read_only_roots: Vec<String>,
     writable_roots: Vec<String>,
@@ -229,7 +307,10 @@ fn decode(input: &[u8]) -> Result<Decoded, Refusal> {
         file_descriptors: None,
         output_bytes: None,
         wall_time_millis: None,
+        mode: None,
         executable: None,
+        arguments: Vec::new(),
+        working_directory: None,
         private_runtime_root: None,
         read_only_roots: Vec::new(),
         writable_roots: Vec::new(),
@@ -301,9 +382,34 @@ fn decode(input: &[u8]) -> Result<Decoded, Refusal> {
                 expect_args(&args, 1, key)?;
                 set_once_decimal_u64(&mut decoded.wall_time_millis, args[0], key)?;
             }
+            "mode" => {
+                expect_args(&args, 1, key)?;
+                let value = decode_hex_string(args[0], key)?;
+                let parsed = match value.as_str() {
+                    "worker" => SandboxMode::Worker,
+                    "command" => SandboxMode::Command,
+                    _ => {
+                        return Err(Refusal::invalid_request(
+                            "mode must be 'worker' or 'command'",
+                        ))
+                    }
+                };
+                set_once(&mut decoded.mode, parsed, key)?;
+            }
             "executable" => {
                 expect_args(&args, 1, key)?;
                 set_once_hex(&mut decoded.executable, args[0], key)?;
+            }
+            "argument" => {
+                expect_args(&args, 1, key)?;
+                if decoded.arguments.len() >= MAX_ARGUMENT_COUNT {
+                    return Err(Refusal::invalid_request("too many command arguments"));
+                }
+                decoded.arguments.push(decode_hex_string(args[0], key)?);
+            }
+            "working-directory" => {
+                expect_args(&args, 1, key)?;
+                set_once_hex(&mut decoded.working_directory, args[0], key)?;
             }
             "private-runtime-root" => {
                 expect_args(&args, 1, key)?;
@@ -424,6 +530,26 @@ impl Decoded {
         let cgroup_parent = self
             .cgroup_parent
             .ok_or_else(|| Refusal::invalid_request("missing field 'cgroup-parent'"))?;
+        let mode = self.mode.unwrap_or(SandboxMode::Worker);
+        if mode == SandboxMode::Worker
+            && (!self.arguments.is_empty() || self.working_directory.is_some())
+        {
+            return Err(Refusal::invalid_request(
+                "command fields are only allowed in command mode",
+            ));
+        }
+        for argument in &self.arguments {
+            if argument.len() > MAX_ARGUMENT_LENGTH {
+                return Err(Refusal::invalid_request(
+                    "command argument exceeds the bounded size",
+                ));
+            }
+            if argument.chars().any(|ch| ch == '\0' || is_control_char(ch)) {
+                return Err(Refusal::invalid_request(
+                    "command argument contains an invalid character",
+                ));
+            }
+        }
 
         if profile_id != PROFILE_ID {
             return Err(Refusal::profile("profile_unsupported", "unsupported profile id"));
@@ -495,6 +621,11 @@ impl Decoded {
                 "executable must be a canonical absolute path",
             ));
         }
+        if mode == SandboxMode::Command && is_forbidden_root(&executable) {
+            return Err(Refusal::executable(
+                "executable must not be a host-system root",
+            ));
+        }
         if !is_canonical_absolute_path(&private_runtime_root) ||
             is_forbidden_root(&private_runtime_root)
         {
@@ -548,12 +679,44 @@ impl Decoded {
                 ));
             }
         }
-        if !is_same_or_within(&private_runtime_root, &executable) {
-            return Err(Refusal::executable(
-                "executable must be inside the private runtime root",
-            ));
+        if mode == SandboxMode::Worker {
+            if !is_same_or_within(&private_runtime_root, &executable) {
+                return Err(Refusal::executable(
+                    "executable must be inside the private runtime root",
+                ));
+            }
+        } else {
+            let executable_in_roots = self
+                .read_only_roots
+                .iter()
+                .chain(self.writable_roots.iter())
+                .any(|root| is_same_or_within(root, &executable));
+            if !executable_in_roots {
+                return Err(Refusal::executable(
+                    "executable must be inside a declared read-only or writable root",
+                ));
+            }
         }
-        validate_environment(&self.environment, &private_runtime_root)?;
+        if let Some(working_directory) = &self.working_directory {
+            if !is_canonical_absolute_path(working_directory)
+                || is_forbidden_root(working_directory)
+            {
+                return Err(Refusal::invalid_request(
+                    "working directory must be a non-host-system canonical absolute path",
+                ));
+            }
+            let inside = self
+                .read_only_roots
+                .iter()
+                .chain(self.writable_roots.iter())
+                .any(|root| is_same_or_within(root, working_directory));
+            if !inside {
+                return Err(Refusal::invalid_request(
+                    "working directory must be inside a declared mounted root",
+                ));
+            }
+        }
+        validate_environment(&self.environment, &private_runtime_root, mode)?;
         if !is_valid_cgroup_parent(&cgroup_parent) {
             return Err(Refusal::unavailable(
                 "cgroup_delegation_unavailable",
@@ -569,7 +732,10 @@ impl Decoded {
                 required_controllers: self.controllers,
             },
             limits,
+            mode,
             executable,
+            arguments: self.arguments,
+            working_directory: self.working_directory,
             private_runtime_root,
             read_only_roots: self.read_only_roots,
             writable_roots: self.writable_roots,
@@ -632,6 +798,17 @@ fn validate_limits(limits: &Limits) -> Result<(), Refusal> {
 }
 
 fn validate_environment(
+    environment: &[(String, String)],
+    runtime_root: &str,
+    mode: SandboxMode,
+) -> Result<(), Refusal> {
+    match mode {
+        SandboxMode::Worker => validate_worker_environment(environment, runtime_root),
+        SandboxMode::Command => validate_command_environment(environment, runtime_root),
+    }
+}
+
+fn validate_worker_environment(
     environment: &[(String, String)],
     runtime_root: &str,
 ) -> Result<(), Refusal> {
@@ -745,6 +922,130 @@ fn validate_environment(
     Ok(())
 }
 
+fn validate_command_environment(
+    environment: &[(String, String)],
+    runtime_root: &str,
+) -> Result<(), Refusal> {
+    if environment.len() > MAX_ENVIRONMENT_COUNT {
+        return Err(Refusal::environment(
+            "environment_not_minimal",
+            "too many environment variables",
+        ));
+    }
+    let mut exact: Vec<(&str, &str)> = Vec::new();
+    for (key, value) in environment {
+        if key.is_empty() || key.len() > MAX_ENVIRONMENT_KEY_LENGTH {
+            return Err(Refusal::environment(
+                "environment_not_minimal",
+                "environment variable name is invalid",
+            ));
+        }
+        if key.contains('\0') || key.contains('=') || key.chars().any(is_control_char) {
+            return Err(Refusal::environment(
+                "environment_unsafe",
+                "environment variable name contains an invalid character",
+            ));
+        }
+        if value.chars().any(is_control_char) || value.len() > MAX_ENVIRONMENT_VALUE_LENGTH {
+            return Err(Refusal::environment(
+                "environment_unsafe",
+                "environment variable value is invalid",
+            ));
+        }
+        if is_forbidden_command_env(key) {
+            return Err(Refusal::environment(
+                "environment_unsafe",
+                "forbidden injection or runtime variable is present",
+            ));
+        }
+        if exact.iter().any(|(existing, _)| *existing == key.as_str()) {
+            return Err(Refusal::environment(
+                "environment_unsafe",
+                "duplicate environment variable",
+            ));
+        }
+        exact.push((key.as_str(), value.as_str()));
+    }
+
+    let find = |name: &str| -> Option<&str> {
+        exact
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| *value)
+    };
+    let path = find(ENV_PATH)
+        .ok_or_else(|| Refusal::environment("environment_not_minimal", "PATH is missing"))?;
+    if !is_absolute_path_list(path) {
+        return Err(Refusal::environment(
+            "environment_not_minimal",
+            "PATH must be a colon-separated list of canonical absolute paths",
+        ));
+    }
+    let tmpdir = find(ENV_TMPDIR).ok_or_else(|| {
+        Refusal::environment("environment_not_minimal", "TMPDIR is missing")
+    })?;
+    if !is_canonical_absolute_path(tmpdir) {
+        return Err(Refusal::environment(
+            "environment_not_minimal",
+            "TMPDIR must be a canonical absolute path",
+        ));
+    }
+    let lang = find(ENV_LANG)
+        .ok_or_else(|| Refusal::environment("environment_not_minimal", "LANG is missing"))?;
+    if lang.is_empty() {
+        return Err(Refusal::environment(
+            "environment_not_minimal",
+            "LANG must not be empty",
+        ));
+    }
+    if let Some(enable) = find(ENV_ENABLE_DIAGNOSTICS) {
+        if enable != "0" {
+            return Err(Refusal::environment(
+                "diagnostics_not_disabled",
+                "DOTNET_EnableDiagnostics must be 0",
+            ));
+        }
+    }
+    if let Some(no_logo) = find(ENV_NO_LOGO) {
+        if no_logo != "1" {
+            return Err(Refusal::environment(
+                "environment_not_minimal",
+                "DOTNET_NOLOGO must be 1",
+            ));
+        }
+    }
+    if let Some(root) = find(ENV_ROOT) {
+        if root != runtime_root {
+            return Err(Refusal::environment(
+                "environment_runtime_mismatch",
+                "DOTNET_ROOT must equal the private runtime root",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn is_forbidden_command_env(key: &str) -> bool {
+    let upper = key.to_ascii_uppercase();
+    if FORBIDDEN_COMMAND_ENV.iter().any(|forbidden| *forbidden == upper.as_str())
+        || upper.starts_with("LD_")
+        || upper.starts_with("DYLD_")
+        || upper.starts_with("CORECLR_")
+        || upper.starts_with("COMPLUS_")
+        || upper.starts_with("COREHOST_")
+        || upper.starts_with("PYTHON")
+        || upper.starts_with("NODE_")
+        || upper.starts_with("RUBY")
+        || upper.starts_with("PERL")
+    {
+        return true;
+    }
+    if upper.starts_with("DOTNET_") {
+        return key != ENV_ENABLE_DIAGNOSTICS && key != ENV_NO_LOGO && key != ENV_ROOT;
+    }
+    false
+}
+
 fn is_control_char(ch: char) -> bool {
     ch < ' ' || ch == '\u{7f}'
 }
@@ -841,6 +1142,11 @@ pub fn validate_host_paths(plan: &SandboxPlan) -> Result<(), Refusal> {
     }
     if executable_meta.permissions().mode() & 0o111 == 0 {
         return Err(Refusal::executable("executable is not executable"));
+    }
+    if let Some(working_directory) = &plan.working_directory {
+        require_directory(working_directory).map_err(|detail| {
+            Refusal::invalid_request(format!("working directory {detail}"))
+        })?;
     }
 
     let cgroup_meta = std::fs::symlink_metadata(&plan.cgroup_parent)
@@ -943,6 +1249,24 @@ mod tests {
         text.into_bytes()
     }
 
+    fn command_lines() -> Vec<String> {
+        let mut lines = valid_lines();
+        let cgroup = lines.pop().expect("cgroup line");
+        lines.retain(|line| !line.starts_with("executable "));
+        lines.push(format!("mode {}", hex("command")));
+        lines.push(format!("executable {}", hex("/opt/rook/state/tool")));
+        lines.push(format!("argument {}", hex("--flag")));
+        lines.push(format!("argument {}", hex("value with space")));
+        lines.push(format!(
+            "working-directory {}",
+            hex("/opt/rook/state/work")
+        ));
+        lines.push(format!("writable-root {}", hex("/opt/rook/state")));
+        lines.push(format!("environment {} {}", hex("TMPDIR"), hex("/tmp")));
+        lines.push(cgroup);
+        lines
+    }
+
     fn refuse(lines: &[String]) -> Refusal {
         parse(&input_from(lines)).expect_err("request should be refused")
     }
@@ -1038,6 +1362,215 @@ mod tests {
             lines
         };
         assert_eq!(refuse(&too_many).reason, "helper_invalid_request");
+    }
+
+    #[test]
+    fn valid_command_request_parses_mode_arguments_working_directory_and_env() {
+        let plan = parse(&input_from(&command_lines())).expect("valid command request");
+        assert_eq!(plan.mode, SandboxMode::Command);
+        assert_eq!(plan.executable, "/opt/rook/state/tool");
+        assert_eq!(plan.arguments, vec!["--flag", "value with space"]);
+        assert_eq!(plan.working_directory.as_deref(), Some("/opt/rook/state/work"));
+        assert_eq!(plan.writable_roots, vec!["/opt/rook/state"]);
+    }
+
+    #[test]
+    fn worker_request_rejects_command_fields_and_explicit_worker_mode_stays_valid() {
+        let with_argument = {
+            let mut lines = valid_lines();
+            let cgroup = lines.pop().expect("cgroup");
+            lines.push(format!("argument {}", hex("--flag")));
+            lines.push(cgroup);
+            lines
+        };
+        assert_eq!(refuse(&with_argument).reason, "helper_invalid_request");
+
+        let with_working_directory = {
+            let mut lines = valid_lines();
+            let cgroup = lines.pop().expect("cgroup");
+            lines.push(format!(
+                "working-directory {}",
+                hex("/opt/rook/runtime/work")
+            ));
+            lines.push(cgroup);
+            lines
+        };
+        assert_eq!(refuse(&with_working_directory).reason, "helper_invalid_request");
+
+        let explicit_worker = {
+            let mut lines = valid_lines();
+            let cgroup = lines.pop().expect("cgroup");
+            lines.push(format!("mode {}", hex("worker")));
+            lines.push(cgroup);
+            lines
+        };
+        let plan = parse(&input_from(&explicit_worker)).expect("worker mode");
+        assert_eq!(plan.mode, SandboxMode::Worker);
+        assert!(plan.arguments.is_empty());
+        assert!(plan.working_directory.is_none());
+
+        let unknown_mode = {
+            let mut lines = command_lines();
+            let index = lines
+                .iter()
+                .position(|line| line.starts_with("mode "))
+                .expect("mode line");
+            lines[index] = format!("mode {}", hex("shell"));
+            lines
+        };
+        assert_eq!(refuse(&unknown_mode).reason, "helper_invalid_request");
+    }
+
+    #[test]
+    fn command_executable_and_working_directory_must_stay_inside_declared_roots() {
+        let outside_executable = replace(
+            &command_lines(),
+            "executable ",
+            format!("executable {}", hex("/opt/rook/other/tool")),
+        );
+        assert_eq!(refuse(&outside_executable).code, CODE_PLAN_EXECUTABLE);
+        assert_eq!(refuse(&outside_executable).reason, "executable_invalid");
+
+        let forbidden_executable = replace(
+            &command_lines(),
+            "executable ",
+            format!("executable {}", hex("/proc/tool")),
+        );
+        assert_eq!(refuse(&forbidden_executable).code, CODE_PLAN_EXECUTABLE);
+
+        let outside_working_directory = replace(
+            &command_lines(),
+            "working-directory ",
+            format!("working-directory {}", hex("/opt/rook/other/work")),
+        );
+        assert_eq!(refuse(&outside_working_directory).reason, "helper_invalid_request");
+
+        let relative_working_directory = replace(
+            &command_lines(),
+            "working-directory ",
+            format!("working-directory {}", hex("state/work")),
+        );
+        assert_eq!(refuse(&relative_working_directory).reason, "helper_invalid_request");
+    }
+
+    #[test]
+    fn command_environment_rejects_dangerous_injection_keys_case_insensitively() {
+        for key in [
+            "LD_PRELOAD",
+            "ld_preload",
+            "DOTNET_STARTUP_HOOKS",
+            "DotNet_Startup_Hooks",
+            "corEClR_profiler",
+            "JAVA_TOOL_OPTIONS",
+            "java_tool_options",
+            "BASH_ENV",
+            "bash_env",
+            "dotnet_root",
+        ] {
+            let lines = {
+                let mut lines = command_lines();
+                let cgroup = lines.pop().expect("cgroup");
+                lines.push(format!("environment {} {}", hex(key), hex("/x")));
+                lines.push(cgroup);
+                lines
+            };
+            assert_eq!(refuse(&lines).reason, "environment_unsafe", "{key}");
+        }
+
+        let safe_tool = {
+            let mut lines = command_lines();
+            let cgroup = lines.pop().expect("cgroup");
+            lines.push(format!("environment {} {}", hex("JAVA_HOME"), hex("/usr/lib/jvm")));
+            lines.push(cgroup);
+            lines
+        };
+        let plan = parse(&input_from(&safe_tool)).expect("safe tool variable");
+        assert!(plan
+            .environment
+            .iter()
+            .any(|(key, value)| key == "JAVA_HOME" && value == "/usr/lib/jvm"));
+    }
+
+    #[test]
+    fn command_environment_requires_path_tmpdir_lang_and_bounded_runtime_values() {
+        let without = |needle: &str| -> Vec<String> {
+            let lines = command_lines();
+            let mut out = Vec::new();
+            let mut removed = false;
+            for line in lines {
+                if !removed && line.starts_with(needle) {
+                    removed = true;
+                    continue;
+                }
+                out.push(line);
+            }
+            assert!(removed, "{needle} not present");
+            out
+        };
+        assert_eq!(refuse(&without(&format!("environment {}", hex("TMPDIR")))).reason, "environment_not_minimal");
+        assert_eq!(refuse(&without(&format!("environment {}", hex("PATH")))).reason, "environment_not_minimal");
+        assert_eq!(refuse(&without(&format!("environment {}", hex("LANG")))).reason, "environment_not_minimal");
+
+        let relative_tmp = replace(
+            &command_lines(),
+            &format!("environment {}", hex("TMPDIR")),
+            format!("environment {} {}", hex("TMPDIR"), hex("tmp")),
+        );
+        assert_eq!(refuse(&relative_tmp).reason, "environment_not_minimal");
+
+        let bad_diag = replace(
+            &command_lines(),
+            &format!("environment {}", hex("DOTNET_EnableDiagnostics")),
+            format!(
+                "environment {} {}",
+                hex("DOTNET_EnableDiagnostics"),
+                hex("1")
+            ),
+        );
+        assert_eq!(refuse(&bad_diag).reason, "diagnostics_not_disabled");
+
+        let bad_root = replace(
+            &command_lines(),
+            &format!("environment {}", hex("DOTNET_ROOT")),
+            format!("environment {} {}", hex("DOTNET_ROOT"), hex("/elsewhere")),
+        );
+        assert_eq!(refuse(&bad_root).reason, "environment_runtime_mismatch");
+    }
+
+    #[test]
+    fn command_argument_bounds_and_characters_are_enforced() {
+        let too_long = {
+            let mut lines = command_lines();
+            let cgroup = lines.pop().expect("cgroup");
+            lines.push(format!(
+                "argument {}",
+                hex(&"a".repeat(MAX_ARGUMENT_LENGTH + 1))
+            ));
+            lines.push(cgroup);
+            lines
+        };
+        // The hex-encoded line itself exceeds the line bound before the argument length check.
+        assert_eq!(refuse(&too_long).reason, "helper_invalid_request");
+
+        let too_many = {
+            let mut lines = command_lines();
+            let cgroup = lines.pop().expect("cgroup");
+            for index in 0..=MAX_ARGUMENT_COUNT {
+                lines.push(format!("argument {}", hex(&format!("arg-{index}"))));
+            }
+            lines.push(cgroup);
+            lines
+        };
+        assert_eq!(refuse(&too_many).reason, "helper_invalid_request");
+
+        let control = {
+            let mut lines = command_lines();
+            let cgroup = lines.pop().expect("cgroup");
+            lines.push(format!("argument {}", hex("bad\narg")));
+            lines.push(cgroup);
+            lines
+        };
+        assert_eq!(refuse(&control).reason, "helper_invalid_request");
     }
 
     #[test]

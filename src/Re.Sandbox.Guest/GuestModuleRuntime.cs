@@ -9,6 +9,7 @@ using Re.Application.Doctor;
 using Re.Application.Launching;
 using Re.Application.Reconciliation;
 using Re.Contracts.Commands;
+using Re.GameKit;
 using Re.Host;
 using Re.Kernel.Contracts;
 using Re.Platform;
@@ -31,14 +32,19 @@ public sealed record GuestModuleRuntimeOptions
     /// <summary>Optional logger for plugin host and guest service diagnostics.</summary>
     public ILogger? Logger { get; init; }
 
-    /// <summary>Per-request HTTP timeout enforced by the host-proxied handler.</summary>
+    /// <summary>Per-request HTTP timeout enforced by the host-proxied handler for the initial
+    /// response headers/first chunk and for each subsequent streamed chunk.</summary>
     public TimeSpan HttpRequestTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>Maximum request body bytes accepted for one proxied HTTP request.</summary>
     public int HttpMaxRequestBodyBytes { get; init; } = 24 * 1024;
 
+    /// <summary>Hard cumulative response body cap for one proxied HTTP request (2 GiB). A
+    /// streamed response is rejected once it would exceed this bound.</summary>
+    public const long MaximumHttpResponseBodyBytes = 2L * 1024 * 1024 * 1024;
+
     /// <summary>Maximum response body bytes accepted from one proxied HTTP request.</summary>
-    public int HttpMaxResponseBodyBytes { get; init; } = 4 * 1024 * 1024;
+    public long HttpMaxResponseBodyBytes { get; init; } = MaximumHttpResponseBodyBytes;
 }
 
 /// <summary>A loaded guest module: its services, configured plugins and command/game status
@@ -275,6 +281,13 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(options), "HTTP timeout must be positive.");
         }
+        if (options.HttpMaxResponseBodyBytes <= 0
+            || options.HttpMaxResponseBodyBytes > GuestModuleRuntimeOptions.MaximumHttpResponseBodyBytes)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                $"HTTP response body cap must be between 1 and {GuestModuleRuntimeOptions.MaximumHttpResponseBodyBytes} bytes.");
+        }
 
         var caller = new GuestHostCaller(transport);
         var store = new GuestStore(config.StateRoot);
@@ -388,8 +401,16 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             services.Provide<IAccountDirectory>(new GuestAccountDirectory(caller));
         if (config.HasService("account.session-broker"))
             services.Provide<IAccountSessionBroker>(new GuestAccountSessionBroker(caller));
+        if (config.HasService("account.session-file"))
+            services.Provide<IAccountSessionFileProjection>(new GuestAccountSessionFileProjection(caller));
+        if (config.HasService("import-staging"))
+            services.Provide<IImportStaging>(new GuestImportStaging(caller));
         if (config.HasService("java-runtime-probe"))
-            services.Provide<IJavaRuntimeProbe>(new GuestJavaRuntimeProbe(caller));
+        {
+            var javaProbe = new GuestJavaRuntimeProbe(caller);
+            services.Provide<IJavaRuntimeProbe>(javaProbe);
+            services.Provide<IJavaHomeProbe>(javaProbe);
+        }
         services.Provide(accountProviders);
         services.Provide(contentSortProviders);
         services.Provide(partyInvites);

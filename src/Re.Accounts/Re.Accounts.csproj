@@ -5,6 +5,9 @@
     <PackageDescription>Provider-neutral account records, capabilities, credentials and selection.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Re.Sandbox.Guest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
   </ItemGroup>

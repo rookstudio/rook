@@ -14,7 +14,7 @@ mod seccomp;
 mod sys;
 
 use crate::protocol::Refusal;
-use crate::request::{is_same_or_within, SandboxPlan};
+use crate::request::{is_same_or_within, SandboxMode, SandboxPlan};
 use std::ffi::CString;
 use std::io::Read;
 use std::ptr;
@@ -417,8 +417,22 @@ fn child_entry(plan: &SandboxPlan, abi: u32) -> Result<(), Refusal> {
         ));
     }
     setup_mount_root(plan)?;
+    if plan.mode == SandboxMode::Command {
+        if let Some(working_directory) = &plan.working_directory {
+            let directory_c = c_string(working_directory)?;
+            if unsafe { sys::chdir(directory_c.as_ptr()) } != 0 {
+                return Err(Refusal::unavailable(
+                    "control_apply_failed",
+                    format!(
+                        "cannot change to working directory (errno {})",
+                        sys::last_errno()
+                    ),
+                ));
+            }
+        }
+    }
     apply_restrictions(plan, abi)?;
-    exec_worker(plan)
+    exec_target(plan)
 }
 
 fn setup_mount_root(plan: &SandboxPlan) -> Result<(), Refusal> {
@@ -524,18 +538,12 @@ fn setup_mount_root(plan: &SandboxPlan) -> Result<(), Refusal> {
             None,
         )
         .map_err(|errno| mount_refusal("bind writable root", errno))?;
-        mount_call(
-            None,
-            &target,
-            None,
-            sys::MS_BIND
-                | sys::MS_REMOUNT
-                | sys::MS_NOSUID
-                | sys::MS_NODEV
-                | sys::MS_NOEXEC,
-            None,
-        )
-        .map_err(|errno| mount_refusal("set writable root mount flags", errno))?;
+        let mut flags = sys::MS_BIND | sys::MS_REMOUNT | sys::MS_NOSUID | sys::MS_NODEV;
+        if plan.mode != SandboxMode::Command {
+            flags |= sys::MS_NOEXEC;
+        }
+        mount_call(None, &target, None, flags, None)
+            .map_err(|errno| mount_refusal("set writable root mount flags", errno))?;
     }
 
     // A dynamically linked release runtime (glibc apphost, libstdc++) resolves its loader and
@@ -553,6 +561,22 @@ fn setup_mount_root(plan: &SandboxPlan) -> Result<(), Refusal> {
                         "create runtime loader symlink",
                         error.raw_os_error().unwrap_or(EINVAL),
                     ))
+                }
+            }
+        }
+        if plan.mode == SandboxMode::Command {
+            for alias in ["bin", "sbin"] {
+                let target = runtime_alias_target(alias);
+                let link = format!("{new_root}/{alias}");
+                match std::os::unix::fs::symlink(&target, &link) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(error) => {
+                        return Err(mount_refusal(
+                            "create runtime shell symlink",
+                            error.raw_os_error().unwrap_or(EINVAL),
+                        ))
+                    }
                 }
             }
         }
@@ -622,6 +646,17 @@ fn setup_mount_root(plan: &SandboxPlan) -> Result<(), Refusal> {
     }
     let _ = unsafe { sys::rmdir(old_mount_c.as_ptr()) };
     Ok(())
+}
+
+fn runtime_alias_target(alias: &str) -> String {
+    if let Ok(target) = std::fs::read_link(format!("/{alias}")) {
+        if let Some(text) = target.to_str() {
+            if text.starts_with("usr/") && !text.contains("..") && !text.contains('\0') {
+                return text.to_string();
+            }
+        }
+    }
+    "usr/bin".to_string()
 }
 
 fn choose_staging_dir(plan: &SandboxPlan) -> Option<&'static str> {
@@ -752,11 +787,16 @@ fn apply_restrictions(plan: &SandboxPlan, abi: u32) -> Result<(), Refusal> {
 
     {
         let ruleset = landlock::Ruleset::create(abi)?;
+        let writable_rights = if plan.mode == SandboxMode::Command {
+            landlock::writable_command_rights(abi)
+        } else {
+            landlock::writable_rights(abi)
+        };
         for root in &plan.read_only_roots {
             ruleset.add_path(root, landlock::read_execute_rights(abi))?;
         }
         for root in &plan.writable_roots {
-            ruleset.add_path(root, landlock::writable_rights(abi))?;
+            ruleset.add_path(root, writable_rights)?;
         }
         ruleset.add_path("/scratch", landlock::scratch_rights(abi))?;
         ruleset.add_path("/tmp", landlock::scratch_rights(abi))?;
@@ -784,7 +824,10 @@ fn apply_restrictions(plan: &SandboxPlan, abi: u32) -> Result<(), Refusal> {
         ));
     }
     close_extra_fds()?;
-    let filter = seccomp::build_filter();
+    let filter = match plan.mode {
+        SandboxMode::Worker => seccomp::build_filter(),
+        SandboxMode::Command => seccomp::build_command_filter(),
+    };
     seccomp::install(&filter)?;
     Ok(())
 }
@@ -917,10 +960,18 @@ extern "C" fn forward_signal(_signal: sys::CInt) {
     }
 }
 
-fn exec_worker(plan: &SandboxPlan) -> Result<(), Refusal> {
+fn exec_target(plan: &SandboxPlan) -> Result<(), Refusal> {
     let path_c = CString::new(plan.executable.as_str()).map_err(|_| {
         Refusal::executable("executable path contains NUL")
     })?;
+    let mut argument_strings = Vec::with_capacity(plan.arguments.len());
+    if plan.mode == SandboxMode::Command {
+        for argument in &plan.arguments {
+            argument_strings.push(CString::new(argument.as_str()).map_err(|_| {
+                Refusal::invalid_request("command argument contains NUL")
+            })?);
+        }
+    }
     let mut env_strings = Vec::with_capacity(plan.environment.len());
     for (key, value) in &plan.environment {
         env_strings.push(
@@ -929,8 +980,12 @@ fn exec_worker(plan: &SandboxPlan) -> Result<(), Refusal> {
             })?,
         );
     }
-    let mut argv_ptrs: Vec<*const sys::CChar> = Vec::with_capacity(2);
+    let mut argv_ptrs: Vec<*const sys::CChar> =
+        Vec::with_capacity(argument_strings.len() + 2);
     argv_ptrs.push(path_c.as_ptr());
+    for argument in &argument_strings {
+        argv_ptrs.push(argument.as_ptr());
+    }
     argv_ptrs.push(ptr::null());
     let mut env_ptrs: Vec<*const sys::CChar> = Vec::with_capacity(env_strings.len() + 1);
     for entry in &env_strings {

@@ -20,7 +20,11 @@ internal static class SandboxHelperProtocol
     internal const int MaximumEnvironmentValueLength = 8192;
     internal const int MaximumControllerCount = 16;
     internal const int MaximumControllerLength = 32;
+    internal const int MaximumArgumentCount = 128;
+    internal const int MaximumArgumentLength = 4096;
     internal const int MaximumDetailLength = 512;
+    internal const string ModeWorker = "worker";
+    internal const string ModeCommand = "command";
 
     internal static byte[] EncodeRequest(
         SandboxLaunchPlan plan,
@@ -90,6 +94,14 @@ internal static class SandboxHelperProtocol
                      value => value,
                      StringComparer.Ordinal))
             AppendHex(builder, "writable-root", root);
+        if (plan.Mode == SandboxLaunchMode.Command)
+        {
+            AppendHex(builder, "mode", ModeCommand);
+            foreach (var argument in plan.Arguments)
+                AppendHex(builder, "argument", argument);
+            if (!string.IsNullOrEmpty(plan.WorkingDirectory))
+                AppendHex(builder, "working-directory", plan.WorkingDirectory);
+        }
         foreach (var pair in plan.Environment.OrderBy(
                      pair => pair.Key,
                      StringComparer.Ordinal))
@@ -164,6 +176,51 @@ internal static class SandboxHelperProtocol
             plan.PrivateRuntimeRoot,
             MaximumPathLength,
             "private runtime root");
+        if (plan.Mode is not (SandboxLaunchMode.Worker or SandboxLaunchMode.Command))
+            refusals.Add(new(
+                SandboxRefusalReason.PlanInvalid,
+                "launch mode is invalid"));
+        if (plan.Mode == SandboxLaunchMode.Command)
+        {
+            if (plan.Arguments.IsDefaultOrEmpty)
+            {
+                // Arguments are optional; an empty array is valid.
+            }
+            else if (plan.Arguments.Length > MaximumArgumentCount)
+            {
+                refusals.Add(new(
+                    SandboxRefusalReason.PlanInvalid,
+                    "command argument count is out of range"));
+            }
+            else
+            {
+                foreach (var argument in plan.Arguments)
+                {
+                    if (argument is null ||
+                        Encoding.UTF8.GetByteCount(argument) >
+                        MaximumArgumentLength)
+                    {
+                        refusals.Add(new(
+                            SandboxRefusalReason.PlanInvalid,
+                            "command argument length is out of range"));
+                    }
+                }
+            }
+
+            if (plan.WorkingDirectory is not null)
+                CheckLength(
+                    refusals,
+                    plan.WorkingDirectory,
+                    MaximumPathLength,
+                    "working directory");
+        }
+        else if (!plan.Arguments.IsDefaultOrEmpty ||
+                 plan.WorkingDirectory is not null)
+        {
+            refusals.Add(new(
+                SandboxRefusalReason.PlanInvalid,
+                "worker plans cannot carry command fields"));
+        }
         if (plan.Environment is null ||
             plan.Environment.Count > MaximumEnvironmentCount)
         {
@@ -197,6 +254,33 @@ internal static class SandboxHelperProtocol
                 "wall time is out of range"));
 
         return refusals.ToImmutable();
+    }
+
+    internal static bool TryResolveCgroupParent(
+        SandboxLaunchPlan plan,
+        out string cgroupParent)
+    {
+        cgroupParent = string.Empty;
+        var snapshot = plan.Probe?.Snapshot;
+        if (plan.Probe is null || !plan.Probe.IsAvailable || snapshot is null)
+            return false;
+        if (!snapshot.CgroupV2.UnifiedV2 ||
+            snapshot.CgroupV2.CurrentPath is not { } currentPath ||
+            !LinuxSandboxProbe.TryParseCgroupV2Path(
+                "0::" + currentPath + "\n",
+                out var parsed) ||
+            !string.Equals(parsed, currentPath, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var candidate = string.Equals(currentPath, "/", StringComparison.Ordinal)
+            ? LinuxSandboxHostProbe.CgroupV2MountPath
+            : LinuxSandboxHostProbe.CgroupV2MountPath + currentPath;
+        if (!IsValidCgroupParent(candidate))
+            return false;
+        cgroupParent = candidate;
+        return true;
     }
 
     internal static bool IsValidCgroupParent(string? value)

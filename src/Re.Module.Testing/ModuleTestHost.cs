@@ -815,6 +815,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
             ?? new ReconciliationWorkflow(host, workspace);
         if (services.Find<ReconciliationWorkflow>() is null)
             services.Provide(reconciliation);
+        if (services.Find<IReconciliationWorkflow>() is null)
+            services.Provide<IReconciliationWorkflow>(reconciliation);
         // A module launch is only observable when the workflow records play-time. Seed one
         // service for both interfaces unless the test supplied its own, so a library or game
         // test sees the same session the production composition root does.
@@ -834,6 +836,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
                 extensions: launchExtensions);
         if (services.Find<LaunchWorkflow>() is null)
             services.Provide(launch);
+        if (services.Find<ILaunchWorkflow>() is null)
+            services.Provide<ILaunchWorkflow>(launch);
 
         // A pre-seeded ModuleOptions must not mask the options the test explicitly supplied. Merge
         // its configuration, and preserve its declared-settings scope when the caller did not

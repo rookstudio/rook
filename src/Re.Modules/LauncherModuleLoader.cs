@@ -167,7 +167,7 @@ public sealed class LauncherModuleSet : IDisposable
                     .Where(entry => live.Contains(entry.Key)
                         && string.Equals(entry.Key.Id, entry.Value.SourceId, StringComparison.Ordinal)
                         && string.Equals(
-                            entry.Key.CommandRoot, entry.Value.Root, StringComparison.Ordinal))
+                            ModuleDynamicSourceRoots.Of(entry.Key), entry.Value.Root, StringComparison.Ordinal))
                     .Select(entry => entry.Key)
                     .ToArray();
             }
@@ -441,7 +441,7 @@ public sealed class LauncherModuleSet : IDisposable
         {
             foreach (var source in grant)
             {
-                var root = source.CommandRoot;
+                var root = ModuleDynamicSourceRoots.Of(source);
                 _dynamicGrants[source] = new DynamicCommandGrant(ownerId, root, source.Id);
                 _dynamicRootOwners[root] = ownerId;
                 _contributedDynamicSources.Add(source);
@@ -1066,6 +1066,45 @@ public static class LauncherModuleLoader
             ? availableModuleIds
             : null;
         var ordered = Order(unique, result.Errors, dependencyAvailability);
+        var allowAuthorityFreeRegistryModules = services.Find<ModuleDevelopmentAdmission>() is not null
+            && authority is null
+            && officialAddonAuthority is null;
+
+        // A guest module's manifest-declared game ids become its owned scope before any guest
+        // session exists. Two manifests declaring the same static game id would both claim it,
+        // so refuse every manifest that declares a duplicated id before any path resolution,
+        // snapshot admission or guest-module creation.
+        var declaredGameOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var manifest in ordered)
+        {
+            foreach (var game in manifest.Contributes?.Games ?? [])
+            {
+                if (!declaredGameOwners.TryGetValue(game.Id, out var owners))
+                    declaredGameOwners[game.Id] = owners = [];
+                owners.Add(manifest.Id);
+            }
+        }
+        var duplicateDeclaredGameIds = new HashSet<string>(
+            declaredGameOwners
+                .Where(pair => pair.Value.Count > 1)
+                .Select(pair => pair.Key),
+            StringComparer.Ordinal);
+        if (duplicateDeclaredGameIds.Count > 0)
+        {
+            foreach (var (gameId, owners) in declaredGameOwners)
+            {
+                if (!duplicateDeclaredGameIds.Contains(gameId))
+                    continue;
+                result.Errors.Add(
+                    $"Declared game id '{gameId}' is claimed by more than one module "
+                    + $"({string.Join(", ", owners.Select(owner => $"'{owner}'"))}); "
+                    + "every claiming module is refused.");
+            }
+            ordered.RemoveAll(manifest =>
+                (manifest.Contributes?.Games ?? []).Any(
+                    game => duplicateDeclaredGameIds.Contains(game.Id)));
+        }
+
         var seenPluginIds = new HashSet<PluginId>();
         var seenProbeIds = new HashSet<string>(StringComparer.Ordinal);
         var seenGameIds = new HashSet<string>(StringComparer.Ordinal);
@@ -1310,7 +1349,16 @@ public static class LauncherModuleLoader
                     continue;
                 }
             }
-            if ((externalGuest || manifest.IsRegistryOnly) && !guest)
+            var hostRelease = authority is not null
+                && admittedHostEntries.ContainsKey(manifest.Id);
+            var officialAddon = officialAddonAuthority is not null
+                && admittedAddonEntries.ContainsKey(manifest.Id);
+            if ((externalGuest
+                    || (manifest.IsRegistryOnly
+                        && !hostRelease
+                        && !officialAddon
+                        && !allowAuthorityFreeRegistryModules))
+                && !guest)
             {
                 result.Errors.Add(
                     $"Module '{manifest.Id}' is a registry package without accepted guest "
@@ -1389,6 +1437,24 @@ public static class LauncherModuleLoader
                     $"Module '{manifest.Id}' requires '{missingDependency.Id}', which could not be "
                     + "admitted; the dependent module is skipped.");
                 continue;
+            }
+
+            if (admission.Guest
+                && manifest.Contributes?.Games is { Count: > 0 } declaredGuestGames)
+            {
+                var collidingGameIds = declaredGuestGames
+                    .Select(game => game.Id)
+                    .Where(seenGameIds.Contains)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+                if (collidingGameIds.Length > 0)
+                {
+                    result.Errors.Add(
+                        $"Guest module '{manifest.Id}' declares game id "
+                        + $"{string.Join(", ", collidingGameIds.Select(id => $"'{id}'"))}, which "
+                        + "an earlier module already registered; the guest module is refused.");
+                    continue;
+                }
             }
 
             try
@@ -1698,8 +1764,8 @@ public static class LauncherModuleLoader
                     }
 
                     var unownedDynamicRoots = addedSources
-                        .Where(source => !groupNames.Contains(source.CommandRoot))
-                        .Select(source => $"'{source.Id}' -> '{source.CommandRoot}'")
+                        .Where(source => !groupNames.Contains(ModuleDynamicSourceRoots.Of(source)))
+                        .Select(source => $"'{source.Id}' -> '{ModuleDynamicSourceRoots.Of(source)}'")
                         .ToArray();
                     if (unownedDynamicRoots.Length > 0)
                     {
@@ -1715,11 +1781,11 @@ public static class LauncherModuleLoader
                     var conflictingDynamicRoots = addedSources
                         .Select(source => (
                             Source: source,
-                            Owner: result.DynamicRootOwner(source.CommandRoot)))
+                            Owner: result.DynamicRootOwner(ModuleDynamicSourceRoots.Of(source))))
                         .Where(entry => entry.Owner is not null
                             && !string.Equals(entry.Owner, manifest.Id, StringComparison.Ordinal))
                         .Select(entry =>
-                            $"'{entry.Source.Id}' -> '{entry.Source.CommandRoot}' "
+                            $"'{entry.Source.Id}' -> '{ModuleDynamicSourceRoots.Of(entry.Source)}' "
                             + $"(owned by '{entry.Owner}')")
                         .ToArray();
                     if (conflictingDynamicRoots.Length > 0)

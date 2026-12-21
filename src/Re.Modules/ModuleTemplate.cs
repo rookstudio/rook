@@ -208,8 +208,8 @@ public static partial class ModuleTemplate
             [Path.Combine(root, $"{name}.csproj")] =
                 ProjectFile(name, contractsReference, contractReferences, analyzersBlock),
             [Path.Combine(root, "module.json")] = game
-                ? GameManifest(name, id, entryType)
-                : ExtensionManifest(name, id, entryType),
+                ? GameManifest(name, id, entryType, group)
+                : ExtensionManifest(name, id, entryType, group),
             [Path.Combine(root, ModuleSandboxGrantsFile.FileName)] =
                 "{\n  \"schemaVersion\": 1\n}\n",
             [Path.Combine(root, $"{className}.cs")] = game
@@ -526,7 +526,7 @@ public static partial class ModuleTemplate
         </Project>
         """;
 
-    private static string GameManifest(string name, string id, string entryType) =>
+    private static string GameManifest(string name, string id, string entryType, string group) =>
         $$"""
         {
           "schemaVersion": {{ModuleManifest.CurrentSchemaVersion}},
@@ -544,14 +544,14 @@ public static partial class ModuleTemplate
           "capabilities": ["example:hello"],
           "contributes": {
             "games": [
-              { "id": "eco:{{id}}", "name": "{{name}}" }
+              { "id": "eco:{{id}}", "name": "{{name}}", "roots": ["{{group}}"] }
             ]
           }
         }
         """;
 
 
-    private static string ExtensionManifest(string name, string id, string entryType) =>
+    private static string ExtensionManifest(string name, string id, string entryType, string group) =>
         $$"""
         {
           "schemaVersion": {{ModuleManifest.CurrentSchemaVersion}},
@@ -564,6 +564,9 @@ public static partial class ModuleTemplate
           "assembly": "{{name}}.dll",
           "entry": "{{entryType}}",
           "minHostApi": {{MinimumHostApi}},
+          "contributes": {
+            "commandRoots": ["{{group}}"]
+          },
           "permissions": [],
           "settings": [],
           "capabilities": ["example:hello"]

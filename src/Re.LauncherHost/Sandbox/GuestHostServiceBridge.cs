@@ -1139,8 +1139,7 @@ internal sealed class GuestHostServiceBridge
             var grant = _grants.Roots.FirstOrDefault(item =>
                 string.Equals(item.Name, name, StringComparison.Ordinal));
             if (grant is null
-                || (string.Equals(grant.Access, "read", StringComparison.Ordinal) is false
-                    && string.Equals(grant.Access, "write", StringComparison.Ordinal) is false)
+                || !string.Equals(grant.Access, "read", StringComparison.Ordinal)
                 || (allowedRoles is not null && !allowedRoles.Contains(grant.Role)))
             {
                 continue;
@@ -1787,49 +1786,148 @@ internal sealed class GuestHostServiceBridge
 
     private void EnsureReconciliationStepsAllowed(IReadOnlyList<Re.Vocab.Core.PlannedStep> steps)
     {
+        var seenStepIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var step in steps)
         {
             if (step is null || step.Step is null || step.Expected is null)
                 throw Refuse("host.invalid-request", "Reconciliation step is incomplete.");
-            if (step.Step.Effects is { } effects)
+            var stepId = step.Step.Id.Value;
+            if (string.IsNullOrWhiteSpace(stepId)
+                || stepId.Length > 4096
+                || HasControl(stepId)
+                || !seenStepIds.Add(stepId))
             {
-                foreach (var effect in effects)
-                {
-                    if (!string.Equals(effect.Kind, "fs", StringComparison.Ordinal))
-                        continue;
-                    if (string.IsNullOrWhiteSpace(effect.Target)
-                        || effect.Target.Length > 4096
-                        || HasControl(effect.Target)
-                        || !Path.IsPathFullyQualified(effect.Target))
-                    {
-                        throw Refuse(
-                            "host.invalid-request",
-                            "Reconciliation step has an invalid filesystem target.");
-                    }
-                    var resolved = ResolveSafePath(effect.Target);
-                    if (!IsUnderGrantedReadOrWriteRoot(resolved))
-                    {
-                        throw Refuse(
-                            "host.grant-denied",
-                            "Reconciliation step target is outside granted roots.");
-                    }
-                }
+                throw Refuse(
+                    "host.invalid-request",
+                    "Reconciliation step identity is invalid or duplicated.");
+            }
+            if (!string.IsNullOrEmpty(step.Step.Root))
+            {
+                throw Refuse(
+                    "host.grant-denied",
+                    "Guest reconciliation steps may not select a host realm root.");
+            }
+            if (step.Step.Body.Bytes.Length != 0)
+            {
+                throw Refuse(
+                    "host.grant-denied",
+                    "Guest reconciliation steps may not carry inline host bytes.");
+            }
+            if (step.Step.Effects is not { Count: 2 } effects
+                || effects[0].Write == effects[1].Write)
+            {
+                throw Refuse(
+                    "host.invalid-request",
+                    "Guest reconciliation steps must declare one archive read and one filesystem write.");
+            }
+
+            var source = effects[0].Write ? effects[1] : effects[0];
+            var write = effects[0].Write ? effects[0] : effects[1];
+            if (!string.Equals(source.Kind, "file", StringComparison.Ordinal)
+                || source.Write
+                || source.ExactBytes is not >= 0
+                || !IsSafeArchiveEntry(source.Target))
+            {
+                throw Refuse(
+                    "host.invalid-request",
+                    "Reconciliation step archive source is invalid.");
+            }
+            if (!string.Equals(write.Kind, "fs", StringComparison.Ordinal)
+                || !write.Write
+                || string.IsNullOrWhiteSpace(write.Target)
+                || write.Target.Length > 4096
+                || HasControl(write.Target)
+                || !Path.IsPathFullyQualified(write.Target))
+            {
+                throw Refuse(
+                    "host.invalid-request",
+                    "Reconciliation step has an invalid filesystem target.");
+            }
+
+            var resolved = ResolveSafePath(write.Target);
+            if (!IsUnderGrantedWritableRoot(resolved))
+            {
+                throw Refuse(
+                    "host.grant-denied",
+                    "Reconciliation step target is outside a granted writable root.");
+            }
+            if (step.Expected.Count != 1
+                || !step.Expected.TryGetValue(write.Target, out var promise)
+                || string.IsNullOrWhiteSpace(promise)
+                || !Re.Kernel.BlobId.TryParse(promise, out _))
+            {
+                throw Refuse(
+                    "host.invalid-request",
+                    "Reconciliation step promise is missing or invalid.");
             }
         }
+    }
+
+    private static bool IsSafeArchiveEntry(string? target)
+    {
+        if (string.IsNullOrWhiteSpace(target)
+            || target.Length > 4096
+            || HasControl(target)
+            || Path.IsPathRooted(target))
+        {
+            return false;
+        }
+
+        foreach (var segment in target.Split(['/', '\\'], StringSplitOptions.None))
+        {
+            if (segment.Length == 0 || segment is "." or "..")
+                return false;
+        }
+        return true;
+    }
+
+    private bool IsUnderGrantedWritableRoot(string path)
+    {
+        if (!TryResolveNoSymlink(path, out var full))
+            return false;
+        foreach (var (name, root) in _resolvedRoots)
+        {
+            var grant = _grants.Roots.FirstOrDefault(item =>
+                string.Equals(item.Name, name, StringComparison.Ordinal));
+            if (grant is null
+                || !string.Equals(grant.Access, "write", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            if (!TryResolveNoSymlink(root, out var fullRoot)
+                || !Directory.Exists(fullRoot)
+                || string.Equals(fullRoot, full, StringComparison.Ordinal)
+                || !IsContainedUnder(fullRoot, full))
+            {
+                continue;
+            }
+            return true;
+        }
+        return false;
     }
 
     private bool IsUnderGrantedReadOrWriteRoot(string path)
     {
         if (!TryResolveNoSymlink(path, out var full))
             return false;
-        foreach (var root in _resolvedRoots.Values)
+        foreach (var (name, root) in _resolvedRoots)
         {
-            if (!TryResolveNoSymlink(root, out var fullRoot))
+            var grant = _grants.Roots.FirstOrDefault(item =>
+                string.Equals(item.Name, name, StringComparison.Ordinal));
+            if (grant is null
+                || (!string.Equals(grant.Access, "read", StringComparison.Ordinal)
+                    && !string.Equals(grant.Access, "write", StringComparison.Ordinal)))
+            {
                 continue;
-            if (IsContainedUnder(fullRoot, full))
-                return true;
+            }
+            if (!TryResolveNoSymlink(root, out var fullRoot)
+                || !Directory.Exists(fullRoot)
+                || !IsContainedUnder(fullRoot, full))
+            {
+                continue;
+            }
+            return true;
         }
-
         return false;
     }
 

@@ -1559,9 +1559,11 @@ internal sealed class GuestDynamicCommandSource : IGuestDynamicCommandSource
 
     public string Id { get; }
 
-    public string CommandRoot => _commandRoot;
+    public string CommandRoot => _prefix;
 
     public string ModuleId => _moduleId;
+
+    public string ModuleCommandRoot => _commandRoot;
 
     public ValueTask<IReadOnlyList<CommandDeclaration>> GetCommandsAsync(
         CancellationToken ct = default)

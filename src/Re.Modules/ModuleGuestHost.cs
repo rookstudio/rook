@@ -32,4 +32,16 @@ internal interface IModuleGuestHost
 internal interface IGuestDynamicCommandSource : Re.Contracts.Commands.IDynamicCommandSource
 {
     string ModuleId { get; }
+
+    /// <summary>The module help-group root the loader checks against the manifest and owns for
+    /// this generation. The public <see cref="Re.Contracts.Commands.IDynamicCommandSource.CommandRoot"/>
+    /// remains the command-id namespace prefix the CLI surface validates declarations against.</summary>
+    string ModuleCommandRoot { get; }
+}
+
+/// <summary>Resolves the ownership root the loader uses for a dynamic command source.</summary>
+internal static class ModuleDynamicSourceRoots
+{
+    internal static string Of(Re.Contracts.Commands.IDynamicCommandSource source) =>
+        source is IGuestDynamicCommandSource guest ? guest.ModuleCommandRoot : source.CommandRoot;
 }

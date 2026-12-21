@@ -118,6 +118,7 @@ internal sealed class HostRuntime : IDisposable
     internal required CompletionReadModel Completion { get; init; }
     internal required ModuleDeployment ModuleDeployment { get; init; }
     internal ModuleReleaseAuthority? ReleaseAuthority { get; init; }
+    internal bool AllowAuthorityFreeRegistryModules { get; init; }
     internal string? ReleaseInventoryError { get; init; }
     internal ModuleRevocationList? StartupRevocations { get; init; }
     internal IModuleRevocationAdmissionGate? RevocationGate { get; init; }
@@ -406,6 +407,9 @@ internal sealed class HostRuntime : IDisposable
             Completion = completionReadModel,
             ModuleDeployment = moduleDeployment,
             ReleaseAuthority = releaseAuthority,
+            AllowAuthorityFreeRegistryModules = developmentOptIn
+                && releaseAuthority is null
+                && officialState.Authority is null,
             ReleaseInventoryError = releaseInventoryError,
             StartupRevocations = startupRevocations,
             RevocationGate = startupRevocationGate,
@@ -740,6 +744,8 @@ internal sealed class HostRuntime : IDisposable
         TimeProvider? timeProvider = null)
     {
         var services = new ModuleServices();
+        if (AllowAuthorityFreeRegistryModules)
+            services.Provide(ModuleDevelopmentAdmission.Instance);
         if (moduleLaunchExtensions is not null)
             services.Provide(moduleLaunchExtensions);
         services.Provide(new ModuleHealthRegistry());

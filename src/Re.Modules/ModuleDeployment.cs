@@ -63,3 +63,11 @@ public sealed record ModuleDeployment(
 /// code, so these commands prepare the next process's module set; a successful change also asks a
 /// running daemon to hand over to a freshly composed generation.</summary>
 public interface IModuleManagement : IProductOperations;
+
+/// <summary>Explicit development-only admission for authority-free module roots. The host
+/// provides this only when the operator opted into a source-tree layout without a release
+/// inventory; it never authorizes authority-free registry modules in a release composition.</summary>
+internal sealed class ModuleDevelopmentAdmission
+{
+    internal static readonly ModuleDevelopmentAdmission Instance = new();
+}

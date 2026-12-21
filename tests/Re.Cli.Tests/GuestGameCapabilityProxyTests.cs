@@ -395,6 +395,7 @@ public sealed class GuestGameCapabilityProxyTests
                   "assembly": "Re.Sandbox.Guest.Fixture.dll",
                   "entry": "Re.Sandbox.Guest.Fixture.CapabilityFixtureModule",
                   "minHostApi": 5,
+                  "settings": ["RL_VAR"],
                   "packageFormat": 2
                 }
                 """);
@@ -402,7 +403,8 @@ public sealed class GuestGameCapabilityProxyTests
                 {
                   "schemaVersion": 1,
                   "state": [{ "name": "data", "maxBytes": 1048576 }],
-                  "cache": [{ "name": "scratch", "maxBytes": 1048576 }]
+                  "cache": [{ "name": "scratch", "maxBytes": 1048576 }],
+                  "roots": [{ "name": "var", "role": "runtime", "access": "read" }]
                 }
                 """);
 
@@ -420,7 +422,10 @@ public sealed class GuestGameCapabilityProxyTests
             services.Provide(new ModuleOptions(
                 true,
                 null,
-                new Dictionary<string, string>(StringComparer.Ordinal)));
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["RL_VAR"] = "/var",
+                }));
             services.Provide<IPlatformEnvironment>(new FakePlatformEnvironment());
             services.Provide<IPlatformPaths>(new FakePlatformPaths(root));
             services.Provide<IHostInfo>(new FakeHostInfo(paths, root));
@@ -585,20 +590,33 @@ public sealed class GuestGameCapabilityProxyTests
                 IsDaemon = false,
             },
         };
+        var grants = new ModuleSandboxGrants(
+            [],
+            [],
+            [new SandboxRootGrant("tmp", "runtime", "read")],
+            [],
+            [],
+            [],
+            [],
+            []);
+        var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["tmp"] = "/tmp",
+        };
         var launch = new SandboxGuestModule(
             Manifest.Id,
             AppContext.BaseDirectory,
             Manifest.Assembly,
             Manifest.Entry,
-            ModuleSandboxGrants.Empty,
-            new Dictionary<string, string>(StringComparer.Ordinal),
+            grants,
+            resolvedRoots,
             new Dictionary<string, string>(StringComparer.Ordinal),
             ImmutableArray<string>.Empty);
         var services = new ModuleServices();
         var bridge = new GuestHostServiceBridge(
             services,
-            ModuleSandboxGrants.Empty,
-            new Dictionary<string, string>(StringComparer.Ordinal),
+            grants,
+            resolvedRoots,
             new HashSet<string>(StringComparer.Ordinal),
             prompt: null,
             promptBridge: false);

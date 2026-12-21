@@ -60,6 +60,8 @@ public sealed class ModuleTemplateTests
                 .EnumerateArray().Should().ContainSingle().Subject;
             game.GetProperty("id").GetString().Should().Be("eco:acme-game");
             game.GetProperty("name").GetString().Should().Be("Acme.Game");
+            game.GetProperty("roots").EnumerateArray().Select(root => root.GetString())
+                .Should().Equal(result.Group);
 
             var project = File.ReadAllText(result.Project);
             project.Should().Contain("Re.Module.Contracts.csproj");
@@ -220,7 +222,9 @@ public sealed class ModuleTemplateTests
                 File.ReadAllText(Path.Combine(result.Root, "module.json"))).RootElement;
             manifest.GetProperty("kind").GetString().Should().Be("extension");
             manifest.GetProperty("distribution").GetString().Should().Be("registry");
-            manifest.TryGetProperty("contributes", out _).Should().BeFalse();
+            manifest.GetProperty("contributes").GetProperty("commandRoots")
+                .EnumerateArray().Select(root => root.GetString())
+                .Should().Equal(result.Group);
 
             var source = File.ReadAllText(Path.Combine(result.Root, "PluginModule.cs"));
             source.Should().NotContain("IGameStatus");

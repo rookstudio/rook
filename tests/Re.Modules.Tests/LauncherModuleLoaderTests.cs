@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using FluentAssertions;
 using Re.Module.Sdk;
+using Re.Product;
 using Re.Sample.ExternalModule;
 
 namespace Re.Modules.Tests;
@@ -72,6 +73,32 @@ public sealed class LauncherModuleLoaderTests
         loaded.Errors.Should().Contain(error =>
             error.Contains("contributes.games does not match", StringComparison.Ordinal)
             && error.Contains("missing AddGame: eco:external", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DuplicateDeclaredGameIdsRefuseEveryClaimingModule()
+    {
+        using var tree = new TempTree();
+        WriteFixtureModule(
+            tree.PathFor("modules/first"),
+            "duplicate-game-first",
+            typeof(DuplicateGameClaimFirstModule),
+            "eco:duplicate");
+        WriteFixtureModule(
+            tree.PathFor("modules/second"),
+            "duplicate-game-second",
+            typeof(DuplicateGameClaimSecondModule),
+            "eco:duplicate");
+
+        using var loaded = LauncherModuleLoader.Load(
+            tree.PathFor("modules"), new ModuleServices());
+
+        loaded.Modules.Should().BeEmpty();
+        loaded.Games.Should().BeEmpty();
+        loaded.Errors.Should().Contain(error =>
+            error.Contains("eco:duplicate", StringComparison.Ordinal)
+            && error.Contains("duplicate-game-first", StringComparison.Ordinal)
+            && error.Contains("duplicate-game-second", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -595,6 +622,42 @@ public sealed class LauncherModuleLoaderTests
             AfterOptional = afterOptional,
         };
 
+    private static void WriteFixtureModule(
+        string directory,
+        string moduleId,
+        Type moduleType,
+        string declaredGameId)
+    {
+        Directory.CreateDirectory(directory);
+        var assembly = moduleType.Assembly;
+        File.Copy(
+            assembly.Location,
+            Path.Combine(directory, Path.GetFileName(assembly.Location)),
+            overwrite: true);
+        var deps = Path.ChangeExtension(assembly.Location, ".deps.json");
+        if (File.Exists(deps))
+            File.Copy(deps, Path.Combine(directory, Path.GetFileName(deps)), overwrite: true);
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            new System.Text.Json.Nodes.JsonObject
+            {
+                ["schemaVersion"] = 5,
+                ["id"] = moduleId,
+                ["assembly"] = Path.GetFileName(assembly.Location),
+                ["minHostApi"] = 5,
+                ["entry"] = moduleType.FullName,
+                ["contributes"] = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["games"] = new System.Text.Json.Nodes.JsonArray(
+                        new System.Text.Json.Nodes.JsonObject
+                        {
+                            ["id"] = declaredGameId,
+                            ["name"] = "Duplicate Claim Game",
+                        }),
+                },
+            }.ToJsonString());
+    }
+
     private static void CopySample(string directory)
     {
         Directory.CreateDirectory(directory);
@@ -628,4 +691,34 @@ public sealed class LauncherModuleLoaderTests
             }
         }
     }
+}
+
+public sealed class DuplicateGameClaimFirstModule : ILauncherModule
+{
+    public string Id => "duplicate-game-first";
+
+    public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+    public void Configure(IModuleConfiguration builder) =>
+        builder.AddGame(new DuplicateGameClaimStatus("eco:duplicate"));
+}
+
+public sealed class DuplicateGameClaimSecondModule : ILauncherModule
+{
+    public string Id => "duplicate-game-second";
+
+    public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+    public void Configure(IModuleConfiguration builder) =>
+        builder.AddGame(new DuplicateGameClaimStatus("eco:duplicate"));
+}
+
+internal sealed class DuplicateGameClaimStatus(string id) : IGameStatus
+{
+    public string Id => id;
+
+    public string DisplayName => id;
+
+    public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+        Task.FromResult(new GameStatus(id, id, false, string.Empty, []));
 }

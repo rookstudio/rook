@@ -931,20 +931,33 @@ public sealed class GuestGameCapabilityShapeTests
                 IsDaemon = false,
             },
         };
+        var grants = new ModuleSandboxGrants(
+            [],
+            [],
+            [new SandboxRootGrant("tmp", "runtime", "read")],
+            [],
+            [],
+            [],
+            [],
+            []);
+        var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["tmp"] = "/tmp",
+        };
         var launch = new SandboxGuestModule(
             Manifest.Id,
             AppContext.BaseDirectory,
             Manifest.Assembly,
             Manifest.Entry,
-            ModuleSandboxGrants.Empty,
-            new Dictionary<string, string>(StringComparer.Ordinal),
+            grants,
+            resolvedRoots,
             new Dictionary<string, string>(StringComparer.Ordinal),
             ImmutableArray<string>.Empty);
         var services = new ModuleServices();
         var bridge = new GuestHostServiceBridge(
             services,
-            ModuleSandboxGrants.Empty,
-            new Dictionary<string, string>(StringComparer.Ordinal),
+            grants,
+            resolvedRoots,
             new HashSet<string>(StringComparer.Ordinal),
             prompt: null,
             promptBridge: false);

@@ -29,7 +29,13 @@ public sealed class GuestBroadCapabilityShimTests
         var root = Directory.CreateTempSubdirectory("rook-broad-shim-").FullName;
         try
         {
-            var manifest = Module(BroadModuleId, "Re.Sandbox.Guest.Fixture.BroadCapabilityFixtureModule");
+            var manifest = Module(
+                BroadModuleId,
+                "Re.Sandbox.Guest.Fixture.BroadCapabilityFixtureModule",
+                [
+                    new ModuleGameContribution("eco:broad", "Broad Capability Game"),
+                    new ModuleGameContribution("eco:broad-plain", "Broad Plain Game"),
+                ]);
             var dispatcher = new FixtureInProcessDispatcher();
             var session = CreateSession(
                 manifest,
@@ -471,13 +477,17 @@ public sealed class GuestBroadCapabilityShimTests
         ((IGameUpdate)game).RequiresCurrentVersion.Should().BeTrue();
     }
 
-    private static ModuleManifest Module(string id, string entry) => new()
+    private static ModuleManifest Module(
+        string id,
+        string entry,
+        IReadOnlyList<ModuleGameContribution>? games = null) => new()
     {
         Id = id,
         Assembly = FixtureAssembly,
         Entry = entry,
         Version = "1.0.0",
         SchemaVersion = ModuleManifest.CurrentSchemaVersion,
+        Contributes = games is null ? null : new ModuleContributions(games),
     };
 
     private static GuestBootstrapConfig Bootstrap(string root, string moduleId, string entry)
@@ -534,20 +544,33 @@ public sealed class GuestBroadCapabilityShimTests
         GuestBootstrapConfig bootstrap,
         ISandboxModuleDispatcher dispatcher)
     {
+        var grants = new ModuleSandboxGrants(
+            [],
+            [],
+            [new SandboxRootGrant("var", "runtime", "read")],
+            [],
+            [],
+            [],
+            [],
+            []);
+        var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["var"] = "/var",
+        };
         var launch = new SandboxGuestModule(
             manifest.Id,
             AppContext.BaseDirectory,
             manifest.Assembly,
             manifest.Entry,
-            ModuleSandboxGrants.Empty,
-            new Dictionary<string, string>(StringComparer.Ordinal),
+            grants,
+            resolvedRoots,
             new Dictionary<string, string>(StringComparer.Ordinal),
             ImmutableArray<string>.Empty);
         var services = new ModuleServices();
         var bridge = new GuestHostServiceBridge(
             services,
-            ModuleSandboxGrants.Empty,
-            new Dictionary<string, string>(StringComparer.Ordinal),
+            grants,
+            resolvedRoots,
             new HashSet<string>(StringComparer.Ordinal),
             prompt: null,
             promptBridge: false);

@@ -274,17 +274,17 @@ internal sealed class GuestModuleSession
                 "guest.invalid-result",
                 $"The guest {label} path contains a symbolic link.");
         }
-        if (!directory && !File.Exists(full) && !Directory.Exists(full))
+        if (!directory && Directory.Exists(full))
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
-                $"The guest {label} path does not exist.");
+                $"The guest {label} path is a directory, not a file.");
         }
-        if (directory && !Directory.Exists(full))
+        if (directory && File.Exists(full))
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
-                $"The guest {label} path is not an existing directory.");
+                $"The guest {label} path is a file, not a directory.");
         }
 
         foreach (var grant in Launch.Grants.Roots)
@@ -871,17 +871,18 @@ internal sealed class GuestModuleSession
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            EnsureStorageBudget();
             throw new GuestModuleFailure(
                 "sandbox.unavailable",
                 $"The guest module worker could not be dispatched: {exception.Message}");
         }
+        EnsureStorageBudget();
         if (!result.Succeeded)
         {
             throw new GuestModuleFailure(
                 result.Code ?? "sandbox.unavailable",
                 result.Message ?? "The sandbox refused the guest module operation.");
         }
-        EnsureStorageBudget();
         return result.Value
             ?? throw new GuestModuleFailure(
                 "sandbox.invalid-result",

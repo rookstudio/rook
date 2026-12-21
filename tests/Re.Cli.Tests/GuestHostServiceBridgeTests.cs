@@ -4,12 +4,15 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
+using Re.Application.Reconciliation;
+using Re.Kernel.Contracts;
 using Re.LauncherHost;
 using Re.Module.Sdk;
 using Re.Platform;
 using Re.Platform.Local.Sandbox;
 using Re.Product;
 using Re.Sandbox.Guest;
+using Re.Vocab.Core;
 
 namespace Re.Cli.Tests;
 
@@ -159,6 +162,196 @@ public sealed class GuestHostServiceBridgeTests
     }
 
     [Fact]
+    public async Task JavaInspectRejectsExecutableInsideWriteGrant()
+    {
+        var root = Directory.CreateTempSubdirectory("rook-guest-java-write-").FullName;
+        try
+        {
+            var java = Path.Combine(root, "java");
+            File.WriteAllBytes(java, [1]);
+            var probe = new FakeJavaProbe();
+            var services = new ModuleServices();
+            services.Provide<IJavaRuntimeProbe>(probe);
+            var bridge = CreateBridge(
+                services,
+                grantsJson: """
+                    {"schemaVersion":1,"roots":[{"name":"runtime","role":"runtime","access":"write"}]}
+                    """,
+                ownedGames: [],
+                resolvedRoots: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["runtime"] = root,
+                });
+
+            var denied = await Call(
+                bridge,
+                "java.inspect",
+                JsonSerializer.Serialize(new { executable = java, minimumMajor = 17 }));
+            denied.Succeeded.Should().BeFalse();
+            denied.Code.Should().Be("host.grant-denied");
+            probe.CallCount.Should().Be(0);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ReconciliationStageOverridesValidatesGuestSteps()
+    {
+        var archiveRoot = Directory.CreateTempSubdirectory("rook-guest-archive-").FullName;
+        var writeRoot = Directory.CreateTempSubdirectory("rook-guest-stage-").FullName;
+        try
+        {
+            var archivePath = Path.Combine(archiveRoot, "overrides.zip");
+            File.WriteAllBytes(archivePath, [1]);
+            var writeTarget = Path.Combine(writeRoot, "content.bin");
+            var promise = "sha256:" + new string('a', 64);
+            var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["archive"] = archiveRoot,
+                ["stage"] = writeRoot,
+            };
+            var bridge = CreateBridge(
+                new ModuleServices(),
+                grantsJson: """
+                    {"schemaVersion":1,"roots":[
+                      {"name":"archive","role":"content-store","access":"read"},
+                      {"name":"stage","role":"instance","access":"write"}
+                    ]}
+                    """,
+                ownedGames: ["eco:test"],
+                resolvedRoots: resolvedRoots);
+
+            Re.Kernel.Contracts.Effect[] ValidEffects() =>
+            [
+                new("file", "managed/content.bin", Write: false, ExactBytes: 1),
+                new("fs", writeTarget, Write: true),
+            ];
+
+            PlannedStep Step(
+                IReadOnlyList<Re.Kernel.Contracts.Effect>? effects = null,
+                string? root = null,
+                byte[]? body = null,
+                IReadOnlyDictionary<string, string>? expected = null)
+            {
+                var bytes = body is null
+                    ? ReadOnlyMemory<byte>.Empty
+                    : new ReadOnlyMemory<byte>(body);
+                return new PlannedStep(
+                    new StepEnvelope(
+                        new StepId("override:content"),
+                        effects ?? ValidEffects(),
+                        Reversibility.Compensable,
+                        Interruptible: true,
+                        new Payload("test.overrides/write@1", bytes))
+                    {
+                        Root = root,
+                    },
+                    expected ?? new Dictionary<string, string> { [writeTarget] = promise });
+            }
+
+            Task<SandboxHostCallOutcome> Stage(IReadOnlyList<PlannedStep> steps) =>
+                Call(
+                    bridge,
+                    "reconciliation.stage-overrides",
+                    JsonSerializer.Serialize(
+                        new
+                        {
+                            target = new ReconciliationTarget("eco:test"),
+                            archivePath,
+                            steps,
+                        },
+                        GuestModuleSession.JsonOptions));
+
+            var valid = await Stage([Step()]);
+            valid.Succeeded.Should().BeFalse();
+            valid.Code.Should().Be("host.service-unavailable");
+
+            var hostRoot = await Stage([Step(root: writeRoot)]);
+            hostRoot.Succeeded.Should().BeFalse();
+            hostRoot.Code.Should().Be("host.grant-denied");
+
+            var inlineBody = await Stage([Step(body: [1])]);
+            inlineBody.Succeeded.Should().BeFalse();
+            inlineBody.Code.Should().Be("host.grant-denied");
+
+            var readOnlyTarget = await Stage(
+            [
+                Step(effects:
+                [
+                    new("file", "managed/content.bin", Write: false, ExactBytes: 1),
+                    new("fs", Path.Combine(archiveRoot, "content.bin"), Write: true),
+                ]),
+            ]);
+            readOnlyTarget.Succeeded.Should().BeFalse();
+            readOnlyTarget.Code.Should().Be("host.grant-denied");
+
+            var secondWrite = await Stage(
+            [
+                Step(effects:
+                [
+                    new("file", "managed/content.bin", Write: false, ExactBytes: 1),
+                    new("fs", writeTarget, Write: true),
+                    new("fs", Path.Combine(writeRoot, "other.bin"), Write: true),
+                ]),
+            ]);
+            secondWrite.Succeeded.Should().BeFalse();
+            secondWrite.Code.Should().Be("host.invalid-request");
+
+            var nonFsWrite = await Stage(
+            [
+                Step(effects:
+                [
+                    new("file", "managed/content.bin", Write: false, ExactBytes: 1),
+                    new("file", writeTarget, Write: true),
+                ]),
+            ]);
+            nonFsWrite.Succeeded.Should().BeFalse();
+            nonFsWrite.Code.Should().Be("host.invalid-request");
+
+            var missingArchiveRead = await Stage(
+            [
+                Step(effects:
+                [
+                    new("fs", writeTarget, Write: true),
+                    new("fs", Path.Combine(writeRoot, "other.bin"), Write: true),
+                ]),
+            ]);
+            missingArchiveRead.Succeeded.Should().BeFalse();
+            missingArchiveRead.Code.Should().Be("host.invalid-request");
+
+            var missingPromise = await Stage(
+                [Step(expected: new Dictionary<string, string>())]);
+            missingPromise.Succeeded.Should().BeFalse();
+            missingPromise.Code.Should().Be("host.invalid-request");
+
+            var wrongTargetPromise = await Stage(
+            [
+                Step(expected: new Dictionary<string, string>
+                {
+                    [Path.Combine(writeRoot, "other.bin")] = promise,
+                }),
+            ]);
+            wrongTargetPromise.Succeeded.Should().BeFalse();
+            wrongTargetPromise.Code.Should().Be("host.invalid-request");
+
+            var invalidPromise = await Stage(
+            [
+                Step(expected: new Dictionary<string, string> { [writeTarget] = "not-a-blob" }),
+            ]);
+            invalidPromise.Succeeded.Should().BeFalse();
+            invalidPromise.Code.Should().Be("host.invalid-request");
+        }
+        finally
+        {
+            Directory.Delete(archiveRoot, recursive: true);
+            Directory.Delete(writeRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task LargeHttpResponsesStreamThroughBoundedChunks()
     {
         var payload = new byte[40_000];
@@ -225,7 +418,7 @@ public sealed class GuestHostServiceBridgeTests
         var bridge = CreateBridge(
             services,
             grantsJson: """{"schemaVersion":1}""",
-            ownedGames: []);
+            ownedGames: ["eco:test"]);
 
         var running = await Call(bridge, "play-stats.running", "{}");
         running.Succeeded.Should().BeTrue();
@@ -236,16 +429,26 @@ public sealed class GuestHostServiceBridgeTests
         current.Succeeded.Should().BeTrue();
         GuestHostReplyCodec.Parse(current.Value!).Value.Should().BeNull();
 
+        var foreignStats = await Call(bridge, "play-stats.current", """{"gameId":"eco:other"}""");
+        foreignStats.Succeeded.Should().BeFalse();
+        foreignStats.Code.Should().Be("host.grant-denied");
+
         var settings = await Call(bridge, "settings.list", "{}");
         settings.Succeeded.Should().BeTrue();
-        GuestHostReplyCodec.Parse(settings.Value!).Value!.Value
-            .GetProperty("settings")[0].GetProperty("key").GetString()
-            .Should().Be("launch.consent");
+        var settingViews = GuestHostReplyCodec.Parse(settings.Value!).Value!.Value
+            .GetProperty("settings");
+        settingViews.GetArrayLength().Should().Be(1);
+        settingViews[0].GetProperty("key").GetString()
+            .Should().Be(ProductSettingKeys.TrustMode);
 
         var output = await Call(bridge, "launch-output.latest", """{"gameId":"eco:test","instanceId":null}""");
         output.Succeeded.Should().BeTrue();
         GuestHostReplyCodec.Parse(output.Value!).Value!.Value
             .GetProperty("sessionId").GetString().Should().Be("ses-1");
+
+        var foreignOutput = await Call(bridge, "launch-output.latest", """{"gameId":"eco:other","instanceId":null}""");
+        foreignOutput.Succeeded.Should().BeFalse();
+        foreignOutput.Code.Should().Be("host.grant-denied");
 
         var refs = await Call(bridge, "content-references.list", "{}");
         refs.Succeeded.Should().BeTrue();
@@ -281,7 +484,7 @@ public sealed class GuestHostServiceBridgeTests
     }
 
     [Fact]
-    public async Task ProcessSessionsAreOwnerScopedAndExecutableMustBeInGrantedRoot()
+    public async Task ProcessSessionStartIsFailClosedAndStopIsOwnerScoped()
     {
         var root = Directory.CreateTempSubdirectory("rook-guest-process-").FullName;
         try
@@ -313,21 +516,9 @@ public sealed class GuestHostServiceBridgeTests
                     workingDirectory = root,
                     environment = new Dictionary<string, string> { ["FOO"] = "bar" },
                 }));
-            started.Succeeded.Should().BeTrue($"{started.Code}: {started.Message}");
-            var reply = GuestHostReplyCodec.Parse(started.Value!);
-            reply.Value!.Value.GetProperty("id").GetString().Should().Be("proc-1");
-            reply.Value!.Value.GetProperty("processId").GetInt32().Should().Be(123);
-            sessions.LastSpec!.Executable.Should().Be(Path.GetFullPath(executable));
-            sessions.LastSpec.ScrubSensitiveEnvironment.Should().BeTrue();
-            sessions.LastSpec.Arguments.Should().Equal("--flag");
-            sessions.LastSpec.Environment.Should().ContainKey("FOO");
-
-            var stopped = await Call(
-                bridge,
-                "process-session.stop",
-                """{"sessionId":"proc-1"}""");
-            stopped.Succeeded.Should().BeTrue();
-            sessions.Session.Stopped.Should().BeTrue();
+            started.Succeeded.Should().BeFalse($"{started.Code}: {started.Message}");
+            started.Code.Should().Be("host.grant-denied");
+            sessions.LastSpec.Should().BeNull();
 
             var foreign = await Call(
                 bridge,
@@ -335,48 +526,6 @@ public sealed class GuestHostServiceBridgeTests
                 """{"sessionId":"proc-other"}""");
             foreign.Succeeded.Should().BeFalse();
             foreign.Code.Should().Be("host.grant-denied");
-
-            var outside = await Call(
-                bridge,
-                "process-session.start",
-                JsonSerializer.Serialize(new
-                {
-                    executable = "/bin/sh",
-                    arguments = Array.Empty<string>(),
-                    workingDirectory = root,
-                    environment = new Dictionary<string, string>(),
-                }));
-            outside.Succeeded.Should().BeFalse();
-            outside.Code.Should().Be("host.grant-denied");
-
-            var dangerousEnv = await Call(
-                bridge,
-                "process-session.start",
-                JsonSerializer.Serialize(new
-                {
-                    executable,
-                    arguments = Array.Empty<string>(),
-                    workingDirectory = root,
-                    environment = new Dictionary<string, string>
-                    {
-                        ["LD_PRELOAD"] = "/tmp/evil.so",
-                    },
-                }));
-            dangerousEnv.Succeeded.Should().BeFalse();
-            dangerousEnv.Code.Should().Be("host.grant-denied");
-
-            var workingDir = await Call(
-                bridge,
-                "process-session.start",
-                JsonSerializer.Serialize(new
-                {
-                    executable,
-                    arguments = Array.Empty<string>(),
-                    workingDirectory = Path.GetTempPath(),
-                    environment = new Dictionary<string, string>(),
-                }));
-            workingDir.Succeeded.Should().BeFalse();
-            workingDir.Code.Should().Be("host.grant-denied");
         }
         finally
         {
@@ -491,6 +640,13 @@ public sealed class GuestHostServiceBridgeTests
         public Task<LauncherSettingsList> ListAsync(CancellationToken ct) =>
             Task.FromResult(new LauncherSettingsList(
             [
+                new LauncherSettingView(
+                    ProductSettingKeys.TrustMode,
+                    "permissive",
+                    "default",
+                    "permissive",
+                    null,
+                    ["pinned", "permissive"]),
                 new LauncherSettingView(
                     "launch.consent",
                     "required",

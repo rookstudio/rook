@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Re.Abi;
@@ -9,11 +10,13 @@ using Re.Application.Launching;
 using Re.Application.Reconciliation;
 using Re.Contracts.Commands;
 using Re.Host;
+using Re.Kernel.Contracts;
 using Re.Platform;
 using Re.Platform.Local;
 using Re.Module.Sdk;
 using Re.Product;
 using Re.Product.Sharing;
+using Re.Vocab.Core;
 
 namespace Re.Sandbox.Guest;
 
@@ -63,6 +66,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     private readonly GuestModuleConfiguration _configuration;
     private readonly PluginHost _host;
     private readonly List<(PluginId Id, IPlugin Plugin)> _plugins;
+    private readonly IReadOnlyList<GuestPluginSnapshot> _pluginSnapshots;
+    private readonly GuestHostCaller _caller;
     private readonly TrustLevel _pluginTrust;
     private readonly ILogger _logger;
     private readonly HttpClient _httpClient;
@@ -83,6 +88,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         IReadOnlyList<GuestContentSortProviderSummary> contentSortProviderSummaries,
         GuestModuleConfiguration configuration,
         PluginHost host,
+        IReadOnlyList<GuestPluginSnapshot> pluginSnapshots,
+        GuestHostCaller caller,
         HttpClient httpClient,
         GuestModuleLoadContext loadContext,
         TrustLevel pluginTrust,
@@ -101,6 +108,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         _configuration = configuration;
         _host = host;
         _plugins = configuration.Plugins;
+        _pluginSnapshots = pluginSnapshots;
+        _caller = caller;
         _httpClient = httpClient;
         _loadContext = loadContext;
         _pluginTrust = pluginTrust;
@@ -390,6 +399,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
 
         var host = new PluginHost(
             store, events, jobs, secrets, conflictDemand, logger, prompt);
+        host.AddPlugin(GuestVocabularyPlugin.PluginId, new GuestVocabularyPlugin(), TrustLevel.Trusted);
         var origin = new ModuleOrigin(
             config.ModuleId,
             config.Origin?.ManifestVersion ?? "0.0.0",
@@ -491,6 +501,70 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             throw new GuestModuleLoadException(
                 $"Module '{config.ModuleId}' plugin activation failed: {string.Join("; ", failures)}.");
 
+        var installedPlugins = host.InstalledPlugins.ToDictionary(plugin => plugin.Id);
+        var pluginSnapshots = new List<GuestPluginSnapshot>(configuration.Plugins.Count);
+        var subjectKindContributions = host
+            .ExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds)
+            .Contributions;
+        var sourceContributions = host
+            .ExtensionPoint<SourceDeclaration>(VocabularyPoints.Sources)
+            .Contributions;
+        foreach (var (id, _) in configuration.Plugins)
+        {
+            var trust = installedPlugins.TryGetValue(id, out var descriptor)
+                ? descriptor.Trust
+                : options.PluginTrust;
+            var kinds = new List<GuestSubjectKindContribution>();
+            foreach (var contribution in subjectKindContributions)
+            {
+                if (contribution.Source != id || contribution.Value is null)
+                    continue;
+                kinds.Add(new GuestSubjectKindContribution(
+                    contribution.Value.Kind,
+                    [.. contribution.Value.Aspects.Select(aspect => aspect.Value)],
+                    contribution.Value.DisplayName));
+            }
+            var sources = new List<GuestSourceContribution>();
+            foreach (var contribution in sourceContributions)
+            {
+                if (contribution.Source != id || contribution.Value is null)
+                    continue;
+                sources.Add(new GuestSourceContribution(
+                    contribution.Value.Kind,
+                    contribution.Value.Prefix,
+                    contribution.Value.Purpose));
+            }
+
+            var pluginServices = host.Services(id);
+            var exports = new List<string>(GuestPluginExportNames.All.Count);
+            if (HasExport<IStorageBoundaryProvider>(pluginServices))
+                exports.Add(GuestPluginExportNames.StorageBoundary);
+            if (HasExport<ILaunchable>(pluginServices))
+                exports.Add(GuestPluginExportNames.Launchable);
+            if (HasExport<ISnapshotable>(pluginServices))
+                exports.Add(GuestPluginExportNames.Snapshotable);
+            if (HasExport<IPresentable>(pluginServices))
+                exports.Add(GuestPluginExportNames.Presentable);
+
+            var snapshot = new GuestPluginSnapshot(
+                id.Value,
+                host.State(id),
+                trust,
+                [.. host.Declarations(id)])
+            {
+                SubjectKinds = kinds,
+                Sources = sources,
+                Exports = exports,
+            };
+            if (GuestPluginExportValidation.ValidatePluginSnapshot(snapshot) is { } validationError)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{config.ModuleId}' plugin '{id.Value}' has invalid vocabulary or "
+                    + $"export metadata: {validationError}.");
+            }
+            pluginSnapshots.Add(snapshot);
+        }
+
         var games = new Dictionary<string, IGameStatus>(StringComparer.Ordinal);
         var summaries = new List<GuestGameSummary>(configuration.Games.Count);
         foreach (var (game, owner) in configuration.Games)
@@ -540,6 +614,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             contentSortProviderSummaries,
             configuration,
             host,
+            pluginSnapshots,
+            caller,
             httpClient,
             context,
             options.PluginTrust,
@@ -557,17 +633,11 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     /// plugin states and each active plugin's command declarations.</summary>
     public GuestRegistrationSnapshot GetRegistrationSnapshot()
     {
-        var installed = _host.InstalledPlugins.ToDictionary(plugin => plugin.Id);
-        var plugins = new List<GuestPluginSnapshot>(_plugins.Count);
-        foreach (var (id, _) in _plugins)
+        var plugins = new List<GuestPluginSnapshot>(_pluginSnapshots.Count);
+        foreach (var snapshot in _pluginSnapshots)
         {
-            var state = _host.State(id);
-            var trust = installed.TryGetValue(id, out var descriptor) ? descriptor.Trust : _pluginTrust;
-            plugins.Add(new GuestPluginSnapshot(
-                id.Value,
-                state,
-                trust,
-                [.. _host.Declarations(id)]));
+            var state = _host.State(new PluginId(snapshot.Id));
+            plugins.Add(state == snapshot.State ? snapshot : snapshot with { State = state });
         }
 
         return new GuestRegistrationSnapshot(
@@ -582,6 +652,20 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             DoctorProbes = _doctorProbeSummaries,
             ContentSortProviders = _contentSortProviderSummaries,
         };
+    }
+
+    private static bool HasExport<TService>(IServiceProvider services)
+    {
+        if (services is IServiceProviderIsService isService)
+            return isService.IsService(typeof(TService));
+        try
+        {
+            return services.GetService(typeof(TService)) is not null;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return false;
+        }
     }
 
     private static string BoundProviderTypeName(string? typeName)
@@ -702,6 +786,203 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         if (!TryReadCommandRequest(requestJson, out var request, out var error))
             return ErrorReply("request.invalid", error ?? "The command request is invalid.");
         return await InvokeCommandAsync(request!, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Invokes one exported guest plugin capability from a strict request object:
+    /// <c>{"pluginId":"...","capability":"...","method":"...","subject":{"kind":"...","id":"..."}, ...}</c>.
+    /// The reply value is the validated contract JSON for the invoked capability.</summary>
+    public async Task<string> InvokePluginExportJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            GuestPluginExportInvocation invocation;
+            try
+            {
+                using var document = GuestJson.ParseStrict(
+                    requestJson,
+                    GuestHostReplyCodec.MaxRequestBytes,
+                    maxDepth: 32);
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    throw new GuestRequestFailure(
+                        "The plugin export request must be a JSON object.");
+                }
+                if (GuestJson.FindDuplicateProperty(document.RootElement) is not null)
+                {
+                    throw new GuestRequestFailure(
+                        "The plugin export request contains duplicate properties.");
+                }
+                invocation = document.RootElement.Deserialize<GuestPluginExportInvocation>(
+                        GuestJson.StrictOptions)
+                    ?? throw new GuestRequestFailure("The plugin export request is incomplete.");
+            }
+            catch (JsonException)
+            {
+                throw new GuestRequestFailure(
+                    "The plugin export request is not valid strict JSON or has an invalid shape.");
+            }
+
+            if (GuestPluginExportValidation.ValidatePluginExportInvocation(invocation) is { } error)
+                throw new GuestRequestFailure(error);
+
+            var pluginId = new PluginId(invocation.PluginId);
+            if (!_plugins.Any(plugin => plugin.Id == pluginId))
+                throw new GuestPluginExportFailure(
+                    "plugin.not-found",
+                    $"Plugin '{invocation.PluginId}' is not registered by module '{_moduleId}'.");
+            if (_host.State(pluginId) != PluginState.Active)
+                throw new GuestPluginExportFailure(
+                    "plugin.unavailable",
+                    $"Plugin '{invocation.PluginId}' is not active.");
+
+            var result = await InvokePluginExportCoreAsync(
+                    _host.Services(pluginId),
+                    invocation,
+                    ct)
+                .ConfigureAwait(false);
+
+            JsonElement value;
+            try
+            {
+                value = invocation.Capability == GuestPluginExportNames.Snapshotable
+                    && result is SnapshotPlan plan
+                        ? JsonSerializer.SerializeToElement(
+                            GuestSnapshotPlanDto.From(plan),
+                            GuestJson.Options)
+                        : JsonSerializer.SerializeToElement(
+                            result,
+                            result.GetType(),
+                            GuestJson.Options);
+                EnsureResultSize(value);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (GuestResultTooLargeException exception)
+            {
+                return ErrorReply("result.too-large", exception.Message);
+            }
+            catch (Exception exception) when (
+                exception is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                return ErrorReply("result.serialization-failed", exception.Message);
+            }
+
+            try
+            {
+                return SuccessReply(value);
+            }
+            catch (ArgumentException)
+            {
+                return ErrorReply(
+                    "result.too-large",
+                    "Plugin export result exceeds the bounded reply size.");
+            }
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (GuestPluginExportFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (GuestHostCallException exception)
+        {
+            return ErrorReply("host.call-failed", exception.Message);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("plugin-export.failed", exception.Message);
+        }
+    }
+
+    private async Task<object> InvokePluginExportCoreAsync(
+        IServiceProvider services,
+        GuestPluginExportInvocation invocation,
+        CancellationToken ct)
+    {
+        switch (invocation.Capability)
+        {
+            case GuestPluginExportNames.StorageBoundary:
+            {
+                var provider = services.GetService(typeof(IStorageBoundaryProvider))
+                        as IStorageBoundaryProvider
+                    ?? throw MissingExport(GuestPluginExportNames.StorageBoundary);
+                var declaration = await provider.DescribeAsync(invocation.Subject, ct)
+                    .ConfigureAwait(false);
+                EnsureValid(
+                    GuestPluginExportValidation.ValidateStorageBoundaryDeclaration(declaration));
+                return declaration!;
+            }
+            case GuestPluginExportNames.Launchable:
+            {
+                var launchable = services.GetService(typeof(ILaunchable)) as ILaunchable
+                    ?? throw MissingExport(GuestPluginExportNames.Launchable);
+                if (string.Equals(invocation.Method, "describe", StringComparison.Ordinal))
+                {
+                    var description = await launchable
+                        .DescribeAsync(invocation.Subject, invocation.Request!, ct)
+                        .ConfigureAwait(false);
+                    EnsureValid(GuestPluginExportValidation.ValidateLaunchDescription(description));
+                    return description!;
+                }
+                var starter = new GuestProcessStarter(_caller, invocation.StarterToken!);
+                var outcome = await launchable
+                    .StartAsync(
+                        invocation.Subject,
+                        invocation.Request!,
+                        invocation.Approved!,
+                        starter,
+                        ct)
+                    .ConfigureAwait(false);
+                EnsureValid(GuestPluginExportValidation.ValidateProcessOutcome(outcome));
+                return outcome!;
+            }
+            case GuestPluginExportNames.Snapshotable:
+            {
+                var snapshotable = services.GetService(typeof(ISnapshotable)) as ISnapshotable
+                    ?? throw MissingExport(GuestPluginExportNames.Snapshotable);
+                var plan = await snapshotable.DescribeAsync(invocation.Subject, ct)
+                    .ConfigureAwait(false);
+                EnsureValid(GuestPluginExportValidation.ValidateSnapshotPlan(plan));
+                return plan!;
+            }
+            case GuestPluginExportNames.Presentable:
+            {
+                var presentable = services.GetService(typeof(IPresentable)) as IPresentable
+                    ?? throw MissingExport(GuestPluginExportNames.Presentable);
+                var fields = await presentable.DescribeAsync(invocation.Subject, ct)
+                    .ConfigureAwait(false);
+                EnsureValid(GuestPluginExportValidation.ValidateSettingFields(fields));
+                return fields!;
+            }
+            default:
+                throw new GuestPluginExportFailure(
+                    "plugin.export-unsupported",
+                    "The plugin export capability is not supported.");
+        }
+    }
+
+    private GuestPluginExportFailure MissingExport(string capability) =>
+        new(
+            "plugin.export-missing",
+            $"The guest plugin does not export the '{capability}' capability.");
+
+    private static void EnsureValid(string? error)
+    {
+        if (error is not null)
+        {
+            throw new GuestPluginExportFailure("guest.invalid-result", error);
+        }
     }
 
     /// <summary>Reads one registered game's status through its <see cref="IGameStatus.InspectAsync"/>.</summary>
@@ -3132,6 +3413,11 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     }
 
     private sealed class GuestContentSortFailure(string code, string message) : Exception(message)
+    {
+        public string Code { get; } = code;
+    }
+
+    private sealed class GuestPluginExportFailure(string code, string message) : Exception(message)
     {
         public string Code { get; } = code;
     }

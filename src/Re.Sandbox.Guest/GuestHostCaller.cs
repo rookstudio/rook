@@ -98,6 +98,40 @@ internal sealed class GuestHostCaller(IGuestHostTransport transport)
         }
     }
 
+    public async ValueTask<T> CallStrictValueAsync<T>(
+        string operation,
+        string? resourceId,
+        object? arguments,
+        CancellationToken ct)
+    {
+        var value = await CallAsync(operation, resourceId, arguments, ct).ConfigureAwait(false);
+        if (value is null)
+        {
+            throw new GuestHostCallException(
+                operation, "host.invalid-reply", "The host returned no value.");
+        }
+
+        try
+        {
+            var result = JsonSerializer.Deserialize<T>(value.Value, GuestJson.StrictOptions);
+            if (result is null)
+            {
+                throw new GuestHostCallException(
+                    operation, "host.invalid-reply", "The host returned a null value.");
+            }
+
+            return result;
+        }
+        catch (JsonException exception)
+        {
+            throw new GuestHostCallException(
+                operation,
+                "host.invalid-reply",
+                $"The host value is not a valid {typeof(T).Name}.",
+                exception);
+        }
+    }
+
     public async ValueTask<T?> CallOptionalValueAsync<T>(
         string operation,
         string? resourceId,

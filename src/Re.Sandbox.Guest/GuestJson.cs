@@ -9,6 +9,10 @@ internal static class GuestJson
 {
     internal static readonly JsonSerializerOptions Options = CreateOptions();
 
+    /// <summary>Strict options for guest plugin export payloads: unknown members are refused so a
+    /// worker cannot smuggle extra host or contract fields across the seam.</summary>
+    internal static readonly JsonSerializerOptions StrictOptions = CreateStrictOptions();
+
     private static JsonSerializerOptions CreateOptions()
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
@@ -19,6 +23,13 @@ internal static class GuestJson
             ReadCommentHandling = JsonCommentHandling.Disallow,
         };
         options.Converters.Add(new JsonStringEnumConverter());
+        return options;
+    }
+
+    private static JsonSerializerOptions CreateStrictOptions()
+    {
+        var options = CreateOptions();
+        options.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
         return options;
     }
 

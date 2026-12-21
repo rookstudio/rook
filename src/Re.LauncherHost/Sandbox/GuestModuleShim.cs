@@ -3,6 +3,7 @@ using System.Text.Json;
 using Re.Abi;
 using Re.Application.Doctor;
 using Re.Contracts.Commands;
+using Re.Kernel.Contracts;
 using Re.Module.Sdk;
 using Re.Modules;
 using Re.Product;
@@ -36,9 +37,14 @@ internal sealed class GuestModuleShim(
             .ToHashSet(StringComparer.Ordinal);
         foreach (var plugin in snapshot.Plugins)
         {
-            if (string.IsNullOrWhiteSpace(plugin.Id))
+            if (plugin is null || string.IsNullOrWhiteSpace(plugin.Id))
                 throw new InvalidOperationException("A guest plugin has an empty identity.");
-            builder.AddPlugin(new PluginId(plugin.Id), new GuestPluginProxy());
+            if (GuestPluginExportValidation.ValidatePluginSnapshot(plugin) is { } pluginError)
+            {
+                throw new InvalidOperationException(
+                    $"Guest plugin '{plugin.Id}' has invalid vocabulary or export metadata: {pluginError}");
+            }
+            builder.AddPlugin(new PluginId(plugin.Id), new GuestPluginProxy(_session, plugin));
         }
 
         foreach (var game in snapshot.Games)
@@ -296,18 +302,119 @@ internal sealed class GuestDoctorProbeProxy(
 }
 
 /// <summary>Host proxy for one guest plugin's activation metadata. Commands are served by the
-/// guest dynamic command source; this proxy keeps plugin state and origin visible to the host
-/// plugin lifecycle.</summary>
-internal sealed class GuestPluginProxy : IPlugin
+/// guest dynamic command source; this proxy replays the guest's vocabulary contributions onto the
+/// host extension points and exports host-brokered capability proxies for the guest's declared
+/// exports, so workflows and the subject router see guest ecosystems without loading guest code.</summary>
+internal sealed class GuestPluginProxy(
+    GuestModuleSession session,
+    GuestPluginSnapshot descriptor) : IPlugin
 {
+    private readonly GuestModuleSession _session =
+        session ?? throw new ArgumentNullException(nameof(session));
+    private readonly GuestPluginSnapshot _descriptor =
+        descriptor ?? throw new ArgumentNullException(nameof(descriptor));
+
     public void Configure(IPluginBuilder builder)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+        if (GuestPluginExportValidation.ValidatePluginSnapshot(_descriptor) is { } error)
+            throw new InvalidOperationException(
+                $"Guest plugin '{_descriptor.Id}' has invalid vocabulary or export metadata: {error}");
+
+        foreach (var contribution in _descriptor.SubjectKinds)
+        {
+            builder.Contribute(
+                VocabularyPoints.SubjectKinds,
+                GuestPluginExportValidation.ToSubjectKind(contribution));
+        }
+        foreach (var contribution in _descriptor.Sources)
+        {
+            builder.Contribute(
+                VocabularyPoints.Sources,
+                GuestPluginExportValidation.ToSource(contribution));
+        }
+
+        foreach (var export in _descriptor.Exports)
+        {
+            switch (export)
+            {
+                case GuestPluginExportNames.StorageBoundary:
+                    builder.Export<IStorageBoundaryProvider>(
+                        _ => new GuestStorageBoundaryProviderProxy(_session, _descriptor.Id));
+                    break;
+                case GuestPluginExportNames.Launchable:
+                    builder.Export<ILaunchable>(
+                        _ => new GuestLaunchableProxy(_session, _descriptor.Id));
+                    break;
+                case GuestPluginExportNames.Snapshotable:
+                    builder.Export<ISnapshotable>(
+                        _ => new GuestSnapshotableProxy(_session, _descriptor.Id));
+                    break;
+                case GuestPluginExportNames.Presentable:
+                    builder.Export<IPresentable>(
+                        _ => new GuestPresentableProxy(_session, _descriptor.Id));
+                    break;
+                default:
+                    throw new InvalidOperationException(
+                        $"Guest plugin '{_descriptor.Id}' declares an unknown export token.");
+            }
+        }
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
         Task.CompletedTask;
 
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
+/// <summary>Host proxy for a guest plugin's exported storage-boundary provider.</summary>
+internal sealed class GuestStorageBoundaryProviderProxy(
+    GuestModuleSession session,
+    string pluginId) : IStorageBoundaryProvider
+{
+    public Task<StorageBoundaryDeclaration> DescribeAsync(EntityRef subject, CancellationToken ct) =>
+        session.DescribeStorageBoundaryAsync(pluginId, subject, ct);
+}
+
+/// <summary>Host proxy for a guest plugin's exported launchable capability. Every call starts a
+/// fresh confined worker; a start hands the guest only a one-shot opaque starter token.</summary>
+internal sealed class GuestLaunchableProxy(
+    GuestModuleSession session,
+    string pluginId) : ILaunchable
+{
+    public Task<LaunchDescription> DescribeAsync(
+        EntityRef subject,
+        LaunchRequest request,
+        CancellationToken ct) =>
+        session.DescribeLaunchableAsync(pluginId, subject, request, ct);
+
+    public Task<ProcessOutcome> StartAsync(
+        EntityRef subject,
+        LaunchRequest request,
+        LaunchDescription approved,
+        IProcessStarter starter,
+        CancellationToken ct) =>
+        session.StartLaunchableAsync(pluginId, subject, request, approved, starter, ct);
+}
+
+/// <summary>Host proxy for a guest plugin's exported snapshot describer.</summary>
+internal sealed class GuestSnapshotableProxy(
+    GuestModuleSession session,
+    string pluginId) : ISnapshotable
+{
+    public Task<SnapshotPlan> DescribeAsync(EntityRef subject, CancellationToken ct) =>
+        session.DescribeSnapshotableAsync(pluginId, subject, ct);
+}
+
+/// <summary>Host proxy for a guest plugin's exported presentable settings describer.</summary>
+internal sealed class GuestPresentableProxy(
+    GuestModuleSession session,
+    string pluginId) : IPresentable
+{
+    public Task<IReadOnlyList<SettingField>> DescribeAsync(
+        EntityRef subject,
+        CancellationToken ct) =>
+        session.DescribePresentableAsync(pluginId, subject, ct);
 }
 
 /// <summary>Host game-status proxy backed by the latest host-owned snapshot from the guest
@@ -1650,12 +1757,14 @@ internal sealed class GuestDynamicCommandSource : IGuestDynamicCommandSource
             var values = JsonSerializer.SerializeToElement(
                 invocation.Values,
                 GuestModuleSession.JsonOptions);
+            var consent = GuestDispatchConsent.Derive(command.Declaration, invocation.Values);
             var terminal = await _session.InvokeCommandAsync(
                     command.Declaration.Id.Value,
                     command.PluginId,
                     values,
                     invocation.RawTokens,
-                    ct)
+                    ct,
+                    consent)
                 .ConfigureAwait(false);
             return GuestCommandProjection.Project(terminal);
         }

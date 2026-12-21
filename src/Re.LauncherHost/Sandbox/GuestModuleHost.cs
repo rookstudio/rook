@@ -281,7 +281,9 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             ownedGameIds,
             _prompt,
             _promptBridge,
-            moduleId: manifest.Id);
+            moduleId: manifest.Id,
+            resolvedWritableRoots: resolvedWritableRoots,
+            writableRoots: [stateRoot, cacheRoot]);
         return new GuestModuleSession(
             manifest,
             bootstrap,

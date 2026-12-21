@@ -1,12 +1,15 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Re.Abi;
 using Re.Application.Doctor;
+using Re.Kernel.Contracts;
 using Re.Module.Sdk;
 using Re.Modules;
 using Re.Platform.Local.Sandbox;
 using Re.Product;
 using Re.Sandbox.Guest;
+using Re.Vocab.Core;
 
 namespace Re.LauncherHost;
 
@@ -164,6 +167,12 @@ internal sealed class GuestModuleSession
                 throw new GuestModuleFailure(
                     "registration.invalid",
                     "The guest registration snapshot contains an invalid plugin descriptor.");
+            }
+            if (GuestPluginExportValidation.ValidatePluginSnapshot(plugin) is { } pluginError)
+            {
+                throw new GuestModuleFailure(
+                    "registration.invalid",
+                    $"The guest registration snapshot plugin '{plugin.Id}' is invalid: {pluginError}");
             }
             foreach (var command in plugin.Commands)
             {
@@ -353,13 +362,25 @@ internal sealed class GuestModuleSession
             && !Path.IsPathRooted(relative);
     }
 
-    private static bool TryResolveNoSymlink(string path)
+    private static bool TryResolveNoSymlink(string path) =>
+        TryResolveNoSymlink(path, out _);
+
+    private static bool TryResolveNoSymlink(string path, out string full)
     {
-        var root = Path.GetPathRoot(path);
+        full = string.Empty;
+        if (string.IsNullOrWhiteSpace(path)
+            || path.Length > 4096
+            || HasControl(path)
+            || !Path.IsPathFullyQualified(path))
+        {
+            return false;
+        }
+        var normalized = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(normalized);
         if (string.IsNullOrEmpty(root))
             return false;
         var current = root;
-        var parts = path[root.Length..].Split(
+        var parts = normalized[root.Length..].Split(
             [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
             StringSplitOptions.RemoveEmptyEntries);
         foreach (var part in parts)
@@ -387,6 +408,7 @@ internal sealed class GuestModuleSession
             if (!info.Exists)
                 break;
         }
+        full = normalized;
         return true;
     }
 
@@ -446,7 +468,8 @@ internal sealed class GuestModuleSession
         string pluginId,
         JsonElement values,
         IReadOnlyList<string> rawTokens,
-        CancellationToken ct)
+        CancellationToken ct,
+        GuestDispatchConsent? consent = null)
     {
         var request = new Dictionary<string, object?>
         {
@@ -463,8 +486,448 @@ internal sealed class GuestModuleSession
                 ["request"] = request,
             },
             JsonOptions);
-        return await DispatchAsync(SandboxGuestOperations.Command, invocation, ct)
+        return await DispatchAsync(SandboxGuestOperations.Command, invocation, ct, consent)
             .ConfigureAwait(false);
+    }
+
+    internal async Task<StorageBoundaryDeclaration> DescribeStorageBoundaryAsync(
+        string pluginId,
+        EntityRef subject,
+        CancellationToken ct)
+    {
+        EnsurePluginExportPluginId(pluginId);
+        EnsurePluginExportSubject(subject);
+        var reply = await InvokePluginExportAsync(
+                new GuestPluginExportInvocation(
+                    pluginId,
+                    GuestPluginExportNames.StorageBoundary,
+                    "describe",
+                    subject),
+                ct)
+            .ConfigureAwait(false);
+        var declaration = DeserializeStrict<StorageBoundaryDeclaration>(
+            reply.Value,
+            "storage boundary");
+        EnsurePluginExportResult(
+            GuestPluginExportValidation.ValidateStorageBoundaryDeclaration(declaration));
+        if (ValidateStorageBoundaryGrantScope(declaration) is { } scopeError)
+            throw new GuestModuleFailure("guest.invalid-result", scopeError);
+        return declaration;
+    }
+
+    internal async Task<LaunchDescription> DescribeLaunchableAsync(
+        string pluginId,
+        EntityRef subject,
+        LaunchRequest request,
+        CancellationToken ct)
+    {
+        EnsurePluginExportPluginId(pluginId);
+        EnsurePluginExportSubject(subject);
+        if (GuestPluginExportValidation.ValidateLaunchRequest(request) is { } requestError)
+            throw new GuestModuleFailure("request.invalid", requestError);
+        var reply = await InvokePluginExportAsync(
+                new GuestPluginExportInvocation(
+                    pluginId,
+                    GuestPluginExportNames.Launchable,
+                    "describe",
+                    subject,
+                    Request: request),
+                ct)
+            .ConfigureAwait(false);
+        var description = DeserializeStrict<LaunchDescription>(
+            reply.Value,
+            "launch description");
+        EnsurePluginExportResult(
+            GuestPluginExportValidation.ValidateLaunchDescription(description));
+        EnsurePluginExportResult(ValidateLaunchGrantScope(description));
+        return description;
+    }
+
+    internal async Task<ProcessOutcome> StartLaunchableAsync(
+        string pluginId,
+        EntityRef subject,
+        LaunchRequest request,
+        LaunchDescription approved,
+        IProcessStarter starter,
+        CancellationToken ct)
+    {
+        EnsurePluginExportPluginId(pluginId);
+        EnsurePluginExportSubject(subject);
+        if (GuestPluginExportValidation.ValidateLaunchRequest(request) is { } requestError)
+            throw new GuestModuleFailure("request.invalid", requestError);
+        if (GuestPluginExportValidation.ValidateLaunchDescription(approved) is { } approvedError)
+            throw new GuestModuleFailure("request.invalid", approvedError);
+        if (ValidateLaunchGrantScope(approved) is { } approvedScopeError)
+            throw new GuestModuleFailure("request.invalid", approvedScopeError);
+        ArgumentNullException.ThrowIfNull(starter);
+
+        var tracker = new TrackingProcessStarter(starter);
+        var token = _hostServices.RegisterProcessStarter(tracker);
+        try
+        {
+            var reply = await InvokePluginExportAsync(
+                    new GuestPluginExportInvocation(
+                        pluginId,
+                        GuestPluginExportNames.Launchable,
+                        "start",
+                        subject,
+                        Request: request,
+                        Approved: approved,
+                        StarterToken: token),
+                    ct)
+                .ConfigureAwait(false);
+            var outcome = DeserializeStrict<ProcessOutcome>(
+                reply.Value,
+                "process outcome");
+            EnsurePluginExportResult(
+                GuestPluginExportValidation.ValidateProcessOutcome(outcome));
+            if (tracker.Outcome is { } actual)
+                return actual;
+            if (outcome.Started)
+            {
+                throw new GuestModuleFailure(
+                    "guest.invalid-result",
+                    "The guest launch reported a started process without reaching the host process boundary.");
+            }
+
+            return outcome;
+        }
+        finally
+        {
+            _hostServices.UnregisterProcessStarter(token);
+        }
+    }
+
+    internal async Task<SnapshotPlan> DescribeSnapshotableAsync(
+        string pluginId,
+        EntityRef subject,
+        CancellationToken ct)
+    {
+        EnsurePluginExportPluginId(pluginId);
+        EnsurePluginExportSubject(subject);
+        var reply = await InvokePluginExportAsync(
+                new GuestPluginExportInvocation(
+                    pluginId,
+                    GuestPluginExportNames.Snapshotable,
+                    "describe",
+                    subject),
+                ct)
+            .ConfigureAwait(false);
+        var plan = DeserializeStrict<GuestSnapshotPlanDto>(reply.Value, "snapshot plan");
+        EnsurePluginExportResult(GuestPluginExportValidation.ValidateSnapshotPlanDto(plan));
+        var snapshot = plan.ToPlan();
+        EnsurePluginExportResult(ValidateSnapshotGrantScope(snapshot));
+        return snapshot;
+    }
+
+    internal async Task<IReadOnlyList<SettingField>> DescribePresentableAsync(
+        string pluginId,
+        EntityRef subject,
+        CancellationToken ct)
+    {
+        EnsurePluginExportPluginId(pluginId);
+        EnsurePluginExportSubject(subject);
+        var reply = await InvokePluginExportAsync(
+                new GuestPluginExportInvocation(
+                    pluginId,
+                    GuestPluginExportNames.Presentable,
+                    "describe",
+                    subject),
+                ct)
+            .ConfigureAwait(false);
+        var fields = DeserializeStrict<List<SettingField>>(reply.Value, "setting fields");
+        EnsurePluginExportResult(GuestPluginExportValidation.ValidateSettingFields(fields));
+        return fields;
+    }
+
+    private async Task<GuestHostCallReply> InvokePluginExportAsync(
+        GuestPluginExportInvocation invocation,
+        CancellationToken ct)
+    {
+        var request = JsonSerializer.SerializeToElement(invocation, JsonOptions);
+        var spec = JsonSerializer.SerializeToElement(
+            new Dictionary<string, object?>
+            {
+                ["kind"] = "plugin-export",
+                ["request"] = request,
+            },
+            JsonOptions);
+        try
+        {
+            _ = GuestHostReplyCodec.Serialize(new GuestHostCallReply(true, spec));
+        }
+        catch (ArgumentException)
+        {
+            throw new GuestModuleFailure(
+                "request.too-large",
+                "The plugin export request exceeds the bounded invocation size.");
+        }
+
+        var terminal = await DispatchAsync(SandboxGuestOperations.Status, spec, ct)
+            .ConfigureAwait(false);
+        var reply = ParseReply(terminal, "plugin export");
+        if (!reply.Ok)
+        {
+            throw new GuestModuleFailure(
+                reply.ErrorCode ?? "plugin-export.failed",
+                reply.ErrorMessage ?? "The guest plugin export failed.");
+        }
+
+        return reply;
+    }
+
+    private static void EnsurePluginExportPluginId(string pluginId)
+    {
+        if (string.IsNullOrWhiteSpace(pluginId)
+            || pluginId.Length > GuestContributionLimits.MaxIdentityLength
+            || HasControl(pluginId))
+        {
+            throw new GuestModuleFailure("request.invalid", "Guest plugin id is invalid.");
+        }
+    }
+
+    private static void EnsurePluginExportSubject(EntityRef subject)
+    {
+        if (GuestPluginExportValidation.ValidateEntityRef(subject, "subject") is { } error)
+            throw new GuestModuleFailure("request.invalid", error);
+    }
+
+    private static void EnsurePluginExportResult(string? error)
+    {
+        if (error is not null)
+            throw new GuestModuleFailure("guest.invalid-result", error);
+    }
+
+    private static T DeserializeStrict<T>(JsonElement? value, string label)
+        where T : class
+    {
+        if (value is not { } element || element.ValueKind == JsonValueKind.Null)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"The guest plugin returned no {label}.");
+        }
+        try
+        {
+            return element.Deserialize<T>(GuestJson.StrictOptions)
+                ?? throw new GuestModuleFailure(
+                    "guest.invalid-result",
+                    $"The guest plugin returned an empty {label}.");
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"The guest plugin {label} result is invalid: {BoundText(exception.Message)}");
+        }
+    }
+
+    private string? ValidateStorageBoundaryGrantScope(StorageBoundaryDeclaration declaration)
+    {
+        var writableRoots = ResolvedGrantRoots(includeRead: false);
+        var allRoots = ResolvedGrantRoots(includeRead: true);
+        foreach (var root in declaration.WritableRoots)
+        {
+            if (!string.Equals(root.Kind, "fs", StringComparison.Ordinal))
+                continue;
+            if (!Path.IsPathFullyQualified(root.Target))
+                return "The guest storage boundary writable root must be an absolute path.";
+            if (!IsUnderAnyGrantedRoot(root.Target, writableRoots))
+            {
+                return "The guest storage boundary writable root is outside the module's granted writable roots.";
+            }
+        }
+        foreach (var seal in declaration.SealedSubtrees)
+        {
+            if (!string.Equals(seal.Kind, "fs", StringComparison.Ordinal))
+                continue;
+            if (!Path.IsPathFullyQualified(seal.Prefix))
+                return "The guest storage boundary sealed subtree must be an absolute path.";
+            if (!IsUnderAnyGrantedRoot(seal.Prefix, allRoots))
+            {
+                return "The guest storage boundary sealed subtree is outside the module's granted roots.";
+            }
+        }
+        return null;
+    }
+
+    private string? ValidateLaunchGrantScope(LaunchDescription description)
+    {
+        var allRoots = ResolvedGrantRoots(includeRead: true);
+        var executableRoots = ResolvedProcessExecutableRoots();
+        if (!Path.IsPathFullyQualified(description.Executable)
+            || !IsUnderAnyGrantedRoot(description.Executable, executableRoots))
+        {
+            return "The guest launch executable is outside the module's granted executable roots.";
+        }
+        if (!IsExistingDirectoryUnderGrantedRoot(description.WorkingArea, allRoots))
+        {
+            return "The guest launch working area is outside the module's granted roots.";
+        }
+        if (ValidateLaunchAreas(description.Areas, allRoots) is { } areasError)
+            return areasError;
+        if (description.PreLaunch is not null)
+        {
+            foreach (var hook in description.PreLaunch)
+            {
+                if (ValidateLaunchScope(
+                        hook.Executable,
+                        hook.WorkingArea,
+                        hook.Areas,
+                        executableRoots,
+                        allRoots,
+                        "pre-launch") is { } hookError)
+                {
+                    return hookError;
+                }
+            }
+        }
+        if (description.PostExit is not null)
+        {
+            foreach (var hook in description.PostExit)
+            {
+                if (ValidateLaunchScope(
+                        hook.Executable,
+                        hook.WorkingArea,
+                        hook.Areas,
+                        executableRoots,
+                        allRoots,
+                        "post-exit") is { } hookError)
+                {
+                    return hookError;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static string? ValidateLaunchScope(
+        string executable,
+        string workingArea,
+        IReadOnlyDictionary<string, string> areas,
+        IReadOnlyList<string> executableRoots,
+        IReadOnlyList<string> allRoots,
+        string label)
+    {
+        if (!Path.IsPathFullyQualified(executable)
+            || !IsUnderAnyGrantedRoot(executable, executableRoots))
+        {
+            return $"The guest {label} hook executable is outside the module's granted executable roots.";
+        }
+        if (!IsExistingDirectoryUnderGrantedRoot(workingArea, allRoots))
+        {
+            return $"The guest {label} hook working area is outside the module's granted roots.";
+        }
+        return ValidateLaunchAreas(areas, allRoots, label);
+    }
+
+    private static string? ValidateLaunchAreas(
+        IReadOnlyDictionary<string, string> areas,
+        IReadOnlyList<string> allRoots,
+        string label = "launch")
+    {
+        foreach (var (name, target) in areas)
+        {
+            if (!Path.IsPathFullyQualified(target)
+                || !IsUnderAnyGrantedRoot(target, allRoots))
+            {
+                return $"The guest {label} area '{name}' is outside the module's granted roots.";
+            }
+        }
+        return null;
+    }
+
+    private string? ValidateSnapshotGrantScope(SnapshotPlan plan)
+    {
+        var allRoots = ResolvedGrantRoots(includeRead: true);
+        foreach (var target in plan.Targets.Concat(plan.Excluded.Select(entry => entry.Target)))
+        {
+            if (!IsSafeSnapshotTarget(target, allRoots))
+                return "The guest snapshot plan target is outside the module's granted roots.";
+        }
+        return null;
+    }
+
+    private static bool IsSafeSnapshotTarget(string target, IReadOnlyList<string> roots)
+    {
+        if (Path.IsPathRooted(target))
+            return Path.IsPathFullyQualified(target) && IsUnderAnyGrantedRoot(target, roots);
+        foreach (var segment in target.Split(['/', '\\'], StringSplitOptions.None))
+        {
+            if (segment is "." or "..")
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsExistingDirectoryUnderGrantedRoot(
+        string path,
+        IReadOnlyList<string> roots)
+    {
+        if (!TryResolveNoSymlink(path, out var full) || !Directory.Exists(full))
+            return false;
+        return IsUnderAnyGrantedRoot(full, roots);
+    }
+
+    private IReadOnlyList<string> ResolvedProcessExecutableRoots()
+    {
+        var roots = new List<string>();
+        foreach (var root in Launch.ResolvedWritableRoots.Values)
+            roots.Add(root);
+        foreach (var root in Launch.HostWritableRoots)
+            roots.Add(root);
+        foreach (var (name, root) in Launch.ResolvedRoots)
+        {
+            var grant = Launch.Grants.Roots.FirstOrDefault(item =>
+                string.Equals(item.Name, name, StringComparison.Ordinal));
+            if (grant is null
+                || grant.Role is not ("game" or "runtime")
+                || grant.Access is not ("read" or "write"))
+            {
+                continue;
+            }
+            roots.Add(root);
+        }
+        return roots;
+    }
+
+    private List<string> ResolvedGrantRoots(bool includeRead)
+    {
+        var roots = new List<string>();
+        foreach (var root in Launch.ResolvedWritableRoots.Values)
+            roots.Add(root);
+        foreach (var root in Launch.HostWritableRoots)
+            roots.Add(root);
+        foreach (var (name, root) in Launch.ResolvedRoots)
+        {
+            var grant = Launch.Grants.Roots.FirstOrDefault(item =>
+                string.Equals(item.Name, name, StringComparison.Ordinal));
+            if (grant is null)
+                continue;
+            if (string.Equals(grant.Access, "write", StringComparison.Ordinal)
+                || (includeRead && string.Equals(grant.Access, "read", StringComparison.Ordinal)))
+            {
+                roots.Add(root);
+            }
+        }
+        return roots;
+    }
+
+    private static bool IsUnderAnyGrantedRoot(string path, IReadOnlyList<string> roots)
+    {
+        if (!TryResolveNoSymlink(path, out var full))
+            return false;
+        foreach (var root in roots)
+        {
+            if (!TryResolveNoSymlink(root, out var fullRoot)
+                || !Directory.Exists(fullRoot))
+            {
+                continue;
+            }
+            if (IsContainedUnder(fullRoot, full))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>Dispatches one fresh worker invocation of a game capability method. The worker's
@@ -1198,10 +1661,11 @@ internal sealed class GuestModuleSession
     private async Task<string> DispatchAsync(
         string operation,
         JsonElement invocationSpec,
-        CancellationToken ct)
+        CancellationToken ct,
+        GuestDispatchConsent? consent = null)
     {
         EnsureStorageBudget();
-        var hostCalls = new GuestHostCalls(this, invocationSpec);
+        var hostCalls = new GuestHostCalls(this, invocationSpec, consent);
         var request = new SandboxModuleDispatchRequest(ModuleId, operation)
         {
             Guest = Launch,
@@ -1343,7 +1807,30 @@ internal sealed class GuestModuleSession
         return options;
     }
 
-    private sealed class GuestHostCalls(GuestModuleSession session, JsonElement invocationSpec)
+    private sealed class TrackingProcessStarter(IProcessStarter inner) : IProcessStarter
+    {
+        private int _calls;
+        private ProcessOutcome? _outcome;
+
+        internal ProcessOutcome? Outcome => Volatile.Read(ref _outcome);
+
+        public async Task<ProcessOutcome> StartAsync(ProcessSpec spec, CancellationToken ct)
+        {
+            if (Interlocked.Exchange(ref _calls, 1) != 0)
+            {
+                throw new InvalidOperationException(
+                    "The launch process boundary was already used.");
+            }
+            var outcome = await inner.StartAsync(spec, ct).ConfigureAwait(false);
+            Volatile.Write(ref _outcome, outcome);
+            return outcome;
+        }
+    }
+
+    private sealed class GuestHostCalls(
+        GuestModuleSession session,
+        JsonElement invocationSpec,
+        GuestDispatchConsent? consent)
     {
         private readonly string _invocationEnvelope = GuestHostReplyCodec.Serialize(
             new GuestHostCallReply(true, invocationSpec.Clone()));
@@ -1372,7 +1859,7 @@ internal sealed class GuestModuleSession
                     return Task.FromResult(SandboxHostCallOutcome.Success(_invocationEnvelope));
 
                 default:
-                    return session._hostServices.HandleAsync(request, ct);
+                    return session._hostServices.HandleAsync(request, ct, consent);
             }
         }
     }

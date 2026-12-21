@@ -7,10 +7,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Application\Re.Application.csproj" />
     <ProjectReference Include="..\..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
     <ProjectReference Include="..\..\..\src\Re.Accounts\Re.Accounts.csproj" />
     <ProjectReference Include="..\..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
     <ProjectReference Include="..\..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+    <ProjectReference Include="..\..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
   </ItemGroup>
 </Project>

@@ -15,8 +15,9 @@ namespace Re.Sandbox.ModuleWorker;
 /// <c>{"kind":"status","request":{"gameId":"...","providerIndex":0}}</c>,
 /// <c>{"kind":"game-capability","request":{...}}</c>,
 /// <c>{"kind":"status-provider-list","request":{"providerIndex":0}}</c>,
-/// <c>{"kind":"doctor","request":{"probeIndex":0}}</c> and
-/// <c>{"kind":"content-sort-provider-plan","request":{"providerIndex":0,"request":{...}}}</c>.
+/// <c>{"kind":"doctor","request":{"probeIndex":0}}</c>,
+/// <c>{"kind":"content-sort-provider-plan","request":{"providerIndex":0,"request":{...}}}</c> and
+/// <c>{"kind":"plugin-export","request":{"pluginId":"...","capability":"...","method":"...","subject":{...}}}</c>.
 /// All terminal results are <see cref="GuestHostReplyCodec"/> envelopes and failures stay
 /// bounded so the channel never crashes on malformed or oversized guest input.</summary>
 internal static class ModuleWorkerHandler
@@ -175,6 +176,20 @@ internal static class ModuleWorkerHandler
                     return await InvokeContentSortProviderPlanAsync(
                             runtime,
                             sortRequest.GetRawText(),
+                            ct)
+                        .ConfigureAwait(false);
+                case "plugin-export":
+                    if (!specElement.TryGetProperty("request", out var exportRequest)
+                        || exportRequest.ValueKind != JsonValueKind.Object)
+                    {
+                        return ErrorReply(
+                            "request.invalid",
+                            "Plugin export invocation requires a 'request' object.");
+                    }
+
+                    return await InvokePluginExportAsync(
+                            runtime,
+                            exportRequest.GetRawText(),
                             ct)
                         .ConfigureAwait(false);
                 default:
@@ -384,6 +399,25 @@ internal static class ModuleWorkerHandler
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return ErrorReply("content-sort.failed", exception.Message);
+        }
+    }
+
+    private static async ValueTask<string> InvokePluginExportAsync(
+        GuestModuleRuntime runtime,
+        string requestJson,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await runtime.InvokePluginExportJsonAsync(requestJson, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("plugin-export.failed", exception.Message);
         }
     }
 

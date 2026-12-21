@@ -80,6 +80,8 @@ internal sealed class GuestHostServiceBridge
     private readonly ModuleSandboxGrants _grants;
     private readonly IReadOnlySet<string> _ownedGameIds;
     private readonly IReadOnlyDictionary<string, string> _resolvedRoots;
+    private readonly IReadOnlyDictionary<string, string> _resolvedWritableRoots;
+    private readonly IReadOnlyList<string> _extraWritableRoots;
     private readonly IPrompt? _prompt;
     private readonly bool _promptBridge;
     private readonly HttpClient _http;
@@ -102,12 +104,18 @@ internal sealed class GuestHostServiceBridge
         IPrompt? prompt,
         bool promptBridge,
         HttpClient? http = null,
-        string moduleId = "unknown")
+        string moduleId = "unknown",
+        IReadOnlyDictionary<string, string>? resolvedWritableRoots = null,
+        IReadOnlyList<string>? writableRoots = null)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
         _resolvedRoots = resolvedRoots
             ?? throw new ArgumentNullException(nameof(resolvedRoots));
+        _resolvedWritableRoots = resolvedWritableRoots is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(resolvedWritableRoots, StringComparer.Ordinal);
+        _extraWritableRoots = writableRoots is null ? [] : [.. writableRoots];
         _ownedGameIds = ownedGameIds ?? throw new ArgumentNullException(nameof(ownedGameIds));
         _prompt = prompt;
         _promptBridge = promptBridge;
@@ -133,7 +141,8 @@ internal sealed class GuestHostServiceBridge
 
     internal async Task<SandboxHostCallOutcome> HandleAsync(
         SandboxHostCallRequest request,
-        CancellationToken ct)
+        CancellationToken ct,
+        GuestDispatchConsent? consent = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
@@ -153,7 +162,10 @@ internal sealed class GuestHostServiceBridge
                 "external-play.stop" => await ExternalPlayStopAsync(request.Arguments, ct)
                     .ConfigureAwait(false),
                 "process.query" => QueryProcesses(request.Arguments),
-                "process-session.start" => await ProcessSessionStartAsync(request.Arguments, ct)
+                "process-session.start" => await ProcessSessionStartAsync(
+                        request.Arguments,
+                        consent,
+                        ct)
                     .ConfigureAwait(false),
                 "process-session.status" => ProcessSessionStatus(request.Arguments),
                 "process-session.find" => ProcessSessionFind(request.Arguments),
@@ -217,7 +229,10 @@ internal sealed class GuestHostServiceBridge
                 "prompt.select" => await PromptSelectAsync(request.Arguments, ct)
                     .ConfigureAwait(false),
                 "prompt.show" => await PromptShowAsync(request.Arguments, ct).ConfigureAwait(false),
-                "launch.workflow.launch" => await LaunchWorkflowAsync(request.Arguments, ct)
+                "launch.workflow.launch" => await LaunchWorkflowAsync(
+                        request.Arguments,
+                        consent,
+                        ct)
                     .ConfigureAwait(false),
                 "reconciliation.plan" => await ReconciliationPlanAsync(request.Arguments, ct)
                     .ConfigureAwait(false),
@@ -311,31 +326,13 @@ internal sealed class GuestHostServiceBridge
                 throw Refuse("host.invalid-request", "HTTP request body is too large.");
         }
 
-        using var request = new HttpRequestMessage(new HttpMethod(input.Method), uri);
-        if (body is not null)
-            request.Content = new ByteArrayContent(body);
-        foreach (var header in headers)
-        {
-            ValidateHeader(header, requestHeaders: true);
-            var validHeader = header!;
-            var values = validHeader.Values!;
-            if (ForbiddenHttpRequestHeaders.Contains(validHeader.Name))
-                throw Refuse("host.invalid-request", $"HTTP request header '{validHeader.Name}' is not permitted.");
-            if (request.Content is not null
-                && request.Content.Headers.TryAddWithoutValidation(validHeader.Name, values))
-            {
-                continue;
-            }
-
-            if (!request.Headers.TryAddWithoutValidation(validHeader.Name, values))
-                throw Refuse("host.invalid-request", $"HTTP request header '{validHeader.Name}' is invalid.");
-        }
-
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(HttpTimeout);
-        using var response = await _http.SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
+        using var response = await SendGuestHttpAsync(
+                input.Method,
+                uri,
+                headers,
+                body,
                 timeout.Token)
             .ConfigureAwait(false);
 
@@ -369,6 +366,111 @@ internal sealed class GuestHostServiceBridge
 
         return Reply(CreateHttpResponseOutput(status, responseHeaders, responseBody));
     }
+
+    private async Task<HttpResponseMessage> SendGuestHttpAsync(
+        string initialMethod,
+        Uri initialUri,
+        IReadOnlyList<HttpHeaderInput> headers,
+        byte[]? initialBody,
+        CancellationToken ct)
+    {
+        const int maxRedirects = 5;
+        var method = initialMethod;
+        var uri = initialUri;
+        var body = initialBody;
+        var stripSensitiveHeaders = false;
+        for (var hop = 0; ; hop++)
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), uri);
+            if (body is not null)
+                request.Content = new ByteArrayContent(body);
+            foreach (var header in headers)
+            {
+                ValidateHeader(header, requestHeaders: true);
+                var validHeader = header!;
+                var values = validHeader.Values!;
+                if (ForbiddenHttpRequestHeaders.Contains(validHeader.Name))
+                {
+                    throw Refuse(
+                        "host.invalid-request",
+                        $"HTTP request header '{validHeader.Name}' is not permitted.");
+                }
+                if (stripSensitiveHeaders
+                    && (string.Equals(validHeader.Name, "Authorization", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(validHeader.Name, "Cookie", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+                if (body is null
+                    && validHeader.Name.StartsWith("Content-", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (request.Content is not null
+                    && request.Content.Headers.TryAddWithoutValidation(validHeader.Name, values))
+                {
+                    continue;
+                }
+
+                if (!request.Headers.TryAddWithoutValidation(validHeader.Name, values))
+                {
+                    throw Refuse(
+                        "host.invalid-request",
+                        $"HTTP request header '{validHeader.Name}' is invalid.");
+                }
+            }
+
+            var response = await _http.SendAsync(
+                    request,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    ct)
+                .ConfigureAwait(false);
+            if (!IsHttpRedirect(response.StatusCode))
+                return response;
+            var location = response.Headers.Location;
+            if (location is null)
+                return response;
+            if (hop >= maxRedirects)
+            {
+                response.Dispose();
+                throw Refuse("host.operation-failed", "HTTP redirect limit exceeded.");
+            }
+
+            var next = location.IsAbsoluteUri ? location : new Uri(uri, location);
+            if (next.Scheme != Uri.UriSchemeHttps
+                || !string.IsNullOrEmpty(next.UserInfo)
+                || !string.IsNullOrEmpty(next.Fragment))
+            {
+                response.Dispose();
+                throw Refuse(
+                    "host.grant-denied",
+                    "HTTP redirect target must be an https origin without user info or fragment.");
+            }
+            if (!IsOriginGranted(next))
+            {
+                response.Dispose();
+                throw Refuse(
+                    "host.grant-denied",
+                    "HTTP redirect origin is not granted by sandbox.grants.json.");
+            }
+
+            if ((response.StatusCode == HttpStatusCode.SeeOther && method != "HEAD")
+                || (response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Found
+                    && method == "POST"))
+            {
+                method = "GET";
+                body = null;
+            }
+            if (!string.Equals(next.Host, uri.Host, StringComparison.OrdinalIgnoreCase))
+                stripSensitiveHeaders = true;
+            response.Dispose();
+            uri = next;
+        }
+    }
+
+    private static bool IsHttpRedirect(HttpStatusCode status) => status is
+        HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
+        or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
 
     private SandboxHostCallOutcome HttpRead(string arguments)
     {
@@ -517,6 +619,7 @@ internal sealed class GuestHostServiceBridge
                 || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
                 || (bytes[0] == 192 && bytes[1] == 0 && bytes[2] is 0 or 2)
                 || (bytes[0] == 192 && bytes[1] == 168)
+                || (bytes[0] == 198 && bytes[1] is 18 or 19)
                 || (bytes[0] == 198 && bytes[1] == 51 && bytes[2] == 100)
                 || (bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113)
                 || bytes[0] >= 224);
@@ -528,7 +631,8 @@ internal sealed class GuestHostServiceBridge
             return false;
         var v6 = address.GetAddressBytes();
         return !((v6[0] == 0xFC || v6[0] == 0xFD)
-            || (v6[0] == 0xFE && (v6[1] & 0xC0) == 0x80)
+            || (v6[0] == 0x00 && v6[1] == 0x64 && v6[2] == 0xFF && v6[3] == 0x9B)
+            || (v6[0] == 0xFE && (v6[1] & 0xC0) is 0x80 or 0xC0)
             || (v6[0] == 0xFF)
             || (v6[0] == 0x20 && v6[1] == 0x01 && (v6[2] == 0x0D && v6[3] == 0xB8
                 || v6[2] == 0x00 && v6[3] == 0x00))
@@ -754,12 +858,36 @@ internal sealed class GuestHostServiceBridge
         return Reply(processes.Find(query));
     }
 
-    private Task<SandboxHostCallOutcome> ProcessSessionStartAsync(
+    private async Task<SandboxHostCallOutcome> ProcessSessionStartAsync(
         string arguments,
-        CancellationToken ct) =>
-        throw Refuse(
-            "host.grant-denied",
-            "Guests cannot create host processes; use an approved host-owned launch.");
+        GuestDispatchConsent? consent,
+        CancellationToken ct)
+    {
+        if (consent is null || !consent.TryConsumeProcessSession())
+        {
+            throw Refuse(
+                "host.grant-denied",
+                "Guest modules cannot start host processes without host process consent.");
+        }
+
+        var spec = ReadStrictArguments<ProcessSessionSpec>(arguments);
+        var validated = ValidateProcessSessionSpec(spec);
+        var sessions = RequireService<IProcessSessions>();
+        var session = await sessions.StartAsync(validated, ct).ConfigureAwait(false);
+        if (session is null
+            || string.IsNullOrWhiteSpace(session.Id)
+            || session.Id.Length > 128
+            || HasControl(session.Id))
+        {
+            throw Refuse(
+                "host.invalid-request",
+                "The host process session returned an invalid identity.");
+        }
+
+        lock (_processSessionGate)
+            _ownedProcessSessions.Add(session.Id);
+        return Reply(Snapshot(session));
+    }
 
     private SandboxHostCallOutcome ProcessSessionStatus(string arguments)
     {
@@ -869,87 +997,48 @@ internal sealed class GuestHostServiceBridge
 
     private ProcessSessionSpec ValidateProcessSessionSpec(ProcessSessionSpec spec)
     {
-        if (string.IsNullOrWhiteSpace(spec.Executable)
-            || spec.Executable.Length > 4096
-            || HasControl(spec.Executable)
-            || !Path.IsPathFullyQualified(spec.Executable))
-        {
+        if (GuestPluginExportValidation.ValidateProcessSessionSpec(spec) is { } structuralError)
+            throw Refuse("host.invalid-request", structuralError);
+        if (!Path.IsPathFullyQualified(spec.Executable))
             throw Refuse("host.invalid-request", "Process executable must be a safe absolute path.");
-        }
 
         var executable = ResolveSafePath(spec.Executable);
-        if (!IsUnderGrantedReadRoot(executable, ["game", "runtime"]))
+        if (!IsUnderGrantedProcessExecutableRoot(executable))
         {
             throw Refuse(
                 "host.grant-denied",
-                "Process executable must be inside a granted game or runtime root.");
+                "Process executable must be inside a granted game or runtime root, or a granted writable state/cache root.");
         }
 
         var workingDirectory = string.IsNullOrWhiteSpace(spec.WorkingDirectory)
             ? Path.GetDirectoryName(executable) ?? string.Empty
             : spec.WorkingDirectory;
-        if (workingDirectory.Length > 4096
-            || HasControl(workingDirectory)
+        if (workingDirectory.Length == 0
             || !Path.IsPathFullyQualified(workingDirectory))
         {
             throw Refuse("host.invalid-request", "Process working directory is invalid.");
         }
 
-        workingDirectory = Path.GetFullPath(workingDirectory);
-        if (!IsUnderGrantedReadRoot(workingDirectory, allowedRoles: null, directory: true))
+        workingDirectory = ResolveSafePath(workingDirectory);
+        if (!IsUnderGrantedProcessWorkingRoot(workingDirectory))
         {
             throw Refuse(
                 "host.grant-denied",
-                "Process working directory must be inside a granted read-only root.");
+                "Process working directory must be inside a granted read, write or state/cache root.");
         }
 
         var arguments = spec.Arguments ?? [];
-        if (arguments.Count > 128)
-            throw Refuse("host.invalid-request", "Process arguments exceed the bound.");
-        foreach (var argument in arguments)
-        {
-            if (argument is null
-                || argument.Length > 4096
-                || argument.Contains('\0', StringComparison.Ordinal))
-            {
-                throw Refuse("host.invalid-request", "Process argument is invalid.");
-            }
-        }
-
         var environment = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, value) in spec.Environment ?? new Dictionary<string, string>())
         {
-            if (!IsProcessEnvironmentKey(key)
-                || value is null
-                || value.Length > 8192
-                || value.Contains('\0', StringComparison.Ordinal)
-                || IsDangerousProcessEnvironment(key))
-            {
+            if (IsDangerousProcessEnvironment(key))
                 throw Refuse("host.grant-denied", "Process environment contains a refused variable.");
-            }
-
             environment[key] = value;
         }
 
-        if (environment.Count > 32)
-            throw Refuse("host.invalid-request", "Process environment exceeds the bound.");
-
         var censor = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, value) in spec.Censor ?? new Dictionary<string, string>())
-        {
-            if (key is null || value is null
-                || key.Length > 4096 || value.Length > 4096
-                || key.Contains('\0', StringComparison.Ordinal)
-                || value.Contains('\0', StringComparison.Ordinal))
-            {
-                throw Refuse("host.invalid-request", "Process censor map is invalid.");
-            }
-
             censor[key] = value;
-        }
-
-        if (censor.Count > 32)
-            throw Refuse("host.invalid-request", "Process censor map exceeds the bound.");
 
         return new ProcessSessionSpec(
             executable,
@@ -1057,14 +1146,7 @@ internal sealed class GuestHostServiceBridge
     }
 
     private static bool IsDangerousProcessEnvironment(string key) =>
-        key is "LD_PRELOAD" or "LD_LIBRARY_PATH" or "LD_AUDIT" or "LD_DEBUG"
-            or "DYLD_INSERT_LIBRARIES" or "DYLD_LIBRARY_PATH" or "DYLD_FRAMEWORK_PATH"
-            or "DOTNET_STARTUP_HOOKS" or "DOTNET_STARTUP_HOOK"
-            or "DOTNET_PROFILER" or "DOTNET_PROFILER_PATH"
-            or "CORECLR_ENABLE_PROFILING" or "CORECLR_PROFILER" or "CORECLR_PROFILER_PATH"
-            or "DOTNET_DiagnosticPorts" or "DOTNET_DbgEnableMiniDump"
-            or "DOTNET_DbgMiniDumpName" or "COMPlus_DbgEnableMiniDump"
-            or "COMPlus_DbgMiniDumpName" or "DOTNET_ROOT";
+        GuestPluginExportValidation.IsDangerousProcessEnvironment(key);
 
     private static void EnsureProcessQueryBounds(ProcessQuerySpec query)
     {
@@ -1170,6 +1252,70 @@ internal sealed class GuestHostServiceBridge
                 return true;
         }
 
+        return false;
+    }
+
+    private bool IsUnderGrantedProcessExecutableRoot(string path)
+    {
+        if (!TryResolveNoSymlink(path, out var full) || !File.Exists(full))
+            return false;
+        foreach (var (name, root) in _resolvedRoots)
+        {
+            var grant = _grants.Roots.FirstOrDefault(item =>
+                string.Equals(item.Name, name, StringComparison.Ordinal));
+            if (grant is null
+                || grant.Role is not ("game" or "runtime")
+                || grant.Access is not ("read" or "write"))
+            {
+                continue;
+            }
+            if (!TryResolveNoSymlink(root, out var fullRoot)
+                || !Directory.Exists(fullRoot))
+            {
+                continue;
+            }
+            if (IsContainedUnder(fullRoot, full))
+                return true;
+        }
+        return IsUnderResolvedWritableRoot(full);
+    }
+
+    private bool IsUnderGrantedProcessWorkingRoot(string path)
+    {
+        if (!TryResolveNoSymlink(path, out var full) || !Directory.Exists(full))
+            return false;
+        foreach (var (name, root) in _resolvedRoots)
+        {
+            var grant = _grants.Roots.FirstOrDefault(item =>
+                string.Equals(item.Name, name, StringComparison.Ordinal));
+            if (grant is null
+                || grant.Access is not ("read" or "write"))
+            {
+                continue;
+            }
+            if (!TryResolveNoSymlink(root, out var fullRoot)
+                || !Directory.Exists(fullRoot))
+            {
+                continue;
+            }
+            if (IsContainedUnder(fullRoot, full))
+                return true;
+        }
+        return IsUnderResolvedWritableRoot(full);
+    }
+
+    private bool IsUnderResolvedWritableRoot(string full)
+    {
+        foreach (var root in _resolvedWritableRoots.Values.Concat(_extraWritableRoots))
+        {
+            if (!TryResolveNoSymlink(root, out var fullRoot)
+                || !Directory.Exists(fullRoot))
+            {
+                continue;
+            }
+            if (IsContainedUnder(fullRoot, full))
+                return true;
+        }
         return false;
     }
 
@@ -1628,6 +1774,48 @@ internal sealed class GuestHostServiceBridge
         }
     }
 
+    private T ReadStrictArguments<T>(string arguments) where T : class
+    {
+        if (string.IsNullOrWhiteSpace(arguments))
+            throw Refuse("host.invalid-request", "Host call arguments are empty.");
+        if (Encoding.UTF8.GetByteCount(arguments) > MaxArgumentBytes)
+            throw Refuse("host.invalid-request", "Host call arguments exceed the bound.");
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(arguments, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = 32,
+            });
+        }
+        catch (JsonException)
+        {
+            throw Refuse("host.invalid-request", "Host call arguments are not valid strict JSON.");
+        }
+
+        using (document)
+        {
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw Refuse("host.invalid-request", "Host call arguments must be a JSON object.");
+            if (FindDuplicateProperty(document.RootElement) is not null)
+                throw Refuse("host.invalid-request", "Host call arguments repeat a property.");
+
+            try
+            {
+                var value = document.RootElement.Deserialize<T>(GuestJson.StrictOptions);
+                return value
+                    ?? throw Refuse("host.invalid-request", "Host call arguments are incomplete.");
+            }
+            catch (Exception exception) when (exception is JsonException or NotSupportedException)
+            {
+                throw Refuse("host.invalid-request", "Host call arguments have an invalid shape.");
+            }
+        }
+    }
+
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record LaunchWorkflowInput(ApplicationLaunchRequest? Request);
 
@@ -1645,17 +1833,19 @@ internal sealed class GuestHostServiceBridge
 
     private async Task<SandboxHostCallOutcome> LaunchWorkflowAsync(
         string arguments,
+        GuestDispatchConsent? consent,
         CancellationToken ct)
     {
         var input = ReadArguments<LaunchWorkflowInput>(arguments);
         var request = input.Request
             ?? throw Refuse("host.invalid-request", "Launch request is missing.");
         EnsureLaunchTargetAllowed(request.Target);
-        if (request.AllowLaunch)
+        if (request.AllowLaunch
+            && (consent is null || !consent.TryConsumeLaunch()))
         {
             throw Refuse(
                 "host.grant-denied",
-                "Guest modules cannot start host processes; launch must be initiated by a host-owned action.");
+                "Guest modules cannot start host processes without host process consent; the host command must grant it.");
         }
         if (request.Executable is { } executable
             && (executable.Length > 4096 || HasControl(executable)))
@@ -1750,12 +1940,14 @@ internal sealed class GuestHostServiceBridge
         if (string.IsNullOrWhiteSpace(resourceId)
             || resourceId.Length > 64
             || HasControl(resourceId)
-            || !_processStarters.TryGetValue(resourceId, out var starter))
+            || !_processStarters.TryRemove(resourceId, out var starter))
         {
             throw Refuse("host.invalid-request", "Process starter token is invalid or expired.");
         }
 
-        var spec = ReadArguments<ProcessSpec>(arguments);
+        var spec = ReadStrictArguments<ProcessSpec>(arguments);
+        if (GuestPluginExportValidation.ValidateProcessSpec(spec) is { } specError)
+            throw Refuse("host.invalid-request", specError);
         var outcome = await starter.StartAsync(spec, ct).ConfigureAwait(false);
         return Reply(outcome);
     }

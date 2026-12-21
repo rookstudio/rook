@@ -268,6 +268,58 @@ public sealed class GuestHostServiceBridgeTests
         plainHttp.Code.Should().Be("host.grant-denied");
     }
 
+    [Fact]
+    public async Task HttpRedirectsRevalidateEveryGrantedOriginAndRespectBounds()
+    {
+        var handler = new RedirectHttpHandler();
+        var bridge = CreateBridge(
+            new ModuleServices(),
+            grantsJson: """
+                {"schemaVersion":1,"origins":[
+                  {"name":"api","host":"api.example.com","pathPrefix":"/v1"},
+                  {"name":"cdn","host":"cdn.example.com"}
+                ]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(handler));
+
+        var success = await Call(bridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/v1/start","headers":[]}""");
+        success.Succeeded.Should().BeTrue();
+        var reply = GuestHostReplyCodec.Parse(success.Value!);
+        reply.Value!.Value.GetProperty("status").GetInt32().Should().Be(200);
+        reply.Value!.Value.GetProperty("bodyBase64").GetString().Should().Be("CQgH");
+        handler.Calls.Should().Equal(
+            "GET https://api.example.com/v1/start",
+            "GET https://cdn.example.com/file.bin");
+
+        handler.Calls.Clear();
+        var denied = await Call(bridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/v1/denied","headers":[]}""");
+        denied.Succeeded.Should().BeFalse();
+        denied.Code.Should().Be("host.grant-denied");
+        handler.Calls.Should().ContainSingle();
+
+        handler.Calls.Clear();
+        var looped = await Call(bridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/v1/loop","headers":[]}""");
+        looped.Succeeded.Should().BeFalse();
+        looped.Code.Should().Be("host.operation-failed");
+        handler.Calls.Count.Should().Be(6);
+
+        handler.Calls.Clear();
+        var post = await Call(bridge,
+            "http.request",
+            """{"method":"POST","url":"https://api.example.com/v1/post","headers":[{"name":"X-Guest","values":["yes"]}],"bodyBase64":"aGVsbG8="}""");
+        post.Succeeded.Should().BeTrue();
+        handler.Calls.Should().Equal(
+            "POST https://api.example.com/v1/post",
+            "GET https://cdn.example.com/file.bin");
+    }
+
     [Theory]
     [InlineData("127.0.0.1", false)]
     [InlineData("10.1.2.3", false)]
@@ -275,9 +327,14 @@ public sealed class GuestHostServiceBridgeTests
     [InlineData("192.168.1.1", false)]
     [InlineData("169.254.169.254", false)]
     [InlineData("100.64.0.1", false)]
+    [InlineData("198.18.0.1", false)]
+    [InlineData("198.19.255.255", false)]
     [InlineData("224.0.0.1", false)]
     [InlineData("::1", false)]
     [InlineData("fc00::1", false)]
+    [InlineData("64:ff9b::a00:1", false)]
+    [InlineData("64:ff9b:1::1", false)]
+    [InlineData("fec0::1", false)]
     [InlineData("fe80::1", false)]
     [InlineData("::ffff:127.0.0.1", false)]
     [InlineData("93.184.216.34", true)]
@@ -991,6 +1048,44 @@ public sealed class GuestHostServiceBridgeTests
         {
             LastSpec = query;
             return new ProcessQueryResult(true, [42]);
+        }
+    }
+
+    private sealed class RedirectHttpHandler : HttpMessageHandler
+    {
+        public List<string> Calls { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri?.AbsoluteUri ?? string.Empty;
+            Calls.Add($"{request.Method.Method} {uri}");
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            HttpResponseMessage response;
+            if (path is "/v1/start" or "/v1/post")
+            {
+                response = new HttpResponseMessage(HttpStatusCode.Found);
+                response.Headers.Location = new Uri("https://cdn.example.com/file.bin");
+            }
+            else if (path == "/v1/denied")
+            {
+                response = new HttpResponseMessage(HttpStatusCode.Found);
+                response.Headers.Location = new Uri("https://evil.example.com/file.bin");
+            }
+            else if (path == "/v1/loop")
+            {
+                response = new HttpResponseMessage(HttpStatusCode.Found);
+                response.Headers.Location = new Uri("/v1/loop", UriKind.Relative);
+            }
+            else
+            {
+                response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent([9, 8, 7]),
+                };
+            }
+            return Task.FromResult(response);
         }
     }
 

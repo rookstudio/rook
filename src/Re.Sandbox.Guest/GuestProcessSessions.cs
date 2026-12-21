@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Re.Kernel.Contracts;
 using Re.Platform;
 
 namespace Re.Sandbox.Guest;
@@ -16,14 +17,25 @@ internal sealed record GuestProcessSessionSnapshot(
 /// operation is an owner-scoped host call.</summary>
 internal sealed class GuestProcessSessions(GuestHostCaller caller) : IProcessSessions
 {
-    public Task<IProcessSession> StartAsync(
+    public async Task<IProcessSession> StartAsync(
         ProcessSessionSpec spec,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        return Task.FromException<IProcessSession>(
-            new NotSupportedException(
-                "Guest modules cannot create host processes; use an approved host-owned launch."));
+        if (GuestPluginExportValidation.ValidateProcessSessionSpec(spec) is { } error)
+            throw new ArgumentException(error, nameof(spec));
+        var snapshot = await caller.CallStrictValueAsync<GuestProcessSessionSnapshot>(
+                "process-session.start", null, spec, ct)
+            .ConfigureAwait(false);
+        if (!IsSessionId(snapshot.Id))
+        {
+            throw new GuestHostCallException(
+                "process-session.start",
+                "host.invalid-reply",
+                "The host returned an invalid process session id.");
+        }
+
+        return new GuestProcessSession(caller, snapshot);
     }
 
     public IReadOnlyList<IProcessSession> List()
@@ -56,6 +68,36 @@ internal sealed class GuestProcessSessions(GuestHostCaller caller) : IProcessSes
         id is { Length: > 0 and <= 128 }
         && id.All(character =>
             char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+}
+
+/// <summary>Guest-side proxy for the host-issued, one-shot process starter handed to a guest
+/// <see cref="Re.Vocab.Core.ILaunchable.StartAsync"/> implementation. The token is opaque and never
+/// resolves to a host object inside the worker.</summary>
+internal sealed class GuestProcessStarter(GuestHostCaller caller, string token) : IProcessStarter
+{
+    public async Task<ProcessOutcome> StartAsync(ProcessSpec spec, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        if (!GuestHostReplyCodec.IsValidToken(token, 128))
+        {
+            throw new InvalidOperationException(
+                "The guest process starter token is empty, too long or contains control characters.");
+        }
+        if (GuestPluginExportValidation.ValidateProcessSpec(spec) is { } error)
+            throw new ArgumentException(error, nameof(spec));
+        var outcome = await caller.CallStrictValueAsync<ProcessOutcome>(
+                "launchable.process-start", token, spec, ct)
+            .ConfigureAwait(false);
+        if (GuestPluginExportValidation.ValidateProcessOutcome(outcome) is { } outcomeError)
+        {
+            throw new GuestHostCallException(
+                "launchable.process-start",
+                "host.invalid-reply",
+                outcomeError);
+        }
+
+        return outcome;
+    }
 }
 
 internal sealed class GuestProcessSession(

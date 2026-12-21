@@ -455,12 +455,26 @@ public sealed record GuestContentSortProviderSummary(
     int Index,
     string GameId);
 
-/// <summary>One plugin and its active command declarations in the registration snapshot.</summary>
+/// <summary>One plugin and its active command declarations in the registration snapshot, plus
+/// the vocabulary contributions and host-proxied export capabilities it declared.</summary>
 public sealed record GuestPluginSnapshot(
     string Id,
     PluginState State,
     TrustLevel Trust,
-    IReadOnlyList<CommandDeclaration> Commands);
+    IReadOnlyList<CommandDeclaration> Commands)
+{
+    /// <summary>Subject-kind declarations contributed to
+    /// <see cref="Re.Vocab.Core.VocabularyPoints.SubjectKinds"/>.</summary>
+    public IReadOnlyList<GuestSubjectKindContribution> SubjectKinds { get; init; } = [];
+
+    /// <summary>Source declarations contributed to
+    /// <see cref="Re.Vocab.Core.VocabularyPoints.Sources"/>.</summary>
+    public IReadOnlyList<GuestSourceContribution> Sources { get; init; } = [];
+
+    /// <summary>Stable export tokens from <see cref="GuestPluginExportNames"/> the plugin
+    /// declared; the host exports matching brokered proxies for these capabilities.</summary>
+    public IReadOnlyList<string> Exports { get; init; } = [];
+}
 
 /// <summary>The guest module registration snapshot returned to the host.</summary>
 public sealed record GuestRegistrationSnapshot(

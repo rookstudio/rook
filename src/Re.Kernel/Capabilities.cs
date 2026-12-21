@@ -124,14 +124,14 @@ public sealed class CapabilityBroker : ICapabilityBroker
             return true;
 
         return _granted.TryGetValue(Family(effect.Kind), out var prefixes)
-            && prefixes.Any(prefix => Covers(prefix, effect.Target));
+            && prefixes.Any(prefix => CoversPath(prefix, effect.Target));
     }
 
     private Seal? FindSeal(Effect effect)
     {
         foreach (var seal in _seals)
             if (string.Equals(Family(seal.Kind), Family(effect.Kind), StringComparison.Ordinal)
-                && Covers(seal.Prefix, effect.Target))
+                && CoversSeal(seal.Prefix, effect.Target))
                 return seal;
         return null;
     }
@@ -156,9 +156,29 @@ public sealed class CapabilityBroker : ICapabilityBroker
 
     /// <summary>Prefix containment requiring a separator boundary ('area/one' never covers 'area/oneother'); a target with relative components is covered by nothing.</summary>
     internal static bool Covers(string prefix, string target) =>
+        CoversCore(prefix, target, StringComparison.Ordinal);
+
+    /// <summary>Prefix containment using the host path comparison for filesystem grants, so a
+    /// Windows drive or case-insensitive host does not reject the same directory spelled with a
+    /// different case.</summary>
+    internal static bool CoversPath(string prefix, string target) =>
+        CoversCore(prefix, target, PathComparison);
+
+    /// <summary>Seals are always compared case-insensitively: a case-insensitive filesystem must
+    /// not let a differently-cased path reach sealed data, and over-blocking a distinct-case name
+    /// on a case-sensitive filesystem is the safe direction.</summary>
+    internal static bool CoversSeal(string prefix, string target) =>
+        CoversCore(prefix, target, StringComparison.OrdinalIgnoreCase);
+
+    private static readonly StringComparison PathComparison =
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+    private static bool CoversCore(string prefix, string target, StringComparison comparison) =>
         !IsRelative(target)
-        && (target == prefix
-            || (target.StartsWith(prefix, StringComparison.Ordinal)
+        && (string.Equals(target, prefix, comparison)
+            || (target.StartsWith(prefix, comparison)
                 && (prefix.EndsWith('/') || target[prefix.Length] == '/')));
 
     /// <summary>A handle over exactly the declared effects, minus anything sealed; attenuation only narrows, disposal revokes.</summary>
@@ -194,11 +214,11 @@ public sealed class CapabilityBroker : ICapabilityBroker
             // a seal on 'fs' exactly as a write is; a delete must never be the way around a seal.
             if (write && seals.Any(s =>
                     string.Equals(Family(s.Kind), Family(kind), StringComparison.Ordinal)
-                    && Covers(s.Prefix, target)))
+                    && CoversSeal(s.Prefix, target)))
                 return false;
             return Effects.Any(e => e.Kind == kind
                                     && (e.Write || !write)
-                                    && Covers(e.Target, target));
+                                    && CoversPath(e.Target, target));
         }
 
         public bool AuthorizesExact(Effect effect) =>
@@ -206,7 +226,7 @@ public sealed class CapabilityBroker : ICapabilityBroker
             && (!effect.Write
                 || !seals.Any(s =>
                     string.Equals(Family(s.Kind), Family(effect.Kind), StringComparison.Ordinal)
-                    && Covers(s.Prefix, effect.Target)))
+                    && CoversSeal(s.Prefix, effect.Target)))
             && Effects.Contains(effect);
 
         public void Dispose() => IsRevoked = true;

@@ -210,10 +210,27 @@ else
 fi
 
 mkdir -p "$staging" "$bin_dir"
-if tar -tzf "$archive" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+members="$staging.members.$$"
+members_verbose="$staging.members-verbose.$$"
+members_found="$staging.members-found.$$"
+trap 'rm -rf "$staging" "$members" "$members_verbose" "$members_found"' EXIT
+if ! tar -tzf "$archive" >"$members"; then
+    fail 'archive listing failed'
+fi
+[ -s "$members" ] || fail 'archive is empty'
+if grep -Eq '(^/|(^|/)\.\.(/|$))' "$members"; then
     fail 'archive contains an unsafe path'
 fi
+if ! tar -tvzf "$archive" >"$members_verbose"; then
+    fail 'archive member listing failed'
+fi
+if grep -Ev '^[d-]' "$members_verbose" >"$members_found"; then
+    fail 'archive contains a link, device, or other non-regular entry'
+fi
+[ ! -s "$members_found" ] || fail 'archive contains a link, device, or other non-regular entry'
 tar -xzf "$archive" -C "$staging"
+find "$staging" -mindepth 1 ! \( -type f -o -type d \) -print >"$members_found"
+[ ! -s "$members_found" ] || fail 'archive extracted a link, device, or other non-regular entry'
 [ -x "$staging/rl" ] || fail 'archive has no executable rl'
 for library in libSkiaSharp.so libe_sqlite3.so; do
     [ -f "$staging/$library" ] || fail "archive has no $library beside rl"

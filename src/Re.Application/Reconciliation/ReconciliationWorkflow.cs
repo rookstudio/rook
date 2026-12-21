@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Re.Abi;
 using Re.Application.SubjectRouting;
 using Re.Host;
@@ -131,27 +133,50 @@ public sealed class ReconciliationWorkflow : IReconciliationWorkflow
         using var lease = ApplyLease.Acquire(_workspace);
 
         var effects = steps.SelectMany(step => step.Step.Effects).ToArray();
-        var writable = effects
-            .Where(effect => effect.Write && effect.Kind == "fs")
-            .Select(effect => effect.Target)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
         var entries = effects
             .Where(effect => !effect.Write && effect.Kind == LocalArchiveFetcher.DefaultKind)
             .Select(effect => effect.Target)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
+        var prepared = ShapeStageOverrides(steps);
         var fetcher = new LocalArchiveFetcher(archivePath);
         // No seals: an override that enters a user-owned area was consented when its step was built,
         // and the session is scoped to exactly the granted targets, so a seal would only re-litigate
-        // a decision the plan already made.
-        var storage = new SubjectStorage(writable, []);
-        await using var session = OpenSession(storage, entries, fetcher);
-        var expected = steps.ToDictionary(step => step.Step.Id, step => step.Expected);
+        // a decision the plan already made. Absolute file targets are routed through their parent
+        // directory as a declared realm root and expressed relative to it; opening a realm at the
+        // file path itself would create a directory there and reject every real override.
+        await using var session = new KernelSession(
+            _workspace,
+            prepared.GrantedAreas,
+            seals: null,
+            grantedSources: entries,
+            fetcher: fetcher,
+            grantedProcesses: null,
+            secrets: null,
+            grantedStore: null,
+            realmRoots: prepared.Roots,
+            managedHost: null);
+        var recovered = await session.RecoverAsync(ct, leaseHeld: true);
+        if (recovered.Quarantined.Count > 0)
+        {
+            return Result(
+                route,
+                OperationStatus.RecoveryRequired,
+                "reconciliation.recovery-required",
+                OutcomeKind.Wedged,
+                applied: 0,
+                skipped: 0,
+                failed: [],
+                declined: [],
+                recovered,
+                unconsented: []);
+        }
+
+        var expected = prepared.Steps.ToDictionary(step => step.Step.Id, step => step.Expected);
         var proposal = KernelSession.Propose(
             new OperationId($"stage-overrides:{route.Subject.Kind}:{route.Subject.Id}"),
-            steps.Select(step => step.Step).ToArray());
+            prepared.Steps.Select(step => step.Step).ToArray());
         foreach (var stage in proposal.Stages)
             proposal.Approve(stage.Id);
 
@@ -172,7 +197,7 @@ public sealed class ReconciliationWorkflow : IReconciliationWorkflow
             outcome.Failed.Select(item => new ReconciliationFailure(
                 item.Step, item.Reason.Code)).ToArray(),
             declined: [],
-            new RecoveryReport([]),
+            recovered,
             unconsented: []);
     }
 
@@ -449,6 +474,160 @@ public sealed class ReconciliationWorkflow : IReconciliationWorkflow
             .Distinct(StringComparer.Ordinal)
             .Select(root => new KernelRealmRoot(root, root)),
     ];
+
+    private static readonly StringComparer PathComparer =
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal;
+
+    private sealed record ShapedStageOverrides(
+        IReadOnlyList<PlannedStep> Steps,
+        IReadOnlyList<KernelRealmRoot> Roots,
+        IReadOnlyList<string> GrantedAreas);
+
+    /// <summary>Routes absolute override file targets through their parent directory as a declared
+    /// realm root, rewriting each effect and promise to the realm-relative file name. Relative
+    /// targets keep their existing default-world prefix grants.</summary>
+    private static ShapedStageOverrides ShapeStageOverrides(IReadOnlyList<PlannedStep> steps)
+    {
+        var shaped = new List<PlannedStep>(steps.Count);
+        var roots = new List<KernelRealmRoot>();
+        var rootIds = new Dictionary<string, string>(PathComparer);
+        var granted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var planned in steps)
+        {
+            if (planned?.Step is null || planned.Expected is null)
+            {
+                throw new InvalidOperationException("A stage override step is incomplete.");
+            }
+            if (!string.IsNullOrEmpty(planned.Step.Root))
+            {
+                throw new InvalidOperationException(
+                    "A stage override step may not select a host realm root.");
+            }
+            var effects = planned.Step.Effects
+                ?? throw new InvalidOperationException("A stage override step has no effects.");
+            var writes = effects
+                .Where(effect => effect.Write && string.Equals(effect.Kind, "fs", StringComparison.Ordinal))
+                .ToArray();
+            var hasAbsolute = writes.Any(effect => Path.IsPathFullyQualified(effect.Target));
+            if (!hasAbsolute)
+            {
+                foreach (var effect in writes)
+                {
+                    if (CapabilityBroker.IsRelative(effect.Target)
+                        || Path.IsPathRooted(effect.Target))
+                    {
+                        throw new InvalidOperationException(
+                            $"Stage override target '{effect.Target}' is not canonical.");
+                    }
+                    granted.Add(effect.Target);
+                }
+                shaped.Add(new PlannedStep(
+                    planned.Step with { Effects = [.. effects] },
+                    planned.Expected));
+                continue;
+            }
+
+            if (writes.Length == 0
+                || writes.Any(effect => !Path.IsPathFullyQualified(effect.Target)))
+            {
+                throw new InvalidOperationException(
+                    "A stage override step mixes absolute and relative write targets.");
+            }
+            var first = Path.GetFullPath(writes[0].Target);
+            var rootPath = Path.GetDirectoryName(first);
+            if (string.IsNullOrEmpty(rootPath)
+                || PathComparer.Equals(rootPath, first)
+                || CapabilityBroker.IsRelative(first))
+            {
+                throw new InvalidOperationException(
+                    $"Stage override target '{writes[0].Target}' has no parent directory.");
+            }
+            rootPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
+            bool sameRoot = true;
+            foreach (var write in writes.Skip(1))
+            {
+                var parent = Path.GetDirectoryName(Path.GetFullPath(write.Target));
+                if (parent is null
+                    || !PathComparer.Equals(
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent)),
+                        rootPath))
+                {
+                    sameRoot = false;
+                    break;
+                }
+            }
+            if (!sameRoot)
+            {
+                throw new InvalidOperationException(
+                    "A stage override step cannot write across multiple host directories.");
+            }
+            if (!rootIds.TryGetValue(rootPath, out var rootId))
+            {
+                rootId = "override-" + Convert.ToHexStringLower(
+                    SHA256.HashData(Encoding.UTF8.GetBytes(rootPath)))[..16];
+                rootIds[rootPath] = rootId;
+                roots.Add(new KernelRealmRoot(rootId, rootPath));
+            }
+
+            var mapped = new Dictionary<string, string>(StringComparer.Ordinal);
+            var transformed = new List<Effect>(effects.Count);
+            foreach (var effect in effects)
+            {
+                if (effect.Write
+                    && string.Equals(effect.Kind, EffectKinds.FileSystem, StringComparison.Ordinal)
+                    && Path.IsPathFullyQualified(effect.Target))
+                {
+                    var full = Path.GetFullPath(effect.Target);
+                    var name = Path.GetFileName(full);
+                    if (string.IsNullOrEmpty(name) || CapabilityBroker.IsRelative(name))
+                    {
+                        throw new InvalidOperationException(
+                            $"Stage override target '{effect.Target}' has no safe file name.");
+                    }
+                    if (mapped.TryGetValue(effect.Target, out var duplicate)
+                        && !string.Equals(duplicate, name, StringComparison.Ordinal))
+                    {
+                        throw new InvalidOperationException(
+                            $"Stage override target '{effect.Target}' maps ambiguously.");
+                    }
+                    mapped[effect.Target] = name;
+                    transformed.Add(effect with { Target = name });
+                    continue;
+                }
+                if (!effect.Write
+                    && string.Equals(
+                        effect.Kind,
+                        LocalArchiveFetcher.DefaultKind,
+                        StringComparison.Ordinal))
+                {
+                    transformed.Add(effect);
+                    continue;
+                }
+                throw new InvalidOperationException(
+                    "An absolute stage override step may contain only archive reads and absolute "
+                    + $"filesystem writes (got {effect.Kind} '{effect.Target}').");
+            }
+
+            var expected = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var pair in planned.Expected)
+            {
+                if (mapped.TryGetValue(pair.Key, out var replacement))
+                    expected[replacement] = pair.Value;
+                else
+                    expected[pair.Key] = pair.Value;
+            }
+            shaped.Add(new PlannedStep(
+                planned.Step with
+                {
+                    Effects = transformed,
+                    Root = rootId,
+                },
+                expected));
+        }
+        return new ShapedStageOverrides(shaped, roots, [.. granted]);
+    }
 
     // A store read reaches nothing outside the machine, so its grant is the plan's own declaration
     // of which already-admitted blobs it will place, not a person's consent to a host. Covering

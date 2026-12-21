@@ -143,6 +143,34 @@ public sealed class ContentArchiveInstallerTests
         (await File.ReadAllTextAsync(Path.Combine(game, "a.txt"))).Should().Be("alpha");
     }
 
+    [Fact]
+    public async Task ApplyWithoutAPlanHashIsRefusedBeforeWriting()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("package.zip");
+        CreateZip(archive, ("Data/a.txt", "alpha"));
+        var game = tree.PathOf("game");
+        var installer = new ContentArchiveInstaller(
+            "eco:archive",
+            new ContentDeploymentEngine(
+                tree.PathOf("state"),
+                new ContentDeploymentLayout(
+                    [new ContentRoot("game", game)], [], CaseInsensitive: false)),
+            tree.PathOf("staging"));
+
+        var act = () => installer.ApplyAsync(new ContentArchiveInstallRequest(
+            "eco:archive",
+            "main",
+            archive,
+            [new ContentArchiveMapping("Data", "mods", "game")],
+            new ContentInstallChoices(),
+            Confirmed: true));
+
+        (await act.Should().ThrowAsync<ContentCapabilityException>())
+            .Which.Code.Should().Be(ContentInstallErrorCodes.PlanMismatch);
+        Directory.Exists(game).Should().BeFalse();
+    }
+
     private static void CreateZip(string path, params (string Name, string Content)[] entries)
     {
         using var stream = File.Create(path);

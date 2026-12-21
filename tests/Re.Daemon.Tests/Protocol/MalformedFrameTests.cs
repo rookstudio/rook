@@ -500,10 +500,13 @@ public sealed class MalformedFrameTests
         var validHello = await ReadBodyAsync(
             DaemonFrameKind.Hello,
             0,
-            "{\"token\":\"t\",\"wireVersion\":1,\"apiMajor\":1,\"apiMinor\":0,"
+            "{\"token\":\"\",\"clientNonce\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\","
+            + "\"clientProof\":\"proof\",\"wireVersion\":1,\"apiMajor\":1,\"apiMinor\":0,"
             + "\"clientId\":\"c\",\"clientVersion\":\"1\",\"moduleContractVersion\":\"4\"}",
             DaemonProtocolJsonContext.Default.HelloRequest);
-        validHello.Token.Should().Be("t");
+        validHello.Token.Should().BeEmpty();
+        validHello.ClientNonce.Should().HaveLength(DaemonHandshake.NonceHexLength);
+        validHello.ClientProof.Should().Be("proof");
         validHello.RequiredCapabilities.Should().Be(DaemonCapabilities.None);
 
         foreach (var body in new[]
@@ -614,7 +617,8 @@ public sealed class MalformedFrameTests
         var futureCapabilities = await ReadBodyAsync(
             DaemonFrameKind.Hello,
             0,
-            "{\"token\":\"t\",\"wireVersion\":1,\"apiMajor\":1,\"apiMinor\":0,"
+            "{\"token\":\"\",\"clientNonce\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\","
+            + "\"clientProof\":\"proof\",\"wireVersion\":1,\"apiMajor\":1,\"apiMinor\":0,"
             + "\"clientId\":\"c\",\"clientVersion\":\"1\",\"moduleContractVersion\":\"4\","
             + "\"requiredCapabilities\":1048576}",
             DaemonProtocolJsonContext.Default.HelloRequest);

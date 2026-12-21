@@ -387,6 +387,34 @@ public sealed class ContentFetcherResumeTests
         requests.Should().Be(1);
     }
 
+    [Fact]
+    public async Task PreplantedMetadataSymlinkIsReplacedWithoutOverwritingItsTarget()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var tree = new TempTree();
+        var victim = tree.PathOf("victim.txt");
+        await File.WriteAllTextAsync(victim, "keep me");
+        var destination = tree.PathOf("target.bin");
+        var metadata = destination + ".part.json";
+        File.CreateSymbolicLink(metadata, victim);
+        var checksum = Sha256(Payload);
+        using var http = new HttpClient(new ScriptedHandler(_ => Whole(Payload, "\"v1\"")));
+        var fetcher = new ContentFetcher(http);
+        var request = new ContentRequest(
+            new Uri("https://example.test/content.bin"),
+            tree.PathOf("cache"),
+            checksum,
+            ExpectedBytes: Payload.Length);
+
+        var downloaded = await fetcher.DownloadToAsync(request, destination);
+
+        downloaded.Checksum.Should().Be(checksum);
+        (await File.ReadAllTextAsync(victim)).Should().Be("keep me");
+        (await File.ReadAllBytesAsync(destination)).Should().Equal(Payload);
+        File.Exists(metadata).Should().BeFalse();
+    }
+
     private static HttpResponseMessage Status(HttpStatusCode status, TimeSpan retryAfter)
     {
         var response = new HttpResponseMessage(status);

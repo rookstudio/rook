@@ -14,8 +14,15 @@ internal static class DaemonProtocolFiles
 {
     private const int MaxSmallRecordBytes = 64 * 1024;
     private const int AccessWriteExecute = 2 | 1;
-    private const UnixFileMode PrivateDirectoryMode =
-        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private const int EExist = 17;
+    private const int AtFdcwd = -100;
+    private const int AtSymlinkNoFollow = 0x100;
+    private const uint StatxBasicStats = 0x7ff;
+    private const uint PrivateDirectoryCreateMode = 0x1c0; // 0700
+    private const uint DirectoryFileType = 0x4000;
+    private const uint PermissionMask = 0x1ff;
+    private const uint SharedWriteBits = 0x012; // group/other write (0022)
+    private const uint StickyBit = 0x200; // 01000
     private const UnixFileMode SharedDirectoryBits =
         UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
         | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
@@ -25,6 +32,11 @@ internal static class DaemonProtocolFiles
         if (string.IsNullOrWhiteSpace(directory))
             return;
         var target = Path.GetFullPath(directory);
+        if (IsSymlinkOrReparse(target))
+        {
+            throw new UnauthorizedAccessException(
+                $"The daemon runtime path '{target}' is a symbolic link or reparse point.");
+        }
         if (File.Exists(target))
         {
             throw new IOException(
@@ -33,6 +45,7 @@ internal static class DaemonProtocolFiles
         if (Directory.Exists(target))
         {
             ValidatePrivateDirectory(target);
+            ValidateSafeParent(target);
             return;
         }
 
@@ -40,6 +53,11 @@ internal static class DaemonProtocolFiles
         var current = target;
         while (!Directory.Exists(current))
         {
+            if (IsSymlinkOrReparse(current))
+            {
+                throw new UnauthorizedAccessException(
+                    $"The daemon runtime path '{current}' is a symbolic link or reparse point.");
+            }
             if (File.Exists(current))
             {
                 throw new IOException(
@@ -54,37 +72,101 @@ internal static class DaemonProtocolFiles
         if (!Directory.Exists(current))
         {
             throw new IOException(
-                $"The daemon runtime path '{current}' is not an existing directory.");
+                $"The daemon runtime path '{current}' is not an existing private anchor directory.");
         }
-        // The pre-existing anchor (for example $HOME/.local/share or /tmp) may legitimately be
-        // shared; it is never validated or chmodded here. Directory creation below enforces
-        // writability, and every segment created from it is private and validated.
+        if (IsSymlinkOrReparse(current))
+        {
+            throw new UnauthorizedAccessException(
+                $"The daemon runtime path '{current}' is a symbolic link or reparse point.");
+        }
+        ValidateAnchorDirectory(current);
+        ValidateSafeParent(current);
 
         while (missing.Count > 0)
         {
             var segment = missing.Pop();
-            if (OperatingSystem.IsWindows())
-            {
-                Directory.CreateDirectory(segment);
-                continue;
-            }
-            Directory.CreateDirectory(segment, PrivateDirectoryMode);
-            // Only directories created here are tightened; pre-existing directories are validated
-            // only when the target itself already exists and are never modified. The umask can
-            // only remove bits, so restore the exact mode.
-            File.SetUnixFileMode(segment, PrivateDirectoryMode);
-            ValidatePrivateDirectory(segment);
+            CreatePrivateDirectory(segment);
         }
+        ValidatePrivateDirectory(target);
+        ValidateSafeParent(target);
+    }
+
+    private static void CreatePrivateDirectory(string segment)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(segment);
+            ValidatePrivateDirectory(segment);
+            return;
+        }
+
+        // mkdir is atomic and refuses to follow a link planted between the existence check and
+        // creation. A 0700 request is only narrowed by umask, never widened; Validate below fails
+        // closed if the resulting directory is not private.
+        if (Mkdir(segment, PrivateDirectoryCreateMode) != 0)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            if (error != EExist)
+            {
+                throw new IOException(
+                    $"The daemon runtime directory '{segment}' could not be created.",
+                    new System.ComponentModel.Win32Exception(error));
+            }
+        }
+        ValidatePrivateDirectory(segment);
     }
 
     private static void ValidatePrivateDirectory(string path)
     {
+        if (IsSymlinkOrReparse(path))
+        {
+            throw new UnauthorizedAccessException(
+                $"The daemon runtime directory '{path}' is a symbolic link or reparse point.");
+        }
         if (OperatingSystem.IsWindows())
             return;
-        UnixFileMode mode;
+        if (OperatingSystem.IsLinux())
+        {
+            var buffer = new byte[256];
+            if (Statx(AtFdcwd, path, AtSymlinkNoFollow, StatxBasicStats, buffer) != 0)
+            {
+                throw new UnauthorizedAccessException(
+                    $"The daemon runtime directory '{path}' could not be inspected.");
+            }
+            var mode = BitConverter.ToUInt16(buffer, 28);
+            if ((mode & 0xf000u) != DirectoryFileType)
+            {
+                throw new UnauthorizedAccessException(
+                    $"The daemon runtime directory '{path}' is not a directory.");
+            }
+            var owner = BitConverter.ToUInt32(buffer, 20);
+            if (owner != GetEuid())
+            {
+                throw new UnauthorizedAccessException(
+                    $"The daemon runtime directory '{path}' is owned by another user.");
+            }
+            var permissions = mode & PermissionMask;
+            if ((permissions & 0x03fu) != 0)
+            {
+                throw new UnauthorizedAccessException(
+                    $"The daemon runtime directory '{path}' has group or other permissions (mode "
+                    + Convert.ToString(permissions, 8)
+                    + "); refusing to use a shared parent directory.");
+            }
+            if ((permissions & 0x0c0u) != 0x0c0u) // user write + user execute
+            {
+                throw new UnauthorizedAccessException(
+                    $"The daemon runtime directory '{path}' is not writable by its owner (mode "
+                    + Convert.ToString(permissions, 8)
+                    + ").");
+            }
+            return;
+        }
+
+        UnixFileMode unixMode;
         try
         {
-            mode = File.GetUnixFileMode(path);
+            unixMode = File.GetUnixFileMode(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -92,19 +174,19 @@ internal static class DaemonProtocolFiles
                 $"The daemon runtime directory '{path}' is not accessible: {exception.Message}",
                 exception);
         }
-        if ((mode & SharedDirectoryBits) != 0)
+        if ((unixMode & SharedDirectoryBits) != 0)
         {
             throw new UnauthorizedAccessException(
                 $"The daemon runtime directory '{path}' has group or other permissions (mode "
-                + Convert.ToString((int)mode, 8)
+                + Convert.ToString((int)unixMode, 8)
                 + "); refusing to use a shared parent directory.");
         }
-        if ((mode & (UnixFileMode.UserWrite | UnixFileMode.UserExecute))
+        if ((unixMode & (UnixFileMode.UserWrite | UnixFileMode.UserExecute))
             != (UnixFileMode.UserWrite | UnixFileMode.UserExecute))
         {
             throw new UnauthorizedAccessException(
                 $"The daemon runtime directory '{path}' is not writable by its owner (mode "
-                + Convert.ToString((int)mode, 8)
+                + Convert.ToString((int)unixMode, 8)
                 + ").");
         }
         if (Access(path, AccessWriteExecute) != 0)
@@ -115,8 +197,106 @@ internal static class DaemonProtocolFiles
         }
     }
 
+    private static void ValidateAnchorDirectory(string path)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        if (IsSymlinkOrReparse(path))
+        {
+            throw new UnauthorizedAccessException(
+                $"The daemon runtime anchor '{path}' is a symbolic link or reparse point.");
+        }
+        if (!OperatingSystem.IsLinux())
+            return;
+        var buffer = new byte[256];
+        if (Statx(AtFdcwd, path, AtSymlinkNoFollow, StatxBasicStats, buffer) != 0)
+        {
+            throw new UnauthorizedAccessException(
+                $"The daemon runtime anchor '{path}' could not be inspected.");
+        }
+        var mode = BitConverter.ToUInt16(buffer, 28);
+        var permissions = mode & PermissionMask;
+        if ((permissions & SharedWriteBits) != 0
+            && (mode & StickyBit) == 0)
+        {
+            throw new UnauthorizedAccessException(
+                $"The daemon runtime anchor '{path}' is writable by group or others without the "
+                + "sticky bit; refusing an endpoint another user could replace.");
+        }
+    }
+
+    private static void ValidateSafeParent(string path)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        var parent = Path.GetDirectoryName(path);
+        if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent))
+            return;
+        if (IsSymlinkOrReparse(parent))
+        {
+            throw new UnauthorizedAccessException(
+                $"The daemon runtime directory '{path}' has a linked parent '{parent}'.");
+        }
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var buffer = new byte[256];
+        if (Statx(AtFdcwd, parent, AtSymlinkNoFollow, StatxBasicStats, buffer) != 0)
+        {
+            throw new UnauthorizedAccessException(
+                $"The daemon runtime parent '{parent}' could not be inspected.");
+        }
+        var mode = BitConverter.ToUInt16(buffer, 28);
+        var permissions = mode & PermissionMask;
+        if ((permissions & SharedWriteBits) != 0
+            && (mode & StickyBit) == 0)
+        {
+            throw new UnauthorizedAccessException(
+                $"The daemon runtime parent '{parent}' is writable by group or others without the "
+                + "sticky bit; refusing an endpoint that another user could replace.");
+        }
+    }
+
+    private static bool IsSymlinkOrReparse(string path)
+    {
+        try
+        {
+            if (new FileInfo(path).LinkTarget is not null
+                || new DirectoryInfo(path).LinkTarget is not null)
+            {
+                return true;
+            }
+            if (!File.Exists(path) && !Directory.Exists(path))
+                return false;
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception exception) when (
+            exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception exception) when (
+            exception is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException)
+        {
+            return true;
+        }
+    }
+
     [DllImport("libc", EntryPoint = "access", CharSet = CharSet.Ansi, SetLastError = true)]
     private static extern int Access(string path, int mode);
+
+    [DllImport("libc", EntryPoint = "mkdir", SetLastError = true)]
+    private static extern int Mkdir(string path, uint mode);
+
+    [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
+    private static extern int Statx(
+        int dirfd, string pathname, int flags, uint mask, [Out] byte[] buffer);
+
+    [DllImport("libc", EntryPoint = "geteuid")]
+    private static extern uint GetEuid();
 
     public static void WriteAtomic(string path, ReadOnlySpan<byte> content)
     {
@@ -160,6 +340,8 @@ internal static class DaemonProtocolFiles
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         try
         {
+            if (IsSymlinkOrReparse(path))
+                return null;
             var info = new FileInfo(path);
             if (!info.Exists || info.Length > MaxSmallRecordBytes)
                 return null;

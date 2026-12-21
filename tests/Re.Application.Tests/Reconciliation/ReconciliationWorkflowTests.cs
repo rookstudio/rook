@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using FluentAssertions;
 using Re.Abi;
@@ -203,6 +204,113 @@ public sealed class ReconciliationWorkflowTests
         (await session.ReadJournalAsync(CancellationToken.None))
             .Count(row => row.Step == process.Step.Id && row.Kind == JournalKind.Outcome)
             .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task StageOverridesWritesAnAbsoluteTargetFileUnderItsParentRealmRoot()
+    {
+        var workspace = Workspace();
+        var targetRoot = Path.Combine(
+            Path.GetTempPath(), $"re-stage-overrides-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(targetRoot);
+        try
+        {
+            var host = Host((TestEcosystem.Id, new TestEcosystem("application workflow")));
+            await host.BuildAsync();
+            var workflow = new ReconciliationWorkflow(host, workspace);
+            var bytes = Encoding.UTF8.GetBytes("override payload");
+            var archive = Path.Combine(targetRoot, "overrides.zip");
+            using (var stream = File.Create(archive))
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("content.bin");
+                using var writer = entry.Open();
+                writer.Write(bytes);
+            }
+
+            var target = Path.Combine(targetRoot, "content.bin");
+            var step = new PlannedStep(
+                new StepEnvelope(
+                    new StepId("override:content"),
+                    [
+                        new Effect("file", "content.bin", Write: false, ExactBytes: bytes.Length),
+                        new Effect("fs", target, Write: true),
+                    ],
+                    Reversibility.Compensable,
+                    Interruptible: true,
+                    new Payload("test.application/override@1", default)),
+                new Dictionary<string, string> { [target] = Promise.Of(bytes) });
+
+            var result = await workflow.StageOverridesAsync(
+                new ReconciliationTarget("named", Kind), archive, [step]);
+
+            result.Succeeded.Should().BeTrue();
+            result.Applied.Should().Be(1);
+            File.Exists(target).Should().BeTrue();
+            File.ReadAllBytes(target).Should().Equal(bytes);
+            Directory.Exists(target).Should().BeFalse(
+                "the file target must not be materialized as a realm directory");
+        }
+        finally
+        {
+            if (Directory.Exists(targetRoot))
+                TestDirectory.Delete(targetRoot);
+            if (Directory.Exists(workspace.Root))
+                TestDirectory.Delete(workspace.Root);
+        }
+    }
+
+    [Fact]
+    public async Task StageOverridesRejectsASiblingFilesystemReadInAnAbsoluteStep()
+    {
+        var workspace = Workspace();
+        var targetRoot = Path.Combine(
+            Path.GetTempPath(), $"re-stage-overrides-read-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(targetRoot);
+        try
+        {
+            var host = Host((TestEcosystem.Id, new TestEcosystem("application workflow")));
+            await host.BuildAsync();
+            var workflow = new ReconciliationWorkflow(host, workspace);
+            var bytes = Encoding.UTF8.GetBytes("payload");
+            var archive = Path.Combine(targetRoot, "overrides.zip");
+            using (var stream = File.Create(archive))
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("content.bin");
+                using var writer = entry.Open();
+                writer.Write(bytes);
+            }
+            var target = Path.Combine(targetRoot, "content.bin");
+            var sibling = Path.Combine(targetRoot, "sibling.txt");
+            File.WriteAllText(sibling, "private");
+            var step = new PlannedStep(
+                new StepEnvelope(
+                    new StepId("override:read"),
+                    [
+                        new Effect("file", "content.bin", Write: false, ExactBytes: bytes.Length),
+                        new Effect("fs", target, Write: true),
+                        new Effect("fs", "sibling.txt", Write: false),
+                    ],
+                    Reversibility.Compensable,
+                    Interruptible: true,
+                    new Payload("test.application/override@1", default)),
+                new Dictionary<string, string> { [target] = Promise.Of(bytes) });
+
+            var act = () => workflow.StageOverridesAsync(
+                new ReconciliationTarget("named", Kind), archive, [step]);
+
+            await act.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*only archive reads and absolute filesystem writes*");
+            File.Exists(target).Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(targetRoot))
+                TestDirectory.Delete(targetRoot);
+            if (Directory.Exists(workspace.Root))
+                TestDirectory.Delete(workspace.Root);
+        }
     }
 
     [Fact]

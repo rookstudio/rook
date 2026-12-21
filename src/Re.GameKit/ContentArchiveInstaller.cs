@@ -175,6 +175,12 @@ public sealed class ContentArchiveInstaller(
                 ContentInstallErrorCodes.PlanMismatch,
                 "The request names a different installer game.");
         }
+        if (string.IsNullOrWhiteSpace(request.ExpectedPlanHash))
+        {
+            throw new ContentCapabilityException(
+                ContentInstallErrorCodes.PlanMismatch,
+                "Applying an archive install requires the approved plan hash.");
+        }
 
         var plan = await PlanAsync(
                 request.InstanceId,
@@ -183,8 +189,7 @@ public sealed class ContentArchiveInstaller(
                 request.Choices,
                 ct)
             .ConfigureAwait(false);
-        if (request.ExpectedPlanHash is { Length: > 0 } expected
-            && !string.Equals(expected, plan.PlanHash, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(request.ExpectedPlanHash, plan.PlanHash, StringComparison.OrdinalIgnoreCase))
         {
             throw new ContentCapabilityException(
                 ContentInstallErrorCodes.PlanMismatch,
@@ -214,9 +219,29 @@ public sealed class ContentArchiveInstaller(
         }
         try
         {
+            string snapshot;
             try
             {
-                await Archives.ExtractAsync(plan.ArchivePath, staging, ct: ct)
+                snapshot = await InstallerArchiveSnapshot.CopyAndVerifyAsync(
+                        plan.ArchivePath,
+                        staging,
+                        plan.ArchiveSha256,
+                        ct)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException)
+            {
+                throw new ContentCapabilityException(
+                    ContentInstallErrorCodes.SourceMissing,
+                    $"The archive '{plan.ArchivePath}' cannot be read: {exception.Message}");
+            }
+
+            var content = Path.Combine(staging, "content");
+            Directory.CreateDirectory(content);
+            try
+            {
+                await Archives.ExtractAsync(snapshot, content, ct: ct)
                     .ConfigureAwait(false);
             }
             catch (ArchiveUnsupportedException exception)
@@ -232,7 +257,7 @@ public sealed class ContentArchiveInstaller(
                 string source;
                 try
                 {
-                    source = PathSafety.CombineWithin(staging, file.ArchivePath);
+                    source = PathSafety.CombineWithin(content, file.ArchivePath);
                 }
                 catch (PathSafetyException exception)
                 {
@@ -472,4 +497,56 @@ public sealed class ContentArchiveInstaller(
         string ArchivePrefix,
         string TargetPrefix,
         string RootId);
+}
+
+/// <summary>Copies an archive into a private staging directory while hashing the exact bytes,
+/// then refuses when they no longer match the approved plan. Extraction reads only this snapshot,
+/// so replacing the caller's path after the plan cannot substitute different bytes.</summary>
+internal static class InstallerArchiveSnapshot
+{
+    internal static async Task<string> CopyAndVerifyAsync(
+        string sourcePath,
+        string destinationDirectory,
+        string expectedSha256,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(expectedSha256))
+        {
+            throw new ContentCapabilityException(
+                ContentInstallErrorCodes.PlanMismatch,
+                "The approved archive plan has no archive digest.");
+        }
+
+        var snapshot = Path.Combine(destinationDirectory, "archive.snapshot");
+        using var input = RegularFile.OpenRead(sourcePath);
+        await using var output = new FileStream(
+            snapshot,
+            FileMode.CreateNew,
+            FileAccess.Write,
+            FileShare.None,
+            81920,
+            FileOptions.Asynchronous);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var read = await input.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false);
+            if (read == 0)
+                break;
+            hash.AppendData(buffer, 0, read);
+            await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+        }
+        await output.FlushAsync(ct).ConfigureAwait(false);
+
+        var actual = Convert.ToHexStringLower(hash.GetHashAndReset());
+        if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ContentCapabilityException(
+                ContentInstallErrorCodes.PlanMismatch,
+                "The archive bytes no longer match the approved plan.");
+        }
+
+        return snapshot;
+    }
 }

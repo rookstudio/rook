@@ -484,7 +484,7 @@ public sealed class LocalRealm : IRealm
                 || !string.Equals(
                     EffectFamily(seal.Kind), EffectFamily(_kind), StringComparison.Ordinal))
                 continue;
-            if (prefix.Length == 0 || CapabilityBroker.Covers(prefix, relative))
+            if (prefix.Length == 0 || CapabilityBroker.CoversSeal(prefix, relative))
             {
                 throw new CapabilityRefusedException(new Diagnostic(
                     "realm.sealed", null, null,
@@ -496,7 +496,7 @@ public sealed class LocalRealm : IRealm
                 string.Equals(
                     EffectFamily(effect.Kind), EffectFamily(_kind), StringComparison.Ordinal)
                 && effect.Write
-                && CapabilityBroker.Covers(effect.Target, relative)))
+                && CapabilityBroker.CoversPath(effect.Target, relative)))
         {
             throw new CapabilityRefusedException(new Diagnostic(
                 "realm.redirected", null, null,

@@ -99,6 +99,62 @@ public sealed class InstallProbeTests : IDisposable
         result.Root.Should().Be(Path.TrimEndingDirectorySeparator(Path.GetFullPath(_root)));
     }
 
+    [Fact]
+    public void LinkedExecutableDirectoryAndWrapperAreRefused()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        Game(_root, executableBytes: 4096);
+        var executable = Path.Combine(_root, "Game.exe");
+        var realExecutable = Path.Combine(_root, "real-executable");
+        File.Move(executable, realExecutable);
+        File.CreateSymbolicLink(executable, realExecutable);
+        var linkedExecutable = InstallProbe.Inspect(_root, Layout);
+        linkedExecutable.Usable.Should().BeFalse();
+        linkedExecutable.Findings.Should().Contain(finding =>
+            finding.Kind == "reparse-point" && finding.Path == "Game.exe");
+        File.Delete(executable);
+
+        File.Move(realExecutable, executable);
+        var data = Path.Combine(_root, "Game_Data");
+        Directory.Delete(data, recursive: true);
+        var realData = Path.Combine(_root, "real-data");
+        Directory.CreateDirectory(realData);
+        Directory.CreateSymbolicLink(data, realData);
+        var linkedDirectory = InstallProbe.Inspect(_root, Layout);
+        linkedDirectory.Usable.Should().BeFalse();
+        linkedDirectory.Findings.Should().Contain(finding =>
+            finding.Kind == "reparse-point" && finding.Path == "Game_Data");
+
+        Directory.Delete(data);
+        var wrapper = Path.Combine(_root, "Games");
+        Directory.CreateDirectory(wrapper);
+        var realNested = Path.Combine(_root, "real-nested");
+        Directory.CreateDirectory(realNested);
+        Game(realNested);
+        var linkedWrapper = Path.Combine(wrapper, "linked");
+        Directory.CreateSymbolicLink(linkedWrapper, realNested);
+        InstallProbe.Find(wrapper, Layout).Usable.Should().BeFalse();
+    }
+
+    [Fact]
+    public void LinkedRootIsRefused()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        var real = Path.Combine(_root, "real");
+        Directory.CreateDirectory(real);
+        Game(real);
+        var link = Path.Combine(_root, "linked-root");
+        Directory.CreateSymbolicLink(link, real);
+
+        var result = InstallProbe.Inspect(link, Layout);
+
+        result.Usable.Should().BeFalse();
+        result.Findings.Should().ContainSingle()
+            .Which.Kind.Should().Be("reparse-point");
+    }
+
     private static void Game(string root, int executableBytes = 4096)
     {
         Directory.CreateDirectory(root);

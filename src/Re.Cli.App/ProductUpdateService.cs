@@ -1272,18 +1272,23 @@ internal sealed class ProductUpdateService(
         using var file = File.OpenRead(archive);
         using var gzip = new GZipStream(file, CompressionMode.Decompress);
         using var reader = new TarReader(gzip);
-        var root = Path.GetFullPath(staging) + Path.DirectorySeparatorChar;
         while (reader.GetNextEntry() is { } entry)
         {
-            var name = entry.Name.Replace('\\', '/');
-            if (Path.IsPathRooted(name)
-                || name.Split('/').Any(part => part == ".."))
+            if (!PathSafety.TryRelative(entry.Name, out var normalized))
                 throw new ProductUpdateException(
-                    "UPDATE_INVALID_ARCHIVE", $"The archive contains an unsafe path: {name}");
-            var destination = Path.GetFullPath(Path.Combine(staging, name));
-            if (!destination.StartsWith(root, StringComparison.Ordinal))
+                    "UPDATE_INVALID_ARCHIVE",
+                    $"The archive contains an unsafe path: {entry.Name}");
+            string destination;
+            try
+            {
+                destination = PathSafety.CombineWithin(staging, normalized);
+            }
+            catch (PathSafetyException)
+            {
                 throw new ProductUpdateException(
-                    "UPDATE_INVALID_ARCHIVE", $"The archive escapes the staging root: {name}");
+                    "UPDATE_INVALID_ARCHIVE",
+                    $"The archive escapes the staging root: {entry.Name}");
+            }
             if (entry.EntryType == TarEntryType.Directory)
             {
                 Directory.CreateDirectory(destination);
@@ -1292,7 +1297,11 @@ internal sealed class ProductUpdateService(
             if (entry.EntryType != TarEntryType.RegularFile)
                 throw new ProductUpdateException(
                     "UPDATE_INVALID_ARCHIVE",
-                    $"The archive contains unsupported entry {entry.EntryType}: {name}");
+                    $"The archive contains unsupported entry {entry.EntryType}: {entry.Name}");
+            if (new FileInfo(destination).LinkTarget is not null)
+                throw new ProductUpdateException(
+                    "UPDATE_INVALID_ARCHIVE",
+                    $"The archive extracts through a symbolic link: {entry.Name}");
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             entry.ExtractToFile(destination, overwrite: true);
         }

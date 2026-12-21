@@ -41,12 +41,33 @@ public sealed class ContentFomodInstaller(
                 ContentInstallErrorCodes.ConsentRequired,
                 "The caller did not confirm the FOMOD install.");
         }
-        if (expectedPlanHash is { Length: > 0 } expected
-            && !string.Equals(expected, plan.PlanHash, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(expectedPlanHash))
+        {
+            throw new ContentCapabilityException(
+                ContentInstallErrorCodes.PlanMismatch,
+                "Applying a FOMOD install requires the approved plan hash.");
+        }
+        if (!string.Equals(expectedPlanHash, plan.PlanHash, StringComparison.OrdinalIgnoreCase))
         {
             throw new ContentCapabilityException(
                 ContentInstallErrorCodes.PlanMismatch,
                 "The FOMOD plan no longer matches the approved hash.");
+        }
+        if (plan.Files is null
+            || plan.SelectedPlugins is null
+            || plan.Flags is null
+            || plan.Choices is null
+            || plan.Files.Any(file => file is null)
+            || plan.SelectedPlugins.Any(plugin => plugin is null)
+            || string.IsNullOrWhiteSpace(plan.ArchivePath)
+            || !string.Equals(
+                ContentFomodPlanner.RecomputePlanHash(plan),
+                plan.PlanHash,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ContentCapabilityException(
+                ContentInstallErrorCodes.PlanMismatch,
+                "The FOMOD plan contents do not match the approved plan hash.");
         }
         if (!plan.CanApply)
         {
@@ -69,9 +90,29 @@ public sealed class ContentFomodInstaller(
         }
         try
         {
+            string snapshot;
             try
             {
-                await Archives.ExtractAsync(plan.ArchivePath, staging, ct: ct)
+                snapshot = await InstallerArchiveSnapshot.CopyAndVerifyAsync(
+                        plan.ArchivePath,
+                        staging,
+                        plan.ArchiveSha256,
+                        ct)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException)
+            {
+                throw new ContentCapabilityException(
+                    ContentInstallErrorCodes.SourceMissing,
+                    $"The archive '{plan.ArchivePath}' cannot be read: {exception.Message}");
+            }
+
+            var content = Path.Combine(staging, "content");
+            Directory.CreateDirectory(content);
+            try
+            {
+                await Archives.ExtractAsync(snapshot, content, ct: ct)
                     .ConfigureAwait(false);
             }
             catch (ArchiveUnsupportedException exception)
@@ -87,7 +128,7 @@ public sealed class ContentFomodInstaller(
                 string source;
                 try
                 {
-                    source = PathSafety.CombineWithin(staging, file.Source);
+                    source = PathSafety.CombineWithin(content, file.Source);
                 }
                 catch (PathSafetyException exception)
                 {

@@ -112,6 +112,32 @@ public sealed class AssetPackageInstallerTests : IDisposable
             .Which.Code.Should().Be(AssetPackageErrorCodes.InvalidPayload);
     }
 
+    [Fact]
+    public async Task RemoveRefusesTraversalIdsAndManifestEntriesCannotEscape()
+    {
+        var assetsRoot = Path.Combine(_root, "assets");
+        var sentinel = Path.Combine(_root, "sentinel");
+        Directory.CreateDirectory(sentinel);
+        var installer = new AssetPackageInstaller(assetsRoot);
+
+        var remove = () => installer.Remove("../sentinel");
+        remove.Should().Throw<AssetPackageException>()
+            .Which.Code.Should().Be(AssetPackageErrorCodes.UnsafePath);
+        Directory.Exists(sentinel).Should().BeTrue();
+
+        var escape = WriteZip(
+            "escape.zip",
+            ("assets.json", """
+                {"schemaVersion":1,"id":"theme.escape","version":"1.0.0","kind":"theme",
+                 "displayName":"Escape","entry":".. \\outside.json"}
+                """),
+            ("theme.json", """{"colors":{"primary":"#FFFFFF"}}"""));
+        var digest = await Sha256Async(escape);
+        var install = () => installer.InstallAsync(escape, digest);
+        (await install.Should().ThrowAsync<AssetPackageException>())
+            .Which.Code.Should().Be(AssetPackageErrorCodes.UnsafePath);
+    }
+
     private string WriteZip(string name, params (string Name, string Content)[] entries)
     {
         var path = Path.Combine(_root, name);

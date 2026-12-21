@@ -13,8 +13,8 @@ public sealed record InstallProbeLayout(
     IReadOnlyList<string>? Files = null);
 
 /// <summary>One reason a candidate tree is not the layout the game declared. <see cref="Kind"/> is a
-/// stable token: <c>missing-root</c>, <c>missing-executable</c>, <c>executable-too-small</c>,
-/// <c>missing-directory</c> or <c>missing-file</c>.</summary>
+/// stable token: <c>missing-root</c>, <c>reparse-point</c>, <c>missing-executable</c>,
+/// <c>executable-too-small</c>, <c>missing-directory</c> or <c>missing-file</c>.</summary>
 public sealed record InstallProbeFinding(string Kind, string Message, string? Path = null);
 
 /// <summary>The answer for one candidate root. <see cref="Usable"/> is false when any finding is a
@@ -64,6 +64,17 @@ public static class InstallProbe
                 [new InstallProbeFinding("missing-root", exception.Message, root)]);
         }
 
+        if (IsReparsePoint(full))
+        {
+            return new InstallProbeResult(
+                null,
+                false,
+                [new InstallProbeFinding(
+                    "reparse-point",
+                    $"'{full}' is a symbolic link or reparse point.",
+                    full)]);
+        }
+
         if (!Directory.Exists(full))
             return InstallProbeResult.Missing(full);
 
@@ -71,6 +82,22 @@ public static class InstallProbe
         ProbeExecutable(full, layout, findings);
         foreach (var directory in layout.Directories ?? [])
         {
+            if (!IsSafeRelative(directory))
+            {
+                findings.Add(new InstallProbeFinding(
+                    "reparse-point",
+                    $"'{directory}' is not a confined relative layout path.",
+                    directory));
+                continue;
+            }
+            if (HasReparseComponent(full, directory))
+            {
+                findings.Add(new InstallProbeFinding(
+                    "reparse-point",
+                    $"'{directory}' contains a symbolic link or reparse point.",
+                    directory));
+                continue;
+            }
             if (!Directory.Exists(Path.Combine(full, directory)))
             {
                 findings.Add(new InstallProbeFinding(
@@ -82,8 +109,24 @@ public static class InstallProbe
 
         foreach (var file in layout.Files ?? [])
         {
+            if (!IsSafeRelative(file))
+            {
+                findings.Add(new InstallProbeFinding(
+                    "reparse-point",
+                    $"'{file}' is not a confined relative layout path.",
+                    file));
+                continue;
+            }
+            if (HasReparseComponent(full, file))
+            {
+                findings.Add(new InstallProbeFinding(
+                    "reparse-point",
+                    $"'{file}' contains a symbolic link or reparse point.",
+                    file));
+                continue;
+            }
             if (!File.Exists(Path.Combine(full, file)))
-                {
+            {
                 findings.Add(new InstallProbeFinding(
                     "missing-file", $"'{file}' is missing from '{full}'.", file));
             }
@@ -101,12 +144,14 @@ public static class InstallProbe
         if (direct.Usable)
             return direct;
 
-        if (!Directory.Exists(Clean(candidate)))
+        if (!Directory.Exists(Clean(candidate)) || IsReparsePoint(Clean(candidate)))
             return direct;
 
         var wrappers = Children(candidate);
         foreach (var wrapper in wrappers)
         {
+            if (IsReparsePoint(wrapper))
+                continue;
             var nested = Inspect(wrapper, layout);
             if (nested.Usable)
                 return nested;
@@ -133,6 +178,22 @@ public static class InstallProbe
         List<InstallProbeFinding> findings)
     {
         var executable = Path.Combine(root, layout.Executable);
+        if (!IsSafeRelative(layout.Executable))
+        {
+            findings.Add(new InstallProbeFinding(
+                "reparse-point",
+                $"'{layout.Executable}' is not a confined relative layout path.",
+                layout.Executable));
+            return;
+        }
+        if (HasReparseComponent(root, layout.Executable))
+        {
+            findings.Add(new InstallProbeFinding(
+                "reparse-point",
+                $"'{layout.Executable}' contains a symbolic link or reparse point.",
+                layout.Executable));
+            return;
+        }
         FileInfo info;
         try
         {
@@ -164,6 +225,59 @@ public static class InstallProbe
                 + $"bytes; at least {layout.MinimumExecutableBytes.ToString(CultureInfo.InvariantCulture)} "
                 + "are required, so this looks like a stub rather than the client.",
                 layout.Executable));
+        }
+    }
+
+    private static bool IsSafeRelative(string? path)
+    {
+        if (path is null || !PathSafety.TryRelative(path, out var normalized))
+            return false;
+        return string.Equals(
+            normalized,
+            path.Replace('\\', '/'),
+            StringComparison.Ordinal);
+    }
+
+    private static bool HasReparseComponent(string root, string relative)
+    {
+        var current = root;
+        foreach (var segment in relative.Split(
+                     ['/', '\\'],
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            if (IsReparsePoint(current))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            if (new FileInfo(path).LinkTarget is not null
+                || new DirectoryInfo(path).LinkTarget is not null)
+            {
+                return true;
+            }
+            if (Directory.Exists(path))
+                return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+            return File.Exists(path)
+                && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception exception) when (
+            exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception exception) when (
+            exception is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException)
+        {
+            return true;
         }
     }
 

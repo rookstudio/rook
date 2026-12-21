@@ -44,6 +44,7 @@ internal sealed class DaemonProcess
     private ConsoleCancelEventHandler? _consoleCancel;
     private PosixSignalRegistration? _sigterm;
     private int _connectionCount;
+    private int _pendingConnections;
     private int _shuttingDown;
     private int _draining;
     private int _shutdownRequestedFlag;
@@ -277,6 +278,11 @@ internal sealed class DaemonProcess
     {
         ArgumentNullException.ThrowIfNull(request);
         var identity = ReadIdentity();
+        var serverNonce = DaemonHandshake.NewNonce();
+        var serverProof = DaemonHandshake.ComputeServerProof(
+            _token ?? string.Empty,
+            request.ClientNonce,
+            serverNonce);
         return new HelloResponse(
             DaemonWire.WireVersion,
             ApplicationApiVersion.Major,
@@ -296,7 +302,11 @@ internal sealed class DaemonProcess
             _options.RetainedOperationLimit,
             _options.MaxConcurrentCallsPerConnection,
             _options.MaxStreamsPerConnection,
-            IsDraining || identity.GenerationDraining);
+            IsDraining || identity.GenerationDraining)
+        {
+            ServerNonce = serverNonce,
+            ServerProof = serverProof,
+        };
     }
 
     internal DaemonStatusSnapshot BuildStatusSnapshot()
@@ -335,14 +345,29 @@ internal sealed class DaemonProcess
             _sessions.Add(session);
     }
 
+    internal bool TryAdmitAuthenticatedConnection()
+    {
+        var active = Interlocked.Increment(ref _connectionCount);
+        if (active <= _options.MaxConnections)
+            return true;
+        Interlocked.Decrement(ref _connectionCount);
+        return false;
+    }
+
     internal void OnSessionClosed(DaemonConnectionSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         lock (_sessionsGate)
             _sessions.Remove(session);
-        var remaining = Interlocked.Decrement(ref _connectionCount);
-        if (remaining < 0)
-            Interlocked.Exchange(ref _connectionCount, 0);
+        if (session.AuthenticatedConnectionAdmitted)
+        {
+            var remaining = Interlocked.Decrement(ref _connectionCount);
+            if (remaining < 0)
+                Interlocked.Exchange(ref _connectionCount, 0);
+        }
+        var pending = Interlocked.Decrement(ref _pendingConnections);
+        if (pending < 0)
+            Interlocked.Exchange(ref _pendingConnections, 0);
     }
 
     private (string CatalogGeneration, string CatalogDigest, string TrustMode, string ModuleContractVersion, long StateRevision, string Epoch, bool GenerationDraining) ReadIdentity()
@@ -395,15 +420,16 @@ internal sealed class DaemonProcess
             var socket = await listener.AcceptAsync(ct).ConfigureAwait(false);
             if (socket is null)
                 break;
-            var active = Interlocked.Increment(ref _connectionCount);
-            if (active > _options.MaxConnections)
+            var pendingLimit = Math.Max(64, _options.MaxConnections * 4);
+            var pending = Interlocked.Increment(ref _pendingConnections);
+            if (pending > pendingLimit)
             {
-                Interlocked.Decrement(ref _connectionCount);
+                Interlocked.Decrement(ref _pendingConnections);
                 _ = RejectSocketAsync(
                     socket,
                     new ApiError(
                         DaemonErrorCodes.Overloaded,
-                        "The daemon has reached its connection limit.",
+                        "The daemon has too many handshakes in progress.",
                         new Dictionary<string, string>(StringComparer.Ordinal)
                         {
                             ["maxConnections"] = _options.MaxConnections.ToString(
@@ -414,7 +440,7 @@ internal sealed class DaemonProcess
             if (!EndpointPaths.UsesLoopbackRecord
                 && DaemonPeerIdentity.Verify(socket) == PeerIdentityResult.Rejected)
             {
-                Interlocked.Decrement(ref _connectionCount);
+                Interlocked.Decrement(ref _pendingConnections);
                 _ = RejectSocketAsync(
                     socket,
                     new ApiError(
@@ -525,6 +551,11 @@ internal sealed class DaemonProcess
             }
             _acceptTask = null;
         }
+
+        // The listener is closed and no further connections can authenticate: retract the
+        // endpoint/token publication now instead of leaving a hijackable window during the active
+        // operation grace period. The startup lease still serializes a replacement daemon start.
+        CleanupPublication();
 
         // 2. Mark sessions stopping, end their streams with StreamEnd, and stop new calls.
         var sessions = SnapshotSessions();

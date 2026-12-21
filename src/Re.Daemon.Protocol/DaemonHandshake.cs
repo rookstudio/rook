@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 
 namespace Re.Daemon.Protocol;
@@ -51,7 +53,9 @@ public enum DaemonCapabilities : uint
 }
 
 /// <summary>First client frame on every connection: token proof, versions, client identity,
-/// required capabilities and optional cached catalog/epoch expectations.</summary>
+/// required capabilities and optional cached catalog/epoch expectations. <see cref="Token"/> is
+/// kept only as an empty compatibility field; the client proves possession with
+/// <see cref="ClientProof"/> over its fresh <see cref="ClientNonce"/>.</summary>
 public sealed record HelloRequest(
     [property: JsonRequired] string Token,
     [property: JsonRequired] int WireVersion,
@@ -64,10 +68,20 @@ public sealed record HelloRequest(
     string? ExpectedCatalogGeneration = null,
     string? ExpectedCatalogDigest = null,
     string? ExpectedTrustMode = null,
-    string? ResumeDaemonEpoch = null);
+    string? ResumeDaemonEpoch = null)
+{
+    /// <summary>Fresh client nonce (64 lower-case hexadecimal characters) for this handshake.</summary>
+    [JsonRequired]
+    public string ClientNonce { get; init; } = string.Empty;
+
+    /// <summary>HMAC-SHA256 proof that the client knows the daemon token, bound to the client nonce.</summary>
+    [JsonRequired]
+    public string ClientProof { get; init; } = string.Empty;
+}
 
 /// <summary>First server frame on a connection, sent only after token, wire/API/module-contract
-/// and capability validation succeeds.</summary>
+/// and capability validation succeeds. The server also proves knowledge of the token over the
+/// client and server nonces so a stale loopback endpoint cannot impersonate the daemon.</summary>
 public sealed record HelloResponse(
     [property: JsonRequired] int WireVersion,
     [property: JsonRequired] int ApiMajor,
@@ -87,11 +101,88 @@ public sealed record HelloResponse(
     [property: JsonRequired] int MaxRetainedOperations,
     [property: JsonRequired] int MaxInFlightCalls,
     [property: JsonRequired] int MaxStreamsPerConnection,
-    [property: JsonRequired] bool Draining);
+    [property: JsonRequired] bool Draining)
+{
+    /// <summary>Fresh server nonce (64 lower-case hexadecimal characters) for this handshake.</summary>
+    [JsonRequired]
+    public string ServerNonce { get; init; } = string.Empty;
+
+    /// <summary>HMAC-SHA256 proof that the server knows the token, bound to both nonces.</summary>
+    [JsonRequired]
+    public string ServerProof { get; init; } = string.Empty;
+}
 
 /// <summary>Pure handshake rules shared by the server, client and tests.</summary>
 public static class DaemonHandshake
 {
+    /// <summary>Length of a hex-encoded 256-bit handshake nonce.</summary>
+    public const int NonceHexLength = 64;
+
+    private const string ClientProofDomain = "rook-daemon-client-v1\n";
+    private const string ServerProofDomain = "rook-daemon-server-v1\n";
+
+    /// <summary>Creates a fresh 256-bit nonce as 64 lower-case hexadecimal characters.</summary>
+    public static string NewNonce() =>
+        Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+
+    /// <summary>Whether a value is a 64-character hexadecimal nonce.</summary>
+    public static bool IsValidNonce(string? nonce) =>
+        nonce is { Length: NonceHexLength } && nonce.All(char.IsAsciiHexDigit);
+
+    /// <summary>Client proof that it knows the run token, bound to its fresh nonce.</summary>
+    public static string ComputeClientProof(string token, string clientNonce) =>
+        ComputeProof(token, ClientProofDomain + clientNonce);
+
+    /// <summary>Server proof that it knows the run token, bound to both handshake nonces.</summary>
+    public static string ComputeServerProof(
+        string token,
+        string clientNonce,
+        string serverNonce) =>
+        ComputeProof(
+            token,
+            ServerProofDomain + clientNonce + "\n" + serverNonce);
+
+    /// <summary>Verifies the client proof without leaking the token through timing.</summary>
+    public static bool VerifyClientProof(
+        string token,
+        string? clientNonce,
+        string? clientProof) =>
+        IsValidNonce(clientNonce)
+        && !string.IsNullOrEmpty(token)
+        && FixedTimeHexEquals(
+            ComputeClientProof(token, clientNonce!),
+            clientProof);
+
+    /// <summary>Verifies the server proof without leaking the token through timing.</summary>
+    public static bool VerifyServerProof(
+        string token,
+        string? clientNonce,
+        string? serverNonce,
+        string? serverProof) =>
+        IsValidNonce(clientNonce)
+        && IsValidNonce(serverNonce)
+        && !string.IsNullOrEmpty(token)
+        && FixedTimeHexEquals(
+            ComputeServerProof(token, clientNonce!, serverNonce!),
+            serverProof);
+
+    private static string ComputeProof(string token, string message)
+    {
+        var key = Encoding.UTF8.GetBytes(token ?? string.Empty);
+        var data = Encoding.UTF8.GetBytes(message);
+        using var hmac = new HMACSHA256(key);
+        return Convert.ToHexStringLower(hmac.ComputeHash(data));
+    }
+
+    private static bool FixedTimeHexEquals(string expected, string? actual)
+    {
+        if (actual is null || actual.Length != expected.Length)
+            return false;
+        var left = Encoding.UTF8.GetBytes(expected);
+        var right = Encoding.UTF8.GetBytes(actual.ToLowerInvariant());
+        return CryptographicOperations.FixedTimeEquals(left, right);
+    }
+
     /// <summary>Additive minor negotiation: the connection uses the lower minor version.</summary>
     public static int NegotiateApiMinor(int clientMinor, int serverMinor)
     {

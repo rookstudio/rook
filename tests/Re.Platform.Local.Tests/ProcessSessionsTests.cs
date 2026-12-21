@@ -437,6 +437,47 @@ public sealed class ProcessSessionsTests
         }
     }
 
+    [Fact]
+    public async Task APipeHoldingDescendantDoesNotHangCompletionOrStop()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        var root = NewRoot();
+        var pidFile = Path.Combine(root, "descendant.pid");
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root);
+            var session = await sessions.StartAsync(new ProcessSessionSpec(
+                "/bin/sh",
+                ["-c", $"sleep 30 & echo $! > '{pidFile}'; exit 0"],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal)));
+
+            var result = await session.WaitAsync().WaitAsync(TimeSpan.FromSeconds(8));
+            await session.StopAsync().WaitAsync(TimeSpan.FromSeconds(2));
+
+            result.Started.Should().BeTrue();
+            result.ExitCode.Should().Be(0);
+            session.HasExited.Should().BeTrue();
+            File.Exists(pidFile).Should().BeTrue();
+            var childPid = int.Parse((await File.ReadAllTextAsync(pidFile)).Trim());
+            try
+            {
+                using var child = Process.GetProcessById(childPid);
+                if (!child.HasExited)
+                    child.Kill();
+            }
+            catch (ArgumentException)
+            {
+                // The descendant already exited.
+            }
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
     private static string NewRoot()
     {
         var root = Path.Combine(

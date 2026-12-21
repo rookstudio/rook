@@ -706,7 +706,16 @@ public sealed class EndpointAndLifecycleTests
             var run = server.RunAsync(CancellationToken.None);
             (await server.Ready.WaitAsync(Timeout)).Should().BeFalse();
             (await run.WaitAsync(Timeout)).Should().Be(1);
-            loaderCalled.Should().Be(0);
+            if (paths.UsesLoopbackRecord)
+            {
+                loaderCalled.Should().BeGreaterThan(0,
+                    "an unauthenticated loopback listener must not be mistaken for the real daemon");
+            }
+            else
+            {
+                loaderCalled.Should().Be(0,
+                    "a tokenless legacy Unix socket keeps the conservative probe refusal");
+            }
             (await store.LoadAsync(record.OperationId))!.Status
                 .Should().Be(OperationStatus.Pending);
         }

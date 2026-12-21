@@ -317,6 +317,8 @@ internal sealed class TestDaemon : IDaemonTransport, IAsyncDisposable
     {
         var negotiated = NegotiatedApiMinor
             ?? DaemonHandshake.NegotiateApiMinor(request.ApiMinor, ApiMinor);
+        var token = ExpectedToken ?? Token;
+        var serverNonce = DaemonHandshake.NewNonce();
         return new HelloResponse(
             WireVersion,
             ApiMajor,
@@ -336,7 +338,14 @@ internal sealed class TestDaemon : IDaemonTransport, IAsyncDisposable
             DaemonLimits.MaxRetainedOperations,
             MaxInFlightCalls,
             MaxStreamsPerConnection,
-            Draining);
+            Draining)
+        {
+            ServerNonce = serverNonce,
+            ServerProof = DaemonHandshake.ComputeServerProof(
+                token,
+                request.ClientNonce,
+                serverNonce),
+        };
     }
 
     internal void RecordHello(HelloRequest hello) => _hellos.Enqueue(hello);
@@ -574,8 +583,11 @@ internal sealed class TestDaemonConnection
             {
                 await interceptor(this, hello, _cts.Token).ConfigureAwait(false);
             }
-            else if (!string.Equals(
-                         hello.Token, _owner.ExpectedToken ?? _owner.Token, StringComparison.Ordinal))
+            else if (!string.IsNullOrEmpty(hello.Token)
+                || !DaemonHandshake.VerifyClientProof(
+                    _owner.ExpectedToken ?? _owner.Token,
+                    hello.ClientNonce,
+                    hello.ClientProof))
             {
                 await SendErrorAsync(
                     0,

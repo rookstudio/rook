@@ -928,9 +928,13 @@ public sealed class ContentFetcher(HttpClient http)
     {
         try
         {
-            return File.Exists(path)
-                ? JsonSerializer.Deserialize<PartMetadata>(RegularFile.ReadAllText(path))
-                : null;
+            var info = new FileInfo(path);
+            if (info.LinkTarget is not null || !info.Exists)
+                return null;
+            if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+                return null;
+            RegularFile.EnsureRegularNoFollow(path);
+            return JsonSerializer.Deserialize<PartMetadata>(RegularFile.ReadAllText(path));
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
@@ -944,7 +948,9 @@ public sealed class ContentFetcher(HttpClient http)
     {
         try
         {
-            File.WriteAllText(path, JsonSerializer.Serialize(metadata));
+            // Publish atomically so a pre-planted symlink at the metadata path is replaced as a
+            // link instead of followed and truncated at its target.
+            AtomicFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(metadata));
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException

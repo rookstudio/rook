@@ -661,16 +661,23 @@ internal sealed class RawDaemonClient : IAsyncDisposable
         int? apiMajor = null,
         int? apiMinor = null,
         string? moduleContractVersion = null,
-        DaemonCapabilities required = DaemonCapabilities.None) =>
-        new(
-            token,
+        DaemonCapabilities required = DaemonCapabilities.None)
+    {
+        var nonce = DaemonHandshake.NewNonce();
+        return new HelloRequest(
+            string.Empty,
             wireVersion ?? DaemonWire.WireVersion,
             apiMajor ?? ApplicationApiVersion.Major,
             apiMinor ?? ApplicationApiVersion.Minor,
             "raw-test-client",
             "1.0.0",
             moduleContractVersion ?? ModuleContract.Version.ToString(CultureInfo.InvariantCulture),
-            required);
+            required)
+        {
+            ClientNonce = nonce,
+            ClientProof = DaemonHandshake.ComputeClientProof(token, nonce),
+        };
+    }
 
     internal static string ReadToken(DaemonEndpointPathInfo paths) =>
         paths.UsesLoopbackRecord

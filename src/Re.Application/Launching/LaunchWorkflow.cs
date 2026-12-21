@@ -1057,6 +1057,7 @@ public sealed class LaunchWorkflow : ILaunchWorkflow
         // Validate the whole set before touching a source vault. A duplicate placeholder or an
         // expired material must refuse the launch without consuming any provider secret.
         var placeholders = new HashSet<string>(StringComparer.Ordinal);
+        var now = DateTimeOffset.UtcNow;
         foreach (var material in materials)
         {
             if (material is null
@@ -1079,7 +1080,7 @@ public sealed class LaunchWorkflow : ILaunchWorkflow
                     "launch.credential-invalid",
                     "Launch credentials must use distinct placeholders."));
             }
-            if (material.ExpiryUtc is { } expiry && expiry <= DateTimeOffset.UtcNow)
+            if (material.ExpiryUtc is { } expiry && expiry <= now)
             {
                 return ([], new LaunchRefusal(
                     "launch.credential-expired",
@@ -1092,6 +1093,15 @@ public sealed class LaunchWorkflow : ILaunchWorkflow
         {
             foreach (var material in materials)
             {
+                var lifetime = material.ExpiryUtc is { } expiry
+                    ? expiry - now
+                    : TimeSpan.FromMinutes(1);
+                if (lifetime <= TimeSpan.Zero)
+                {
+                    return ([], new LaunchRefusal(
+                        "launch.credential-expired",
+                        "The launch credential has expired."));
+                }
                 leases.Add(_secrets.Mint(
                     material.Provider,
                     material.Source,
@@ -1099,7 +1109,7 @@ public sealed class LaunchWorkflow : ILaunchWorkflow
                     material.Placeholder,
                     route.Source,
                     operation.Value,
-                    TimeSpan.FromMinutes(1)));
+                    lifetime));
             }
             return (leases, null);
         }

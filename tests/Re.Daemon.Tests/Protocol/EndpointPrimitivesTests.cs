@@ -298,6 +298,42 @@ public sealed class EndpointPrimitivesTests
     }
 
     [Fact]
+    public void Symlinked_runtime_directories_and_shared_anchors_are_refused_without_writing_through_them()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var directory = new TempDirectory();
+        var victim = Path.Combine(directory.Path, "victim");
+        Directory.CreateDirectory(victim);
+        File.SetUnixFileMode(
+            victim,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var link = Path.Combine(directory.Path, "link");
+        Directory.CreateSymbolicLink(link, victim);
+        var token = new string('a', 64);
+
+        Action direct = () => DaemonEndpointStore.WriteToken(
+            Path.Combine(link, "daemon.token"), token);
+        direct.Should().Throw<UnauthorizedAccessException>();
+        Action nested = () => DaemonEndpointStore.WriteToken(
+            Path.Combine(link, "nested", "daemon.token"), token);
+        nested.Should().Throw<UnauthorizedAccessException>();
+        Directory.EnumerateFileSystemEntries(victim).Should().BeEmpty();
+
+        var anchor = Path.Combine(directory.Path, "shared-anchor");
+        Directory.CreateDirectory(anchor);
+        File.SetUnixFileMode(
+            anchor,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                | UnixFileMode.GroupWrite);
+        Action underShared = () => DaemonEndpointStore.WriteToken(
+            Path.Combine(anchor, "deep", "daemon.token"), token);
+        underShared.Should().Throw<UnauthorizedAccessException>();
+        Directory.Exists(Path.Combine(anchor, "deep")).Should().BeFalse();
+        Directory.EnumerateFileSystemEntries(anchor).Should().BeEmpty();
+    }
+
+    [Fact]
     public void Shared_or_insecure_existing_parent_is_refused_without_changing_mode_or_creating_files()
     {
         if (OperatingSystem.IsWindows())

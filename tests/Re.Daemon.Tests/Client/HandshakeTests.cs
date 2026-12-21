@@ -31,7 +31,12 @@ public sealed class HandshakeTests
 
         settings.CatalogGeneration.Should().Be("catalog-1");
         var hello = daemon.Hellos.Should().ContainSingle().Subject;
-        hello.Token.Should().Be(TestDaemon.TestToken);
+        hello.Token.Should().BeEmpty("the raw bearer token must never cross the handshake");
+        hello.ClientNonce.Should().HaveLength(DaemonHandshake.NonceHexLength);
+        DaemonHandshake.VerifyClientProof(
+            TestDaemon.TestToken,
+            hello.ClientNonce,
+            hello.ClientProof).Should().BeTrue();
         hello.ClientId.Should().Be("test-client");
         hello.ClientVersion.Should().Be("9.9.9");
         hello.WireVersion.Should().Be(DaemonWire.WireVersion);
@@ -44,6 +49,24 @@ public sealed class HandshakeTests
         hello.ExpectedCatalogDigest.Should().BeNull();
         hello.ExpectedTrustMode.Should().BeNull();
         hello.ResumeDaemonEpoch.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Handshake_rejects_a_server_that_cannot_prove_the_token()
+    {
+        await using var daemon = new TestDaemon();
+        daemon.HelloResponseFactory = hello =>
+            daemon.BuildHelloResponse(hello) with { ServerProof = new string('0', 64) };
+        await using var client = daemon.CreateClient();
+
+        var error = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.GetSettingsAsync().WaitAsync(Timeout));
+
+        error.Error.Code.Should().Be(DaemonErrorCodes.Unauthorized);
+        error.Message.Should().NotContain(TestDaemon.TestToken);
+        var status = await client.GetStatusAsync().WaitAsync(Timeout);
+        status.Listening.Should().BeTrue();
+        status.IncompatibleReason.Should().Be(DaemonErrorCodes.Unauthorized);
     }
 
     [Fact]

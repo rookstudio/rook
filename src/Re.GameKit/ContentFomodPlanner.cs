@@ -527,6 +527,23 @@ public static class ContentFomodPlanner
         return false;
     }
 
+    internal static string RecomputePlanHash(ContentFomodPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var flags = new HashSet<string>(
+            plan.Flags ?? [],
+            StringComparer.Ordinal);
+        var choices = plan.Choices
+            ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        return Hash(
+            plan.ModuleName,
+            plan.ArchiveSha256,
+            plan.Files ?? [],
+            plan.SelectedPlugins ?? [],
+            flags,
+            choices);
+    }
+
     private static string Hash(
         string moduleName,
         string archiveSha,

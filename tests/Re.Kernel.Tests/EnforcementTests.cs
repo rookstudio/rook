@@ -78,6 +78,21 @@ public class EnforcementTests
     }
 
     [Fact]
+    public async Task Inv01_ASealCoversDifferentlyCasedFilesystemTargets()
+    {
+        var broker = Broker(
+            new[] { "install" },
+            new[] { new Seal(Kind, "install/saves", "user-data") });
+
+        var refusal = broker.Validate(
+            Step(new Effect(Kind, "INSTALL/SAVES/world.dat", Write: true)));
+
+        refusal.Should().NotBeNull();
+        refusal!.Code.Should().Be("capability.sealed");
+        await Task.CompletedTask;
+    }
+
+    [Fact]
     public async Task Inv01_ASealedAreaStaysReadable()
     {
         // A seal forbids writing, not knowing: backup must be able to read what it may not change.

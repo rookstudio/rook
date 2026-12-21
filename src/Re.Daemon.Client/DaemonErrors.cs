@@ -19,6 +19,11 @@ internal static class DaemonErrors
         IReadOnlyDictionary<string, string>? details = null) =>
         From(new ApiError(DaemonErrorCodes.Unavailable, message, details));
 
+    internal static ApiException Unauthorized(
+        string message,
+        IReadOnlyDictionary<string, string>? details = null) =>
+        From(new ApiError(DaemonErrorCodes.Unauthorized, message, details));
+
     internal static ApiException ConnectionClosed(
         string message,
         IReadOnlyDictionary<string, string>? details = null) =>

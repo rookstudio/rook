@@ -1,8 +1,6 @@
 using System.Globalization;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Channels;
 using Re.Application.Api;
 using Re.Daemon.Protocol;
@@ -65,6 +63,8 @@ internal sealed class DaemonConnectionSession
     }
 
     internal HelloRequest? Hello => _hello;
+
+    internal bool AuthenticatedConnectionAdmitted { get; private set; }
 
     internal HelloResponse? HelloResponse => _helloResponse;
 
@@ -211,7 +211,11 @@ internal sealed class DaemonConnectionSession
                 await TryWriteHandshakeErrorAsync(0, exception.Error).ConfigureAwait(false);
                 return null;
             }
-            if (!IsValidToken(request.Token))
+            if (!string.IsNullOrEmpty(request.Token)
+                || !DaemonHandshake.VerifyClientProof(
+                    _server.Token,
+                    request.ClientNonce,
+                    request.ClientProof))
             {
                 await TryWriteHandshakeErrorAsync(
                     0,
@@ -235,6 +239,22 @@ internal sealed class DaemonConnectionSession
                     .ConfigureAwait(false);
                 return null;
             }
+            if (!_server.TryAdmitAuthenticatedConnection())
+            {
+                await TryWriteHandshakeErrorAsync(
+                    0,
+                    new ApiError(
+                        DaemonErrorCodes.Overloaded,
+                        "The daemon has reached its connection limit.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["maxConnections"] = _options.MaxConnections.ToString(
+                                CultureInfo.InvariantCulture),
+                        }))
+                    .ConfigureAwait(false);
+                return null;
+            }
+            AuthenticatedConnectionAdmitted = true;
             var response = _server.BuildHelloResponse(request, negotiatedMinor);
             await DaemonWireWriter.WriteFlushAsync(
                 _stream, DaemonFrameKind.Hello, 0, response, token).ConfigureAwait(false);
@@ -267,16 +287,6 @@ internal sealed class DaemonConnectionSession
             await TryWriteHandshakeErrorAsync(0, exception.Error).ConfigureAwait(false);
             return null;
         }
-    }
-
-    private bool IsValidToken(string? token)
-    {
-        if (string.IsNullOrEmpty(token))
-            return false;
-        var expected = Encoding.UTF8.GetBytes(_server.Token);
-        var actual = Encoding.UTF8.GetBytes(token);
-        return actual.Length == expected.Length
-            && CryptographicOperations.FixedTimeEquals(expected, actual);
     }
 
     private ApiError? ValidateHelloRequest(HelloRequest request, out int negotiatedMinor)

@@ -103,7 +103,15 @@ internal sealed class DaemonConnection : IAsyncDisposable
         var transportConnection = await ConnectTransportAsync(transport, options, ct)
             .ConfigureAwait(false);
         Stream? stream = transportConnection.Stream;
-        var request = template with { Token = transportConnection.Token };
+        var clientNonce = DaemonHandshake.NewNonce();
+        var request = template with
+        {
+            Token = string.Empty,
+            ClientNonce = clientNonce,
+            ClientProof = DaemonHandshake.ComputeClientProof(
+                transportConnection.Token,
+                clientNonce),
+        };
         try
         {
             using var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -142,7 +150,7 @@ internal sealed class DaemonConnection : IAsyncDisposable
                         connected: true);
             }
 
-            ValidateHello(request, response);
+            ValidateHello(request, response, transportConnection.Token);
             var catalogMismatch = !DaemonHandshake.MatchesExpectedCatalog(request, response);
             var epochMismatch = !DaemonHandshake.MatchesResumeEpoch(request, response);
             var connection = new DaemonConnection(stream, response);
@@ -773,8 +781,22 @@ internal sealed class DaemonConnection : IAsyncDisposable
         }
     }
 
-    private static void ValidateHello(HelloRequest request, HelloResponse response)
+    private static void ValidateHello(
+        HelloRequest request,
+        HelloResponse response,
+        string token)
     {
+        if (!DaemonHandshake.VerifyServerProof(
+                token,
+                request.ClientNonce,
+                response.ServerNonce,
+                response.ServerProof))
+        {
+            throw new DaemonConnectionException(
+                DaemonErrors.Unauthorized(
+                    "The daemon endpoint did not prove possession of the run token."),
+                connected: true);
+        }
         if (response.WireVersion != DaemonWire.WireVersion)
         {
             throw new DaemonConnectionException(

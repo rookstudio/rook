@@ -68,6 +68,31 @@ public sealed class HandshakeAndAuthTests
     }
 
     [Fact]
+    public async Task Handshake_rejects_a_legacy_raw_token_without_client_proof()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        var token = RawDaemonClient.ReadToken(fixture.EndpointPaths);
+        var legacy = new HelloRequest(
+            token,
+            DaemonWire.WireVersion,
+            ApplicationApiVersion.Major,
+            ApplicationApiVersion.Minor,
+            "legacy-client",
+            "1.0.0",
+            ModuleContract.Version.ToString(CultureInfo.InvariantCulture));
+
+        await using var raw = await RawDaemonClient.ConnectAsync(
+                fixture.EndpointPaths, legacy)
+            .WaitAsync(Timeout);
+
+        raw.Hello.Should().BeNull();
+        raw.HelloError.Should().NotBeNull();
+        raw.HelloError!.Code.Should().Be(DaemonErrorCodes.Unauthorized);
+        raw.HelloError.Details.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Handshake_version_module_and_capability_mismatches_return_typed_errors()
     {
         await using var fixture = await ServerFixture.CreateAsync();

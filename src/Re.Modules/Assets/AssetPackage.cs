@@ -365,14 +365,36 @@ public sealed class AssetPackageInstaller
     public bool Remove(string id)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        if (!IsSafeId(id))
+        {
+            throw Refusal(
+                AssetPackageErrorCodes.UnsafePath,
+                $"Asset package id '{id}' is not a safe directory name.");
+        }
+
+        var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_root));
+        var directory = Path.GetFullPath(Path.Combine(fullRoot, id));
+        if (!string.Equals(Path.GetDirectoryName(directory), fullRoot, PathComparison)
+            || PathComparer.Equals(directory, fullRoot))
+        {
+            throw Refusal(
+                AssetPackageErrorCodes.UnsafePath,
+                $"Asset package id '{id}' escapes the asset directory.");
+        }
+
         var gateKey = _root + "\0" + id;
         var gate = AssetLocks.GetOrAdd(gateKey, _ => new SemaphoreSlim(1, 1));
         gate.Wait();
         try
         {
-            var directory = Path.Combine(_root, id);
             if (!Directory.Exists(directory))
                 return false;
+            if (IsReparsePoint(directory))
+            {
+                throw Refusal(
+                    AssetPackageErrorCodes.UnsafePath,
+                    $"Asset package directory '{directory}' is a symbolic link or reparse point.");
+            }
             Directory.Delete(directory, recursive: true);
             DiagnosticAssetReceiptStore.Delete(_root, id);
             if (CurrentId() == id)
@@ -556,6 +578,12 @@ public sealed class AssetPackageInstaller
     private static AssetPackageManifest ReadManifest(string directory)
     {
         var path = Path.Combine(directory, AssetPackageManifest.FileName);
+        if (IsReparsePoint(directory) || IsReparsePoint(path))
+        {
+            throw Refusal(
+                AssetPackageErrorCodes.InvalidManifest,
+                $"Asset manifest '{path}' traverses a symbolic link or reparse point.");
+        }
         AssetPackageManifest? manifest;
         try
         {
@@ -760,13 +788,79 @@ public sealed class AssetPackageInstaller
 
     private static string Confined(string root, string relative)
     {
+        if (!PathSafety.TryRelative(relative, out var normalized))
+        {
+            throw Refusal(
+                AssetPackageErrorCodes.UnsafePath,
+                $"Asset entry '{relative}' is not a confined relative path.");
+        }
+
         var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        var path = Path.GetFullPath(Path.Combine(fullRoot, relative));
-        if (!path.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            throw Refusal(AssetPackageErrorCodes.UnsafePath,
+        if (IsReparsePoint(fullRoot))
+        {
+            throw Refusal(
+                AssetPackageErrorCodes.UnsafePath,
+                $"Asset root '{fullRoot}' is a symbolic link or reparse point.");
+        }
+
+        var path = Path.GetFullPath(Path.Combine(
+            fullRoot,
+            normalized.Replace('/', Path.DirectorySeparatorChar)));
+        if (PathComparer.Equals(path, fullRoot)
+            || !PathSafety.IsWithin(fullRoot, path))
+        {
+            throw Refusal(
+                AssetPackageErrorCodes.UnsafePath,
                 $"Asset entry '{relative}' escapes the package.");
+        }
+
+        var current = fullRoot;
+        foreach (var segment in normalized.Split('/'))
+        {
+            current = Path.Combine(current, segment);
+            if (IsReparsePoint(current))
+            {
+                throw Refusal(
+                    AssetPackageErrorCodes.UnsafePath,
+                    $"Asset entry '{relative}' traverses a symbolic link or reparse point.");
+            }
+        }
+
         return path;
     }
+
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            if (new FileInfo(path).LinkTarget is not null
+                || new DirectoryInfo(path).LinkTarget is not null)
+            {
+                return true;
+            }
+            if (!File.Exists(path) && !Directory.Exists(path))
+                return false;
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception exception) when (
+            exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception exception) when (
+            exception is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException)
+        {
+            return true;
+        }
+    }
+
+    private static readonly StringComparer PathComparer =
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal;
 
     private static bool IsSafeId(string id) =>
         id.Length is > 0 and <= 64

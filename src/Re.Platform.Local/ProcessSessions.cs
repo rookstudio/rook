@@ -352,6 +352,7 @@ internal sealed class LocalProcessSession : IProcessSession
 {
     private const int OutputLimit = 16 * 1024 * 1024;
     private static readonly TimeSpan StartTimeTolerance = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan DrainGrace = TimeSpan.FromSeconds(2);
 
     private readonly string _logRoot;
     private readonly string _logPath;
@@ -692,12 +693,38 @@ internal sealed class LocalProcessSession : IProcessSession
     private async Task CloseResourcesAsync()
     {
         if (_completion is { IsCompleted: true })
-        {
-            await _stdout.ConfigureAwait(false);
-            await _stderr.ConfigureAwait(false);
-        }
+            await DrainOutputAsync().ConfigureAwait(false);
         CloseResources();
     }
+
+    private async Task DrainOutputAsync()
+    {
+        try
+        {
+            await Task.WhenAll(_stdout, _stderr).WaitAsync(DrainGrace).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // A descendant inherited the pipes and may outlive the direct child. Keep the
+            // completed session result instead of waiting forever for EOF.
+            Observe(_stdout);
+            Observe(_stderr);
+        }
+        catch (Exception exception) when (
+            exception is IOException or ObjectDisposedException)
+        {
+            Observe(_stdout);
+            Observe(_stderr);
+        }
+    }
+
+    private static void Observe(Task task) =>
+        _ = task.ContinueWith(
+            static completed => _ = completed.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted
+                | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
     private void CloseResources()
     {
@@ -745,9 +772,9 @@ internal sealed class LocalProcessSession : IProcessSession
         try
         {
             await _process!.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            // Drain both pumps before closing the outcome so ReadOutputAsync sees the final tail.
-            await _stdout.ConfigureAwait(false);
-            await _stderr.ConfigureAwait(false);
+            // Drain both pumps before closing the outcome so ReadOutputAsync sees the final tail,
+            // but never wait forever on a pipe inherited by a still-running descendant.
+            await DrainOutputAsync().ConfigureAwait(false);
             if (_log is not null)
                 await FlushLogAsync(CancellationToken.None).ConfigureAwait(false);
 
@@ -883,8 +910,11 @@ internal sealed class LocalProcessSession : IProcessSession
             await _logGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                await _log.WriteAsync(text.AsMemory(), CancellationToken.None)
-                    .ConfigureAwait(false);
+                if (_log is not null)
+                {
+                    await _log.WriteAsync(text.AsMemory(), CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
             }
             finally
             {

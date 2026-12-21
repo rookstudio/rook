@@ -21,9 +21,11 @@ internal static class ProtocolTestData
     public static readonly IReadOnlyList<(DaemonStreamEvent Event, string Type)> StreamEvents =
         BuildStreamEvents();
 
-    public static HelloRequest HelloRequest() =>
-        new(
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    public static HelloRequest HelloRequest()
+    {
+        const string nonce = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        return new HelloRequest(
+            string.Empty,
             DaemonWire.WireVersion,
             ApplicationApiVersion.Major,
             ApplicationApiVersion.Minor,
@@ -34,7 +36,14 @@ internal static class ProtocolTestData
             "catalog-1",
             "digest-1",
             "permissive",
-            "epoch-1");
+            "epoch-1")
+        {
+            ClientNonce = nonce,
+            ClientProof = DaemonHandshake.ComputeClientProof(
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                nonce),
+        };
+    }
 
     public static HelloResponse HelloResponse() =>
         new(
@@ -56,7 +65,11 @@ internal static class ProtocolTestData
             DaemonLimits.MaxRetainedOperations,
             DaemonLimits.MaxConcurrentCallsPerConnection,
             DaemonLimits.MaxStreamsPerConnection,
-            false);
+            false)
+        {
+            ServerNonce = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+            ServerProof = new string('a', 64),
+        };
 
     public static DaemonStatusSnapshot StatusSnapshot() =>
         new(

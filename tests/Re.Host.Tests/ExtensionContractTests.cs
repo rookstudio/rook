@@ -76,7 +76,8 @@ public sealed class ExtensionContractTests
         string key,
         int priority = 0,
         string? descriptor = null,
-        ExtensionOperationHandler? handler = null) : TestPlugin
+        ExtensionOperationHandler? handler = null,
+        string? description = null) : TestPlugin
     {
         public PluginId Id { get; } = id;
 
@@ -86,7 +87,7 @@ public sealed class ExtensionContractTests
                 new ExtensionContractContribution(
                     descriptor ?? """{"name":"fixture.provider"}""",
                     handler ?? Handler()),
-                new ContributionMeta(priority, $"provider {key}") { Id = key });
+                new ContributionMeta(priority, description ?? $"provider {key}") { Id = key });
     }
 
     private sealed class WrongType : TestPlugin
@@ -390,6 +391,56 @@ public sealed class ExtensionContractTests
                 new ContributionMeta { Id = "dynamic-provider" });
             return Task.CompletedTask;
         }
+    }
+
+    [Fact]
+    public async Task ContractContribution_RejectsInvalidDescriptionAndOverlongDerivedId()
+    {
+        var owner = new Owner(Point);
+        var longDescriptionId = new PluginId("test.long-description");
+        var controlDescriptionId = new PluginId("test.control-description");
+        var longPluginId = new PluginId(new string('a', 120));
+        var badKeyId = new PluginId("test.bad-key-slash");
+        var host = await HostWith(
+            (Owner.Id, owner, TrustLevel.Trusted),
+            (longDescriptionId, new Provider(longDescriptionId, Point, "long-description",
+                description: new string('d', 513)), TrustLevel.Trusted),
+            (controlDescriptionId, new Provider(controlDescriptionId, Point, "control-description",
+                description: "bad\u0001description"), TrustLevel.Trusted),
+            (longPluginId, new Provider(longPluginId, Point, "provider", description: "ok"),
+                TrustLevel.Trusted),
+            (badKeyId, new Provider(badKeyId, Point, "bad/key", description: "ok"),
+                TrustLevel.Trusted));
+
+        var point = host.ExtensionContracts.Resolve(Point);
+        point.Contributions.Should().BeEmpty();
+        host.Diagnostics(longDescriptionId).Should().Contain(status =>
+            status.ReasonCode == "contract-description");
+        host.Diagnostics(controlDescriptionId).Should().Contain(status =>
+            status.ReasonCode == "contract-description");
+        host.Diagnostics(longPluginId).Should().Contain(status =>
+            status.ReasonCode == "contract-id");
+        host.Diagnostics(badKeyId).Should().Contain(status =>
+            status.ReasonCode == "contract-id");
+    }
+
+    [Fact]
+    public void PluginIdsMustBeBoundedAndSlashFree()
+    {
+        var host = new PluginHost(
+            new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+
+        foreach (var invalid in new[] { "acme/bad", " bad", new string('p', 129) })
+        {
+            var id = new PluginId(invalid);
+            var add = () => host.AddPlugin(
+                id, new Provider(id, Point, "provider"), TrustLevel.Trusted);
+            add.Should().Throw<ArgumentException>();
+        }
+
+        var valid = new PluginId("acme.valid-plugin");
+        host.AddPlugin(valid, new Provider(valid, Point, "provider"), TrustLevel.Trusted);
+        host.InstalledPlugins.Should().ContainSingle().Which.Id.Should().Be(valid);
     }
 
     private static async Task<PluginHost> HostWith(

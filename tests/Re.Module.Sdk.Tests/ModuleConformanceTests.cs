@@ -527,6 +527,260 @@ public sealed class ModuleConformanceTests
 
     private sealed record EmptyPayloadInput;
 
+    [Fact]
+    public void ValidContractPointAndContributionPassConformance()
+    {
+        var report = ModuleConformance.Inspect(new ValidContractModule());
+
+        report.IsValid.Should().BeTrue(string.Join("; ", report.Issues.Select(i => i.Message)));
+    }
+
+    [Fact]
+    public void MalformedContractDeclarationsAndPoliciesAreReported()
+    {
+        var report = ModuleConformance.Inspect(new BadContractDeclarationModule());
+
+        report.IsValid.Should().BeFalse();
+        report.Issues.Select(issue => issue.Code).Should().Contain(
+            "plugin.id-invalid",
+            "contract.point-id-invalid",
+            "contract.version-invalid",
+            "contract.operation-duplicate",
+            "contract.policy-invalid",
+            "contract.point-duplicate");
+    }
+
+    [Fact]
+    public void MalformedContractContributionsAreReported()
+    {
+        var report = ModuleConformance.Inspect(new BadContractContributionModule());
+
+        report.IsValid.Should().BeFalse();
+        report.Issues.Select(issue => issue.Code).Should().Contain(
+            "contract.contribution-id-invalid",
+            "contract.contribution-invalid",
+            "contract.contribution-handler-invalid",
+            "contract.contribution-descriptor-invalid",
+            "contract.contribution-description-invalid",
+            "contract.contribution-duplicate",
+            "contract.contribution-type-invalid");
+    }
+
+    private sealed class ValidContractModule : ILauncherModule
+    {
+        public string Id => "valid-contract";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Configure(IModuleConfiguration builder)
+        {
+            builder.AddPlugin(new PluginId("re.contract.owner"), new ValidContractOwnerPlugin());
+            builder.AddPlugin(new PluginId("re.contract.provider"), new ValidContractProviderPlugin());
+        }
+    }
+
+    private sealed class ValidContractOwnerPlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) =>
+            builder.DefineExtensionPoint(
+                new ExtensionPointContractDeclaration(
+                    new ExtensionPointContract(
+                        new ExtensionPointId("acme/extensions@1"),
+                        "acme/extension-contract@1",
+                        Version: 1,
+                        Digest: "sha256-fixture"),
+                    ["plan", "echo"]),
+                new ExtensionPointPolicy(
+                    Cardinality.Many,
+                    Ordering.Priority,
+                    OnConflict.AllHonored,
+                    MinimumTrust: TrustLevel.Unsigned,
+                    Wire: WireMode.Serializable));
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class ValidContractProviderPlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) =>
+            builder.Contribute(
+                new ExtensionPointId("acme/extensions@1"),
+                new ExtensionContractContribution(
+                    """{"name":"acme.planner"}""",
+                    (_, _, _) => ValueTask.FromResult(
+                        ExtensionOperationReply.Success("{}"u8.ToArray()))),
+                new ContributionMeta(10, "Acme planner") { Id = "planner" });
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class BadContractDeclarationModule : ILauncherModule
+    {
+        public string Id => "bad-contract-declarations";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Configure(IModuleConfiguration builder)
+        {
+            builder.AddPlugin(new PluginId("re.contract.bad"), new BadDeclarationPlugin());
+            builder.AddPlugin(new PluginId("bad/plugin"), new DuplicatePolicyPlugin());
+        }
+    }
+
+    private sealed class BadDeclarationPlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder)
+        {
+            builder.DefineExtensionPoint(
+                new ExtensionPointContractDeclaration(
+                    new ExtensionPointContract(
+                        new ExtensionPointId("acme/bad-ops@1"), "acme/bad", 1, null),
+                    ["plan", "plan"]),
+                new ExtensionPointPolicy());
+            builder.DefineExtensionPoint(
+                new ExtensionPointContractDeclaration(
+                    new ExtensionPointContract(
+                        new ExtensionPointId("acme/zero@1"), "acme/zero", 0, null),
+                    ["plan"]),
+                new ExtensionPointPolicy());
+            builder.DefineExtensionPoint(
+                new ExtensionPointContractDeclaration(
+                    new ExtensionPointContract(
+                        new ExtensionPointId("bad point id"), "acme/bad-point", 1, null),
+                    ["plan"]),
+                new ExtensionPointPolicy());
+            builder.DefineExtensionPoint(
+                new ExtensionPointContractDeclaration(
+                    new ExtensionPointContract(
+                        new ExtensionPointId("acme/dup@1"), "acme/dup", 1, null),
+                    ["plan"]),
+                new ExtensionPointPolicy());
+        }
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class DuplicatePolicyPlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) =>
+            builder.DefineExtensionPoint(
+                new ExtensionPointContractDeclaration(
+                    new ExtensionPointContract(
+                        new ExtensionPointId("acme/dup@1"), "acme/dup", 1, null),
+                    ["plan"]),
+                new ExtensionPointPolicy((Cardinality)99));
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class BadContractContributionModule : ILauncherModule
+    {
+        public string Id => "bad-contract-contributions";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Configure(IModuleConfiguration builder)
+        {
+            builder.AddPlugin(new PluginId("re.contract.owner"), new ValidContractOwnerPlugin());
+            builder.AddPlugin(new PluginId("re.contract.provider"), new BadContractProviderPlugin());
+            builder.AddPlugin(
+                new PluginId(new string('p', 120)), new LongContributionIdPlugin());
+        }
+    }
+
+    private sealed class BadContractProviderPlugin : IPlugin
+    {
+        private static readonly ExtensionPointId Point = new("acme/extensions@1");
+
+        public void Configure(IPluginBuilder builder)
+        {
+            builder.Contribute(
+                Point,
+                new ExtensionContractContribution(
+                    """{"ok":true}""",
+                    (_, _, _) => ValueTask.FromResult(
+                        ExtensionOperationReply.Success("{}"u8.ToArray()))),
+                new ContributionMeta { Id = "bad key" });
+            builder.Contribute(
+                Point,
+                new ExtensionContractContribution(
+                    """{"ok":true}""",
+                    null!),
+                new ContributionMeta { Id = "no-handler" });
+            builder.Contribute(
+                Point,
+                new ExtensionContractContribution(
+                    "{not-json",
+                    (_, _, _) => ValueTask.FromResult(
+                        ExtensionOperationReply.Success("{}"u8.ToArray()))),
+                new ContributionMeta { Id = "bad-descriptor" });
+            builder.Contribute(
+                Point,
+                new ExtensionContractContribution(
+                    """{"ok":true}""",
+                    (_, _, _) => ValueTask.FromResult(
+                        ExtensionOperationReply.Success("{}"u8.ToArray()))),
+                new ContributionMeta(0, new string('d', 513)) { Id = "long-description" });
+            builder.Contribute(
+                Point,
+                new ExtensionContractContribution(
+                    """{"ok":true}""",
+                    (_, _, _) => ValueTask.FromResult(
+                        ExtensionOperationReply.Success("{}"u8.ToArray()))),
+                new ContributionMeta { Id = "dup" });
+            builder.Contribute(
+                Point,
+                new ExtensionContractContribution(
+                    """{"ok":true}""",
+                    (_, _, _) => ValueTask.FromResult(
+                        ExtensionOperationReply.Success("{}"u8.ToArray()))),
+                new ContributionMeta { Id = "dup" });
+            builder.Contribute(Point, (ExtensionContractContribution)null!);
+            builder.Contribute(
+                Point,
+                new ExtensionContractContribution(
+                    """{"ok":true}""",
+                    (_, _, _) => ValueTask.FromResult(
+                        ExtensionOperationReply.Success("{}"u8.ToArray()))),
+                new ContributionMeta { Id = "bad/key" });
+            builder.Contribute<string>(Point, "wrong-type");
+        }
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class LongContributionIdPlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) =>
+            builder.Contribute(
+                new ExtensionPointId("acme/extensions@1"),
+                new ExtensionContractContribution(
+                    """{"ok":true}""",
+                    (_, _, _) => ValueTask.FromResult(
+                        ExtensionOperationReply.Success("{}"u8.ToArray()))),
+                new ContributionMeta { Id = "provider" });
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
     private sealed class NoPresenceModule : ILauncherModule
     {
         public string Id => "no-presence";

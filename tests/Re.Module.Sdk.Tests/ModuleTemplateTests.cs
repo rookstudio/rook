@@ -1,5 +1,9 @@
+using System.Text;
+using System.Text.Json;
 using FluentAssertions;
+using Re.Abi;
 using Re.Modules;
+using Re.Sample.ExternalModule;
 
 namespace Re.Module.Sdk.Tests;
 
@@ -237,12 +241,134 @@ public sealed class ModuleTemplateTests
                 .Should().Contain("kind: \"extension\"")
                 .And.Contain("sandbox.grants.json");
             File.Exists(Path.Combine(result.Root, "sandbox.grants.json")).Should().BeTrue();
+            File.Exists(Path.Combine(result.Root, "PluginContract.cs")).Should().BeTrue();
+            source.Should().Contain("DefineExtensionPoint")
+                .And.Contain("Contribute(")
+                .And.Contain("ExtensionContractContribution")
+                .And.NotContain("using Re.Host")
+                .And.NotContain("using Re.Cli");
         }
         finally
         {
             if (Directory.Exists(root))
                 TestDirectory.Delete(root);
         }
+    }
+
+    [Fact]
+    public void ExtensionScaffoldCarriesACompilableContractLaneExample()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        try
+        {
+            var contracts = CreateSdkWorkspace(root, includeTesting: true);
+            var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Plugin",
+                OutputDirectory: root,
+                ContractsProject: contracts,
+                Template: ModuleTemplateKind.Extension));
+
+            result.Files.Should().Contain(
+                path => path.EndsWith("PluginContract.cs", StringComparison.Ordinal));
+            var contract = File.ReadAllText(Path.Combine(result.Root, "PluginContract.cs"));
+            contract.Should().Contain("ExtensionPointContractDeclaration")
+                .And.Contain("ExtensionPointPolicy")
+                .And.Contain("WireMode.Serializable")
+                .And.Contain("ExtensionOperationReply")
+                .And.Contain("ExtensionContractRules.MaxRequestBytes")
+                .And.Contain("JsonDocumentOptions")
+                .And.NotContain("Re.Host")
+                .And.NotContain("Re.Cli");
+
+            var module = File.ReadAllText(Path.Combine(result.Root, "PluginModule.cs"));
+            module.Should().Contain("PluginContract.Declaration")
+                .And.Contain("PluginContract.Policy")
+                .And.Contain("PluginContract.HandleAsync")
+                .And.Contain("ExtensionContractContribution")
+                .And.Contain("ContributionMeta")
+                .And.NotContain("Re.Host");
+
+            var hostTest = File.ReadAllText(
+                Path.Combine(result.Root, "tests", "Acme.Plugin.Tests", "ModuleHostTests.cs"));
+            hostTest.Should().Contain("IExtensionContractRuntime")
+                .And.Contain("Resolve(PluginContract.Id)")
+                .And.Contain("TryGetSingle")
+                .And.Contain("InvokeAsync");
+
+            File.ReadAllText(Path.Combine(result.Root, "README.md"))
+                .Should().Contain("Contract extension point")
+                .And.Contain("PluginContract.cs")
+                .And.Contain("IExtensionContractRuntime");
+            File.ReadAllText(result.Project).Should().NotContain("Re.Host");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ExternalSampleContractLaneIsBoundedStrictJson()
+    {
+        ExtensionContractRules.IsValidPointId(ExternalContract.Id).Should().BeTrue();
+        ExtensionContractRules.IsValidName(ExternalContract.Contract.Id).Should().BeTrue();
+        ExtensionContractRules.IsValidDigest(ExternalContract.Contract.Digest).Should().BeTrue();
+        ExternalContract.Declaration.Contract.Should().Be(ExternalContract.Contract);
+        ExternalContract.Declaration.Operations.Should().Equal(ExternalContract.Operations);
+        ExternalContract.Operations.Should().NotBeEmpty()
+            .And.OnlyContain(operation => ExtensionContractRules.IsValidName(operation));
+        ExternalContract.Policy.Wire.Should().Be(WireMode.Serializable);
+        ExternalContract.Policy.MinimumTrust.Should().Be(TrustLevel.Unsigned);
+
+        using (var descriptor = JsonDocument.Parse(
+            ExternalContract.Descriptor,
+            new JsonDocumentOptions
+            {
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = 32,
+            }))
+        {
+            descriptor.RootElement.ValueKind.Should().Be(JsonValueKind.Object);
+            descriptor.RootElement.GetProperty("name").GetString().Should().Be("re.sample.external");
+        }
+
+        var echoed = await ExternalContract.HandleAsync(
+            ExternalContract.EchoOperation,
+            Encoding.UTF8.GetBytes("{\"name\":\"world\"}"),
+            CancellationToken.None);
+        echoed.Ok.Should().BeTrue(echoed.ErrorMessage ?? string.Empty);
+        Encoding.UTF8.GetString(echoed.Value.Span).Should().Be("{\"name\":\"world\"}");
+
+        var malformed = await ExternalContract.HandleAsync(
+            ExternalContract.EchoOperation,
+            Encoding.UTF8.GetBytes("{bad"),
+            CancellationToken.None);
+        malformed.Ok.Should().BeFalse();
+        malformed.ErrorCode.Should().Be("external.request-invalid");
+
+        var nonObject = await ExternalContract.HandleAsync(
+            ExternalContract.EchoOperation,
+            Encoding.UTF8.GetBytes("[]"),
+            CancellationToken.None);
+        nonObject.Ok.Should().BeFalse();
+        nonObject.ErrorCode.Should().Be("external.request-invalid");
+
+        var unknown = await ExternalContract.HandleAsync(
+            "missing",
+            Encoding.UTF8.GetBytes("{}"),
+            CancellationToken.None);
+        unknown.Ok.Should().BeFalse();
+        unknown.ErrorCode.Should().Be("external.operation-unknown");
+
+        var oversized = await ExternalContract.HandleAsync(
+            ExternalContract.EchoOperation,
+            new byte[ExtensionContractRules.MaxRequestBytes + 1],
+            CancellationToken.None);
+        oversized.Ok.Should().BeFalse();
+        oversized.ErrorCode.Should().Be("external.request-too-large");
     }
 
     [Fact]

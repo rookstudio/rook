@@ -245,7 +245,7 @@ public sealed class ContractValidationTests
     }
 
     [Theory]
-    [InlineData("\"schemaVersion\": 1", "\"schemaVersion\": 2", "*unsupported schemaVersion*")]
+    [InlineData("\"schemaVersion\": 1", "\"schemaVersion\": 3", "*unsupported schemaVersion*")]
     [InlineData("\"kind\": \"enum\"", "\"kind\": \"map\"", "*unsupported named type kind 'map'*")]
     [InlineData("\"type\": { \"kind\": \"bool\" }", "\"type\": { \"kind\": \"any\" }", "*unsupported type expression kind 'any'*")]
     [InlineData("\"effect\": \"pure\"", "\"effect\": \"magic\"", "*unsupported effect label*")]

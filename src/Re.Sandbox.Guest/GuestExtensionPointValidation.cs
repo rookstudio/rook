@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Re.Abi;
+using Re.Host;
 
 namespace Re.Sandbox.Guest;
 
@@ -10,6 +11,13 @@ internal static class GuestExtensionPointValidation
 {
     internal static string? ValidatePlugin(GuestPluginSnapshot plugin)
     {
+        if (plugin is null)
+            return "plugin snapshot is missing";
+        if (!ExtensionContractValidation.IsValidPluginId(
+                new PluginId(plugin.Id ?? string.Empty)))
+        {
+            return $"plugin id '{plugin.Id}' is not a bounded stable id";
+        }
         if (plugin.ContractPoints is null)
             return "plugin contract point declarations are missing";
         if (plugin.ContractContributions is null)
@@ -38,8 +46,11 @@ internal static class GuestExtensionPointValidation
         {
             if (contribution is null)
                 return "plugin contract contribution is missing";
-            if (ValidateContribution(contribution) is { } contributionError)
+            if (ValidateContributionForPlugin(plugin.Id ?? string.Empty, contribution)
+                is { } contributionError)
+            {
                 return contributionError;
+            }
             var key = contribution.Point + "\0" + contribution.Key;
             if (!contributionKeys.Add(key))
             {
@@ -53,11 +64,21 @@ internal static class GuestExtensionPointValidation
 
     internal static string? ValidateModule(IReadOnlyList<GuestPluginSnapshot> plugins)
     {
+        if (plugins is null)
+            return "module plugin snapshots are missing";
+        var pluginIds = new HashSet<string>(StringComparer.Ordinal);
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
         var totalPoints = 0;
         var totalContributions = 0;
         foreach (var plugin in plugins)
         {
+            if (plugin is null)
+                return "module declares a missing plugin snapshot";
+            if (ValidatePlugin(plugin) is { } pluginError)
+                return pluginError;
+            var pluginId = plugin.Id ?? string.Empty;
+            if (!pluginIds.Add(pluginId))
+                return $"module declares plugin id '{pluginId}' more than once";
             totalPoints += plugin.ContractPoints.Count;
             totalContributions += plugin.ContractContributions.Count;
             if (totalPoints > ExtensionContractRules.MaxPointsPerModule)
@@ -75,9 +96,9 @@ internal static class GuestExtensionPointValidation
                 if (owners.TryGetValue(declaration.Point, out var owner))
                 {
                     return $"contract point '{declaration.Point}' is declared by both plugin "
-                        + $"'{owner}' and plugin '{plugin.Id}'";
+                        + $"'{owner}' and plugin '{pluginId}'";
                 }
-                owners[declaration.Point] = plugin.Id;
+                owners[declaration.Point] = pluginId;
             }
         }
         return null;
@@ -137,21 +158,35 @@ internal static class GuestExtensionPointValidation
 
     internal static string? ValidateContribution(GuestContractContribution contribution)
     {
+        if (contribution is null)
+            return "contract contribution is missing";
         if (!ExtensionContractRules.IsValidPointId(
                 new ExtensionPointId(contribution.Point ?? string.Empty)))
         {
             return "contract contribution point id is not a bounded stable id";
         }
-        if (!ExtensionContractRules.IsValidName(contribution.Key))
+        if (!ExtensionContractValidation.IsValidContributionKey(contribution.Key))
             return $"contract contribution on '{contribution.Point}' has an invalid key";
-        if (contribution.Description is { } description
-            && (description.Length > 512 || GuestJson.HasControl(description)))
-        {
+        if (!ExtensionContractValidation.IsValidDescription(contribution.Description))
             return $"contract contribution '{contribution.Key}' has an invalid description";
-        }
         if (ValidateDescriptor(contribution.Descriptor, out var error) is false)
         {
             return $"contract contribution '{contribution.Key}' descriptor is invalid: {error}";
+        }
+        return null;
+    }
+
+    internal static string? ValidateContributionForPlugin(
+        string pluginId, GuestContractContribution contribution)
+    {
+        if (!ExtensionContractValidation.IsValidPluginId(new PluginId(pluginId ?? string.Empty)))
+            return $"contract contribution source plugin id '{pluginId}' is not a bounded stable id";
+        if (ValidateContribution(contribution) is { } error)
+            return error;
+        if (!ExtensionContractValidation.TryDeriveContributionId(
+                new PluginId(pluginId ?? string.Empty), contribution.Key, out _, out var idError))
+        {
+            return idError;
         }
         return null;
     }

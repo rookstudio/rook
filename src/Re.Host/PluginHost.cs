@@ -83,6 +83,11 @@ public sealed partial class PluginHost : IExtensionContractRuntime
     {
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentException.ThrowIfNullOrWhiteSpace(id.Value);
+        if (!ExtensionContractValidation.IsValidPluginId(id))
+        {
+            throw new ArgumentException(
+                $"Plugin id '{id.Value}' is not a bounded stable plugin id.", nameof(id));
+        }
         var registered = new RegisteredPlugin
         {
             Plugin = plugin,

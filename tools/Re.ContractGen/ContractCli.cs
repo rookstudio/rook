@@ -57,9 +57,13 @@ internal static class ContractCli
             var descriptor = schema.Descriptor is null
                 ? string.Empty
                 : $" descriptorDigest={ContractDescriptorGenerator.Digest(schema)}";
+            var extensionPoints = schema.ExtensionPoints.Count == 0
+                ? string.Empty
+                : $" extensionPoints={schema.ExtensionPoints.Count}";
             output.WriteLine(
                 $"schema OK: id={schema.Id} digest={schema.Digest} "
-                + $"types={schema.Types.Count} operations={schema.Operations.Count}{descriptor}");
+                + $"types={schema.Types.Count} operations={schema.Operations.Count}"
+                + $"{descriptor}{extensionPoints}");
             return 0;
         }
         catch (ContractSchemaException exception)

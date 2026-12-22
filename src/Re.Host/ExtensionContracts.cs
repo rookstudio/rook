@@ -10,6 +10,7 @@ namespace Re.Host;
 internal static class ExtensionContractValidation
 {
     private const int MaxJsonDepth = 32;
+    internal const int MaxDescriptionLength = 512;
 
     private static readonly JsonDocumentOptions DocumentOptions = new()
     {
@@ -88,10 +89,22 @@ internal static class ExtensionContractValidation
             reason = "contract contribution is missing";
             return false;
         }
-        if (!ExtensionContractRules.IsValidName(meta.Id))
+        if (!IsValidPluginId(source))
+        {
+            reasonCode = "contract-id";
+            reason = $"contract contribution source plugin id '{source.Value}' is not a bounded stable id";
+            return false;
+        }
+        if (!IsValidContributionKey(meta.Id))
         {
             reasonCode = "contract-id";
             reason = "contract contribution requires a bounded stable contribution key in metadata id";
+            return false;
+        }
+        if (!IsValidDescription(meta.Description))
+        {
+            reasonCode = "contract-description";
+            reason = $"contract contribution '{meta.Id}' has an invalid description";
             return false;
         }
         if (contribution.Handler is null)
@@ -107,8 +120,61 @@ internal static class ExtensionContractValidation
             reason = $"contract contribution '{meta.Id}' descriptor is invalid: {descriptorError}";
             return false;
         }
-        contributionId = ExtensionContractRules.ContributionId(source, meta.Id!);
+        if (!TryDeriveContributionId(source, meta.Id!, out contributionId, out var idError))
+        {
+            reasonCode = "contract-id";
+            reason = idError;
+            return false;
+        }
         reasonCode = string.Empty;
+        reason = string.Empty;
+        return true;
+    }
+
+    internal static bool IsValidPluginId(PluginId id) =>
+        ExtensionContractRules.IsValidName(id.Value)
+        && !id.Value.Contains('/');
+
+    internal static bool IsValidContributionKey(string? key) =>
+        ExtensionContractRules.IsValidName(key)
+        && !key!.Contains('/');
+
+    internal static bool IsValidDescription(string? description) =>
+        description is null
+        || (description.Length <= MaxDescriptionLength && !HasControl(description));
+
+    internal static bool HasControl(string value)
+    {
+        foreach (var character in value)
+        {
+            if (character == '\0' || char.IsControl(character))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool TryDeriveContributionId(
+        PluginId source, string key, out string contributionId, out string reason)
+    {
+        contributionId = string.Empty;
+        if (!IsValidPluginId(source))
+        {
+            reason = $"contribution source plugin id '{source.Value}' is not a bounded stable id";
+            return false;
+        }
+        if (!IsValidContributionKey(key))
+        {
+            reason = "contract contribution requires a bounded stable contribution key in metadata id";
+            return false;
+        }
+        var derived = ExtensionContractRules.ContributionId(source, key);
+        if (!ExtensionContractRules.IsValidName(derived))
+        {
+            reason = $"contract contribution '{key}' derives an invalid contribution id for plugin "
+                + $"'{source.Value}'";
+            return false;
+        }
+        contributionId = derived;
         reason = string.Empty;
         return true;
     }

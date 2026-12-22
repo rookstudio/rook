@@ -49,18 +49,32 @@ internal sealed partial class GuestModuleSession
         EnsureValidRequest(
             GuestContributionValidation.ValidateShareCaptureRequest(request),
             "share capture");
+        using var staging = new GuestShareStaging();
         var reply = await DispatchContributionAsync(
                 "share-capture",
                 new { index = game.Index, gameId = game.GameId, request },
+                ct,
+                staging: staging)
+            .ConfigureAwait(false);
+        var value = await RequireStagedContributionValueAsync(
+                reply,
+                staging,
+                "share capture",
+                ShareFailure,
                 ct)
             .ConfigureAwait(false);
-        var value = RequireContributionValue(reply, "share capture", ShareFailure);
         var capture = RequireStrictResult<ShareCapture>(value, "share capture");
         if (GuestContributionValidation.ValidateShareCapture(capture) is { } error)
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
                 $"The guest share capture result is invalid: {error}");
+        }
+        if (GuestShareStaging.ValidateCaptureAttachments(capture.Attachments) is { } attachmentError)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"The guest share capture result is invalid: {attachmentError}");
         }
         return capture;
     }
@@ -75,12 +89,22 @@ internal sealed partial class GuestModuleSession
         EnsureValidRequest(
             GuestContributionValidation.ValidateSharePreviewRequest(request),
             "share preview");
-        var reply = await DispatchContributionAsync(
+        using var staging = new GuestShareStaging();
+        var wire = await BuildSharePreviewWireAsync(game, request, staging, ct)
+            .ConfigureAwait(false);
+        var reply = await DispatchContributionElementAsync(
                 "share-preview",
-                new { index = game.Index, gameId = game.GameId, request },
+                wire,
+                ct,
+                staging: staging)
+            .ConfigureAwait(false);
+        var value = await RequireStagedContributionValueAsync(
+                reply,
+                staging,
+                "share preview",
+                ShareFailure,
                 ct)
             .ConfigureAwait(false);
-        var value = RequireContributionValue(reply, "share preview", ShareFailure);
         var preview = RequireStrictResult<SharePreview>(value, "share preview");
         if (GuestContributionValidation.ValidateSharePreview(preview) is { } error)
         {
@@ -101,12 +125,24 @@ internal sealed partial class GuestModuleSession
         EnsureValidRequest(
             GuestContributionValidation.ValidateShareApplyRequest(request),
             "share apply");
-        var reply = await DispatchContributionAsync(
+        using var staging = new GuestShareStaging();
+        var consent = GuestDispatchConsent.ForShareApply(request, Launch.Grants);
+        var wire = await BuildShareApplyWireAsync(game, request, staging, ct)
+            .ConfigureAwait(false);
+        var reply = await DispatchContributionElementAsync(
                 "share-apply",
-                new { index = game.Index, gameId = game.GameId, request },
+                wire,
+                ct,
+                consent: consent,
+                staging: staging)
+            .ConfigureAwait(false);
+        var value = await RequireStagedContributionValueAsync(
+                reply,
+                staging,
+                "share apply",
+                ShareFailure,
                 ct)
             .ConfigureAwait(false);
-        var value = RequireContributionValue(reply, "share apply", ShareFailure);
         var result = RequireStrictResult<ShareApplyResult>(value, "share apply");
         if (GuestContributionValidation.ValidateShareApplyResult(result) is { } error)
         {
@@ -306,16 +342,126 @@ internal sealed partial class GuestModuleSession
         return value.Value.GetBoolean();
     }
 
+    private async Task<JsonElement> BuildSharePreviewWireAsync(
+        GuestShareGameSummary game,
+        SharePreviewRequest request,
+        GuestShareStaging staging,
+        CancellationToken ct)
+    {
+        var inline = JsonSerializer.SerializeToElement(
+            new { index = game.Index, gameId = game.GameId, request },
+            ContributionSerializationOptions);
+        if (JsonSerializer.SerializeToUtf8Bytes(inline, ContributionSerializationOptions).Length
+            <= GuestContributionLimits.MaxContributionRequestBytes)
+        {
+            return inline;
+        }
+
+        var (profile, attachments) = await staging
+            .StageShareProfileAsync(request.Profile, ct)
+            .ConfigureAwait(false);
+        var compact = request with { Profile = profile };
+        var document = await StageShareDocumentAsync(compact, staging, ct).ConfigureAwait(false);
+        var metadata = new GuestShareRequestStaging(document, attachments);
+        var staged = JsonSerializer.SerializeToElement(
+            new
+            {
+                index = game.Index,
+                gameId = game.GameId,
+                request = (SharePreviewRequest?)null,
+                staging = metadata,
+            },
+            ContributionSerializationOptions);
+        EnsureStagedWireFits(staged, "share preview");
+        return staged;
+    }
+
+    private async Task<JsonElement> BuildShareApplyWireAsync(
+        GuestShareGameSummary game,
+        ShareApplyRequest request,
+        GuestShareStaging staging,
+        CancellationToken ct)
+    {
+        var inline = JsonSerializer.SerializeToElement(
+            new { index = game.Index, gameId = game.GameId, request },
+            ContributionSerializationOptions);
+        if (JsonSerializer.SerializeToUtf8Bytes(inline, ContributionSerializationOptions).Length
+            <= GuestContributionLimits.MaxContributionRequestBytes)
+        {
+            return inline;
+        }
+
+        var (profile, attachments) = await staging
+            .StageShareProfileAsync(request.Profile, ct)
+            .ConfigureAwait(false);
+        var compact = request with { Profile = profile };
+        var document = await StageShareDocumentAsync(compact, staging, ct).ConfigureAwait(false);
+        var metadata = new GuestShareRequestStaging(document, attachments);
+        var staged = JsonSerializer.SerializeToElement(
+            new
+            {
+                index = game.Index,
+                gameId = game.GameId,
+                request = (ShareApplyRequest?)null,
+                staging = metadata,
+            },
+            ContributionSerializationOptions);
+        EnsureStagedWireFits(staged, "share apply");
+        return staged;
+    }
+
+    private static async Task<GuestShareStageBlob> StageShareDocumentAsync<T>(
+        T request,
+        GuestShareStaging staging,
+        CancellationToken ct)
+        where T : class
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(
+            request,
+            request.GetType(),
+            ContributionSerializationOptions);
+        if (bytes.LongLength > GuestContributionLimits.MaxShareStagedDocumentBytes)
+        {
+            throw new GuestModuleFailure(
+                "request.invalid",
+                "The share request document exceeds the bounded staging size.");
+        }
+        return await staging.StageHostDocumentAsync(bytes, ct).ConfigureAwait(false);
+    }
+
+    private static void EnsureStagedWireFits(JsonElement staged, string subject)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(staged, ContributionSerializationOptions);
+        if (bytes.Length > GuestContributionLimits.MaxContributionRequestBytes)
+        {
+            throw new GuestModuleFailure(
+                "request.invalid",
+                $"The staged {subject} request exceeds the bounded size.");
+        }
+    }
+
     private async Task<GuestHostCallReply> DispatchContributionAsync(
         string kind,
         object request,
         CancellationToken ct,
-        GuestDispatchConsent? consent = null)
+        GuestDispatchConsent? consent = null,
+        GuestShareStaging? staging = null)
     {
         var requestElement = JsonSerializer.SerializeToElement(
             request,
             request.GetType(),
             ContributionSerializationOptions);
+        return await DispatchContributionElementAsync(kind, requestElement, ct, consent, staging)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<GuestHostCallReply> DispatchContributionElementAsync(
+        string kind,
+        JsonElement requestElement,
+        CancellationToken ct,
+        GuestDispatchConsent? consent = null,
+        GuestShareStaging? staging = null)
+    {
         var requestBytes = JsonSerializer.SerializeToUtf8Bytes(
             requestElement,
             ContributionSerializationOptions);
@@ -332,9 +478,22 @@ internal sealed partial class GuestModuleSession
                 ["request"] = requestElement,
             },
             ContributionSerializationOptions);
-        var terminal = await DispatchAsync(SandboxGuestOperations.Status, invocation, ct, consent)
+        var terminal = await DispatchAsync(SandboxGuestOperations.Status, invocation, ct, consent, staging)
             .ConfigureAwait(false);
         return ParseReply(terminal, kind);
+    }
+
+    private static async Task<JsonElement?> RequireStagedContributionValueAsync(
+        GuestHostCallReply reply,
+        GuestShareStaging staging,
+        string subject,
+        Func<GuestHostCallReply, Exception> failure,
+        CancellationToken ct)
+    {
+        var value = RequireContributionValue(reply, subject, failure);
+        return value is { } element
+            ? await staging.ResolveResultAsync(element, subject, ct).ConfigureAwait(false)
+            : null;
     }
 
     private static JsonElement? RequireContributionValue(

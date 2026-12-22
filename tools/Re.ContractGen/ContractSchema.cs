@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Re.Abi;
 
 namespace Re.ContractGen;
 
@@ -51,6 +52,15 @@ internal sealed record Operation(
 
 internal sealed record OperationLimits(int MaxInputBytes, int MaxOutputBytes, int MaxCalls);
 
+internal sealed record ExtensionPointOperation(string Name, string OperationId);
+
+internal sealed record ExtensionPointSpec(
+    string Point,
+    string Contract,
+    int Version,
+    string? Digest,
+    IReadOnlyList<ExtensionPointOperation> Operations);
+
 internal sealed record ContractSchema(
     int SchemaVersion,
     string Id,
@@ -62,7 +72,17 @@ internal sealed record ContractSchema(
     /// schema's digest separately.</summary>
     internal ContractDescriptorSpec? Descriptor { get; init; }
 
+    /// <summary>Optional v2 extension-point declaration. It is omitted from v1 canonical bytes so
+    /// existing v1 digests are unchanged; when present it contributes to the schema digest.</summary>
+    internal IReadOnlyList<ExtensionPointSpec> ExtensionPoints { get; init; } = [];
+
     internal const int CurrentSchemaVersion = 1;
+    internal const int ExtensionPointSchemaVersion = 2;
+    internal const int MaxSupportedSchemaVersion = 2;
+    internal const int MaxExtensionPoints = ExtensionContractRules.MaxPointsPerPlugin;
+    internal const int MaxExtensionPointOperations = ExtensionContractRules.MaxOperations;
+    internal const int MaxExtensionPointIdLength = ExtensionContractRules.MaxPointIdLength;
+    internal const int MaxExtensionPointNameLength = ExtensionContractRules.MaxNameLength;
     internal const int MaxSchemaBytes = 1_048_576;
     internal const int MaxTypes = 128;
     internal const int MaxOperations = 64;
@@ -104,10 +124,35 @@ internal sealed record ContractSchema(
             foreach (var operation in Operations)
                 WriteOperation(writer, operation);
             writer.WriteEndArray();
+            if (ExtensionPoints.Count > 0)
+            {
+                writer.WritePropertyName("extensionPoints");
+                writer.WriteStartArray();
+                foreach (var point in ExtensionPoints)
+                    WriteExtensionPoint(writer, point);
+                writer.WriteEndArray();
+            }
+
             writer.WriteEndObject();
         }
 
         return buffer.WrittenSpan.ToArray();
+    }
+
+    private static void WriteExtensionPoint(Utf8JsonWriter writer, ExtensionPointSpec point)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("point", point.Point);
+        writer.WriteString("contract", point.Contract);
+        writer.WriteNumber("version", point.Version);
+        if (point.Digest is not null)
+            writer.WriteString("digest", point.Digest);
+        writer.WritePropertyName("operations");
+        writer.WriteStartObject();
+        foreach (var operation in point.Operations)
+            writer.WriteString(operation.Name, operation.OperationId);
+        writer.WriteEndObject();
+        writer.WriteEndObject();
     }
 
     internal string Digest => Convert.ToHexStringLower(SHA256.HashData(CanonicalBytes()));

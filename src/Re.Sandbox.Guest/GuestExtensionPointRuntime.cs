@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Re.Abi;
+using Re.Host;
 
 namespace Re.Sandbox.Guest;
 
@@ -94,20 +95,26 @@ internal sealed class GuestExtensionPointRuntime : IExtensionContractRuntime
             {
                 if (contribution is null)
                     throw new GuestModuleLoadException("A local contract contribution is missing.");
-                if (string.IsNullOrWhiteSpace(contribution.PluginId)
-                    || contribution.PluginId.Length > 256
-                    || GuestJson.HasControl(contribution.PluginId))
+                var sourcePlugin = new PluginId(contribution.PluginId ?? string.Empty);
+                if (!ExtensionContractValidation.IsValidPluginId(sourcePlugin))
                 {
-                    throw new GuestModuleLoadException("A local contract contribution has an invalid plugin id.");
+                    throw new GuestModuleLoadException(
+                        "A local contract contribution has an invalid plugin id.");
                 }
                 var contributionPoint = contribution.Point ?? string.Empty;
                 if (!ExtensionContractRules.IsValidPointId(new ExtensionPointId(contributionPoint)))
                     throw new GuestModuleLoadException("A local contract contribution has an invalid point id.");
-                if (!ExtensionContractRules.IsValidName(contribution.Key))
+                if (!ExtensionContractValidation.IsValidContributionKey(contribution.Key))
                     throw new GuestModuleLoadException("A local contract contribution has an invalid key.");
+                if (!ExtensionContractValidation.TryDeriveContributionId(
+                        sourcePlugin, contribution.Key, out _, out _))
+                {
+                    throw new GuestModuleLoadException(
+                        "A local contract contribution has an invalid derived contribution id.");
+                }
                 if (contribution.Handler is null)
                     throw new GuestModuleLoadException("A local contract contribution has no handler.");
-                var key = ContributionKey(contribution.PluginId, contributionPoint, contribution.Key);
+                var key = ContributionKey(sourcePlugin.Value, contributionPoint, contribution.Key);
                 if (!contributions.TryAdd(key, contribution.Handler))
                 {
                     throw new GuestModuleLoadException(
@@ -128,9 +135,8 @@ internal sealed class GuestExtensionPointRuntime : IExtensionContractRuntime
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (string.IsNullOrWhiteSpace(request.PluginId)
-            || request.PluginId.Length > 256
-            || GuestJson.HasControl(request.PluginId))
+        var requestPluginId = new PluginId(request.PluginId ?? string.Empty);
+        if (!ExtensionContractValidation.IsValidPluginId(requestPluginId))
         {
             return ExtensionOperationReply.Failure(
                 "extension.request-invalid", "The provider plugin id is invalid.");
@@ -139,9 +145,15 @@ internal sealed class GuestExtensionPointRuntime : IExtensionContractRuntime
         if (!ExtensionContractRules.IsValidPointId(new ExtensionPointId(requestPoint)))
             return ExtensionOperationReply.Failure(
                 "extension.request-invalid", "The provider point id is invalid.");
-        if (!ExtensionContractRules.IsValidName(request.ContributionKey))
+        if (!ExtensionContractValidation.IsValidContributionKey(request.ContributionKey))
             return ExtensionOperationReply.Failure(
                 "extension.request-invalid", "The provider contribution key is invalid.");
+        if (!ExtensionContractValidation.TryDeriveContributionId(
+                requestPluginId, request.ContributionKey, out _, out _))
+        {
+            return ExtensionOperationReply.Failure(
+                "extension.request-invalid", "The provider contribution id is invalid.");
+        }
         if (!ExtensionContractRules.IsValidName(request.Operation))
             return ExtensionOperationReply.Failure(
                 "extension.operation-unknown", "The operation id is invalid.");
@@ -172,13 +184,13 @@ internal sealed class GuestExtensionPointRuntime : IExtensionContractRuntime
             points = _localPoints;
         }
 
-        var key = ContributionKey(request.PluginId, requestPoint, request.ContributionKey);
+        var key = ContributionKey(requestPluginId.Value, requestPoint, request.ContributionKey);
         if (!contributions.TryGetValue(key, out var handler) || handler is null)
         {
             return ExtensionOperationReply.Failure(
                 "extension.contribution-unknown",
                 $"The module declares no local contribution '{request.ContributionKey}' on point "
-                + $"'{requestPoint}' for plugin '{request.PluginId}'.");
+                + $"'{requestPoint}' for plugin '{requestPluginId.Value}'.");
         }
         if (points.TryGetValue(requestPoint, out var operations)
             && !operations.Contains(request.Operation, StringComparer.Ordinal))
@@ -448,14 +460,34 @@ internal sealed class GuestExtensionPointRuntime : IExtensionContractRuntime
                     "extension.resolve", "host.invalid-reply",
                     "The host contribution view is missing fields.");
             }
-            if (!ExtensionContractRules.IsValidName(contribution.ContributionId)
-                || string.IsNullOrWhiteSpace(contribution.Source)
-                || contribution.Source.Length > 256
-                || GuestJson.HasControl(contribution.Source))
+            var sourcePlugin = new PluginId(contribution.Source ?? string.Empty);
+            if (!ExtensionContractValidation.IsValidPluginId(sourcePlugin)
+                || !ExtensionContractRules.IsValidName(contribution.ContributionId)
+                || !ExtensionContractValidation.IsValidContributionKey(contribution.Meta.Id))
             {
                 throw new GuestHostCallException(
                     "extension.resolve", "host.invalid-reply",
                     "The host contribution view has an invalid identity.");
+            }
+            if (!ExtensionContractValidation.TryDeriveContributionId(
+                    sourcePlugin,
+                    contribution.Meta.Id!,
+                    out var derivedContributionId,
+                    out _)
+                || !string.Equals(
+                    derivedContributionId,
+                    contribution.ContributionId,
+                    StringComparison.Ordinal))
+            {
+                throw new GuestHostCallException(
+                    "extension.resolve", "host.invalid-reply",
+                    "The host contribution view has an invalid identity.");
+            }
+            if (!ExtensionContractValidation.IsValidDescription(contribution.Meta.Description))
+            {
+                throw new GuestHostCallException(
+                    "extension.resolve", "host.invalid-reply",
+                    "The host contribution view has an invalid description.");
             }
             if (!GuestExtensionPointValidation.ValidateDescriptor(
                     contribution.Descriptor, out var descriptorError))
@@ -470,7 +502,7 @@ internal sealed class GuestExtensionPointRuntime : IExtensionContractRuntime
             };
             contributions.Add(new ExtensionContractContributionView(
                 contribution.ContributionId,
-                new PluginId(contribution.Source),
+                sourcePlugin,
                 meta,
                 contribution.Descriptor));
         }
@@ -479,8 +511,12 @@ internal sealed class GuestExtensionPointRuntime : IExtensionContractRuntime
         foreach (var verdict in dto.Verdicts)
         {
             if (verdict is null
-                || string.IsNullOrWhiteSpace(verdict.Point)
-                || string.IsNullOrWhiteSpace(verdict.Source)
+                || !ExtensionContractRules.IsValidPointId(
+                    new ExtensionPointId(verdict.Point ?? string.Empty))
+                || !ExtensionContractValidation.IsValidPluginId(
+                    new PluginId(verdict.Source ?? string.Empty))
+                || (verdict.ContributionId is { } contributionId
+                    && !ExtensionContractRules.IsValidName(contributionId))
                 || !Enum.TryParse<ContributionVerdict>(
                     verdict.Verdict, ignoreCase: false, out var parsed)
                 || !Enum.IsDefined(parsed))
@@ -490,8 +526,8 @@ internal sealed class GuestExtensionPointRuntime : IExtensionContractRuntime
                     "The host point verdict view is invalid.");
             }
             verdicts.Add(new ContributionStatus(
-                new ExtensionPointId(verdict.Point),
-                new PluginId(verdict.Source),
+                new ExtensionPointId(verdict.Point ?? string.Empty),
+                new PluginId(verdict.Source ?? string.Empty),
                 parsed,
                 verdict.Reason)
             {

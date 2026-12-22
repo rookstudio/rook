@@ -1907,10 +1907,11 @@ internal sealed partial class GuestModuleSession
         string operation,
         JsonElement invocationSpec,
         CancellationToken ct,
-        GuestDispatchConsent? consent = null)
+        GuestDispatchConsent? consent = null,
+        GuestShareStaging? shareStaging = null)
     {
         EnsureStorageBudget();
-        var hostCalls = new GuestHostCalls(this, invocationSpec, consent);
+        var hostCalls = new GuestHostCalls(this, invocationSpec, consent, shareStaging);
         var request = new SandboxModuleDispatchRequest(ModuleId, operation)
         {
             Guest = Launch,
@@ -2081,7 +2082,8 @@ internal sealed partial class GuestModuleSession
     private sealed class GuestHostCalls(
         GuestModuleSession session,
         JsonElement invocationSpec,
-        GuestDispatchConsent? consent)
+        GuestDispatchConsent? consent,
+        GuestShareStaging? shareStaging)
     {
         private readonly string _invocationEnvelope = GuestHostReplyCodec.Serialize(
             new GuestHostCallReply(true, invocationSpec.Clone()));
@@ -2114,6 +2116,28 @@ internal sealed partial class GuestModuleSession
 
                 case "extension.invoke":
                     return session.HandleExtensionInvokeAsync(request.Arguments, consent, ct);
+
+                case GuestShareStagingProtocol.ReadOperation:
+                case GuestShareStagingProtocol.BeginOperation:
+                case GuestShareStagingProtocol.ChunkOperation:
+                case GuestShareStagingProtocol.CommitOperation:
+                    if (shareStaging is null)
+                    {
+                        return Task.FromResult(SandboxHostCallOutcome.Failure(
+                            "share.stage-inactive",
+                            "Share staging is not active for this dispatch."));
+                    }
+                    return shareStaging.HandleCallAsync(request.Operation, request.Arguments, ct);
+
+                case "external.handoff":
+                    if (consent is { IsShareApplyScoped: true }
+                        && consent.ValidateScopedExternalHandoff(request.Arguments) is { } refusal)
+                    {
+                        return Task.FromResult(SandboxHostCallOutcome.Failure(
+                            refusal.Code,
+                            refusal.Message));
+                    }
+                    return session._hostServices.HandleAsync(request, ct, consent);
 
                 default:
                     return session._hostServices.HandleAsync(request, ct, consent);

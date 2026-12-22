@@ -83,6 +83,32 @@ internal static class ContractIdentifiers
         return builder.ToString();
     }
 
+    /// <summary>Converts a bounded extension-contract name (letters, digits and any of
+    /// <c>._:@/-</c>) into a C# identifier fragment, treating every non-alphanumeric character
+    /// as a word separator. Callers prefix the result to guarantee a valid leading character.</summary>
+    internal static string ToIdentifier(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        var start = true;
+        foreach (var character in value)
+        {
+            if (character is (>= 'A' and <= 'Z')
+                or (>= 'a' and <= 'z')
+                or (>= '0' and <= '9'))
+            {
+                var digit = character is >= '0' and <= '9';
+                builder.Append(start && !digit ? char.ToUpperInvariant(character) : character);
+                if (!digit)
+                    start = false;
+                continue;
+            }
+
+            start = true;
+        }
+
+        return builder.ToString();
+    }
+
     internal static bool IsSchemaId(string value) =>
         value.Length is > 0 and <= ContractSchema.MaxSchemaIdLength && IsSegmentList(value);
 

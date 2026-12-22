@@ -236,10 +236,6 @@ internal static class PlatformComposition
             new BackupProductPlugin(paths, services.Require<IGameStatusRegistry>()),
             TrustLevel.Trusted);
         composition.AddPlugin(
-            LegacyRootImportProductPlugin.Id,
-            new LegacyRootImportProductPlugin(paths),
-            TrustLevel.Trusted);
-        composition.AddPlugin(
             RecipeFeedProductPlugin.Id,
             new RecipeFeedProductPlugin(
                 paths,

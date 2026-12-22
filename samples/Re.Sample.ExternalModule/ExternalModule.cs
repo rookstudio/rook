@@ -70,6 +70,13 @@ internal sealed class ExternalPlugin : IPlugin
 {
     public void Configure(IPluginBuilder builder)
     {
+        builder.DefineExtensionPoint(ExternalContract.Declaration, ExternalContract.Policy);
+        builder.Contribute(
+            ExternalContract.Id,
+            new ExtensionContractContribution(
+                ExternalContract.Descriptor,
+                ExternalContract.HandleAsync),
+            new ContributionMeta(0, "External sample contract provider") { Id = "example-provider" });
         builder.AddCommand<HelloCommand, HelloInput, ProductCommandResult>();
     }
 

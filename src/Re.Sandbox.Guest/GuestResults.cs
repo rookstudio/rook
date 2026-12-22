@@ -508,6 +508,23 @@ public static class GuestContributionLimits
 
     /// <summary>Maximum serialized inner request bytes for a contribution invocation.</summary>
     public const int MaxContributionRequestBytes = 48 * 1024;
+
+    /// <summary>Maximum bytes one share attachment may carry. Matches the share profile codec
+    /// limit so staging never accepts bytes the durable transport would refuse.</summary>
+    public const int MaxShareAttachmentBytes = 16 * 1024 * 1024;
+
+    /// <summary>Maximum total raw bytes all attachments in one share document may carry.</summary>
+    public const long MaxShareAttachmentsBytes = 24L * 1024 * 1024;
+
+    /// <summary>Maximum base64 characters one inline or staged attachment payload may carry.</summary>
+    public const int MaxShareAttachmentBase64Length =
+        ((MaxShareAttachmentBytes + 2) / 3) * 4;
+
+    /// <summary>Maximum UTF-8 bytes one staged share request document or result may carry.</summary>
+    public const int MaxShareStagedDocumentBytes = 32 * 1024 * 1024;
+
+    /// <summary>Maximum raw bytes one share staging host-call chunk may carry.</summary>
+    public const int MaxShareStageChunkBytes = 24 * 1024;
 }
 
 /// <summary>One dynamic status provider descriptor in the registration snapshot. The index is

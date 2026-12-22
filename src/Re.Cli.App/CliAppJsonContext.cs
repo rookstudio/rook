@@ -17,7 +17,6 @@ namespace Re.Cli.App;
 [JsonSerializable(typeof(TrustRotationPayload))]
 [JsonSerializable(typeof(PlayStatsSharePayload))]
 [JsonSerializable(typeof(PlayStatsRepairPayload))]
-[JsonSerializable(typeof(ProfileImportPayload))]
 [JsonSerializable(typeof(LauncherUpdateRollbackView))]
 [JsonSerializable(typeof(DesktopUpdateView))]
 [JsonSerializable(typeof(DesktopUpdateApplyView))]

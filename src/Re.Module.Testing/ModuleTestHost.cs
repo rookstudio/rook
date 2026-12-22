@@ -833,7 +833,12 @@ public sealed class ModuleTestHost : IAsyncDisposable
 
         // The host exists before module registration so the workflows a module imports are real
         // and share its event bus, store and kernel workspace.
-        var host = new PluginHost(store, events, jobs, secrets, prompt: prompt);
+        var extensionContracts = services.Find<IExtensionContractRuntime>();
+        var host = new PluginHost(
+            store, events, jobs, secrets, prompt: prompt,
+            extensionContracts: extensionContracts);
+        if (extensionContracts is null)
+            services.Provide<IExtensionContractRuntime>(host.ExtensionContracts);
         var reconciliation = services.Find<ReconciliationWorkflow>()
             ?? new ReconciliationWorkflow(host, workspace);
         if (services.Find<ReconciliationWorkflow>() is null)

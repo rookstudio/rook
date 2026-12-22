@@ -166,6 +166,8 @@ cat >"$root/sdk-consumer/Consumer.csproj" <<EOF
 </Project>
 EOF
 cat >"$root/sdk-consumer/SdkConsumer.cs" <<'EOF'
+using System.Text;
+using System.Text.Json;
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Module.Sdk;
@@ -178,13 +180,92 @@ public sealed class ThinModule : ILauncherModule
 {
     public string Id => "sdk.consumer.thin";
     public IReadOnlyList<ModuleCommandGroup> Groups => [new("sdk", "Thin SDK consumer")];
-    public void Configure(IModuleConfiguration configuration) { }
+    public void Configure(IModuleConfiguration configuration) =>
+        configuration.AddPlugin(new PluginId("sdk.consumer"), new ThinPlugin());
+}
+
+internal sealed class ThinPlugin : IPlugin
+{
+    public void Configure(IPluginBuilder builder)
+    {
+        builder.DefineExtensionPoint(
+            new ExtensionPointContractDeclaration(
+                new ExtensionPointContract(
+                    new ExtensionPointId("sdk/consumer@1"),
+                    "sdk/consumer-contract@1",
+                    Version: 1),
+                ["echo"]),
+            new ExtensionPointPolicy(
+                Cardinality.Many,
+                Ordering.Priority,
+                OnConflict.AllHonored,
+                MinimumTrust: TrustLevel.Unsigned,
+                Wire: WireMode.Serializable));
+        builder.Contribute(
+            new ExtensionPointId("sdk/consumer@1"),
+            new ExtensionContractContribution(
+                "{\"name\":\"sdk.consumer\",\"kind\":\"example\"}",
+                HandleAsync),
+            new ContributionMeta(0, "Thin SDK consumer provider") { Id = "example-provider" });
+    }
+
+    public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+        Task.CompletedTask;
+
+    public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+
+    private static ValueTask<ExtensionOperationReply> HandleAsync(
+        string operation,
+        ReadOnlyMemory<byte> request,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!string.Equals(operation, "echo", StringComparison.Ordinal))
+        {
+            return ValueTask.FromResult(ExtensionOperationReply.Failure(
+                "sdk.operation-unknown", "Unknown operation."));
+        }
+        try
+        {
+            using var document = JsonDocument.Parse(request, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = 32,
+            });
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return ValueTask.FromResult(ExtensionOperationReply.Failure(
+                    "sdk.request-invalid", "Expected a JSON object."));
+            }
+        }
+        catch (JsonException)
+        {
+            return ValueTask.FromResult(ExtensionOperationReply.Failure(
+                "sdk.request-invalid", "Expected strict JSON."));
+        }
+        return ValueTask.FromResult(ExtensionOperationReply.Success(request));
+    }
 }
 
 public static class ContractProbe
 {
     public static string Version => ModuleContract.Version.ToString();
     public static IReadOnlyList<ModuleCommandGroup> Groups => [new("sdk", "Thin SDK consumer")];
+
+    public static IExtensionContractPoint Resolve(IExtensionContractRuntime runtime) =>
+        runtime.Resolve(new ExtensionPointId("sdk/consumer@1"));
+
+    public static ValueTask<ExtensionOperationReply> InvokeAsync(
+        IExtensionContractRuntime runtime,
+        string contributionId,
+        CancellationToken ct = default) =>
+        runtime.InvokeAsync(
+            new ExtensionPointId("sdk/consumer@1"),
+            contributionId,
+            "echo",
+            Encoding.UTF8.GetBytes("{\"name\":\"sdk\"}"),
+            ct);
 }
 EOF
 
@@ -229,8 +310,37 @@ public sealed class ContractsModule : ILauncherModule
 
 internal sealed class ContractsPlugin : IPlugin
 {
-    public void Configure(IPluginBuilder builder) =>
+    public void Configure(IPluginBuilder builder)
+    {
+        builder.DefineExtensionPoint(
+            new ExtensionPointContractDeclaration(
+                new ExtensionPointContract(
+                    new ExtensionPointId("contracts/example@1"),
+                    "contracts/example-contract@1",
+                    Version: 1),
+                ["echo"]),
+            new ExtensionPointPolicy(
+                Cardinality.Many,
+                Ordering.Priority,
+                OnConflict.AllHonored,
+                MinimumTrust: TrustLevel.Unsigned,
+                Wire: WireMode.Serializable));
+        builder.Contribute(
+            new ExtensionPointId("contracts/example@1"),
+            new ExtensionContractContribution(
+                "{\"name\":\"contracts.consumer\",\"kind\":\"example\"}",
+                (operation, request, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    return ValueTask.FromResult(
+                        string.Equals(operation, "echo", StringComparison.Ordinal)
+                            ? ExtensionOperationReply.Success(request)
+                            : ExtensionOperationReply.Failure(
+                                "contracts.operation-unknown", "Unknown operation."));
+                }),
+            new ContributionMeta(0, "Contracts consumer provider") { Id = "example-provider" });
         builder.AddCommand<HelloCommand, HelloInput, ProductCommandResult>();
+    }
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
 }

@@ -16,14 +16,17 @@ internal static class ContractCodeGenerator
     internal static IReadOnlyList<GeneratedFile> Render(ContractSchema schema)
     {
         var digest = schema.Digest;
-        return
-        [
-            new GeneratedFile(TypesFileName, RenderTypes(schema, digest)),
-            new GeneratedFile(JsonContextFileName, RenderJsonContext(schema, digest)),
-            new GeneratedFile(HandlersFileName, RenderHandlers(schema, digest)),
-            new GeneratedFile(ClientsFileName, RenderClients(schema, digest)),
-            new GeneratedFile(TestBrokerFileName, RenderTestBroker(schema, digest)),
-        ];
+        var files = new List<GeneratedFile>
+        {
+            new(TypesFileName, RenderTypes(schema, digest)),
+            new(JsonContextFileName, RenderJsonContext(schema, digest)),
+            new(HandlersFileName, RenderHandlers(schema, digest)),
+            new(ClientsFileName, RenderClients(schema, digest)),
+            new(TestBrokerFileName, RenderTestBroker(schema, digest)),
+        };
+        if (schema.ExtensionPoints.Count > 0)
+            files.Add(ExtensionPointContractGenerator.Render(schema, digest));
+        return files;
     }
 
     internal static void Write(ContractSchema schema, string outputDirectory)
@@ -584,14 +587,14 @@ internal static class ContractCodeGenerator
         _ => throw new ContractSchemaException("unsupported named type"),
     };
 
-    private static string OperationClassName(string operationId)
+    internal static string OperationClassName(string operationId)
     {
         if (!ContractIdentifiers.TryParseOperationId(operationId, out var operationName))
             throw new ContractSchemaException($"noncanonical operation id '{operationId}'");
         return ContractIdentifiers.ToPascal(operationName);
     }
 
-    private static string GeneratedNamespace(ContractSchema schema)
+    internal static string GeneratedNamespace(ContractSchema schema)
     {
         var builder = new StringBuilder("Re.Generated");
         foreach (var segment in schema.Id.Split('.', StringSplitOptions.RemoveEmptyEntries))

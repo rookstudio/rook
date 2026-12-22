@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Product;
@@ -461,5 +463,248 @@ public sealed class GuestContributionForwardingRuntimeTests
             await runtime.InvokeAttachmentSuspendJsonAsync(
                 """{"index":0,"pluginId":"fixture.other"}"""),
             "request.invalid");
+    }
+
+    [Fact]
+    public async Task StagedShareRequest_RehydratesAttachmentDataAndRejectsChecksumMismatch()
+    {
+        using var temp = new TempRoot();
+        var config = TestSupport.Config(
+            temp,
+            entry: "Re.Sandbox.Guest.Fixture.ShareStagingFixtureModule",
+            moduleId: "fixture-share-staging");
+        var blob = Encoding.UTF8.GetBytes("staged-attachment-bytes");
+        var blobSha = Convert.ToHexStringLower(SHA256.HashData(blob));
+        var profile = new ShareProfileDocument(
+            2,
+            "staged-profile",
+            "Staged Profile",
+            null,
+            null,
+            "eco:fixture-share-staging",
+            "Fixture Share Staging",
+            1,
+            "staged-revision",
+            DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch,
+            new ShareGamePayload("fixture.share-staging", "{\"ok\":true}"),
+            [
+                new ShareAttachment(
+                    "fixture/staged.json",
+                    blobSha,
+                    blob.LongLength,
+                    Data: null),
+            ],
+            [],
+            blob.LongLength);
+        var document = new SharePreviewRequest(profile, null, Replace: false);
+        var documentBytes = JsonSerializer.SerializeToUtf8Bytes(document, TestSupport.Json);
+        var documentSha = Convert.ToHexStringLower(SHA256.HashData(documentBytes));
+        var stagedWire = new
+        {
+            index = 0,
+            gameId = "eco:fixture-share-staging",
+            request = (SharePreviewRequest?)null,
+            staging = new
+            {
+                document = new { sha256 = documentSha, size = documentBytes.LongLength },
+                attachments = new[]
+                {
+                    new { index = 0, sha256 = blobSha, size = blob.LongLength },
+                },
+            },
+        };
+
+        var transport = new FakeHostTransport();
+        AddStagedReadHandlers(
+            transport,
+            new Dictionary<string, byte[]>(StringComparer.Ordinal)
+            {
+                [documentSha] = documentBytes,
+                [blobSha] = blob,
+            });
+        await using (var runtime = await GuestModuleRuntime.StartAsync(
+                         config.ToJson(),
+                         transport))
+        {
+            var preview = TestSupport.SuccessValue(
+                await runtime.InvokeSharePreviewJsonAsync(
+                    JsonSerializer.Serialize(stagedWire, TestSupport.Json)));
+            var summary = preview.GetProperty("summary").GetString()!;
+            summary.Should().Contain(
+                $"attachments=fixture/staged.json:{blob.LongLength}:{blobSha[..12]}");
+            summary.Should().Contain("payload=11");
+        }
+
+        var tamperedTransport = new FakeHostTransport();
+        AddStagedReadHandlers(
+            tamperedTransport,
+            new Dictionary<string, byte[]>(StringComparer.Ordinal)
+            {
+                [documentSha] = documentBytes,
+                [blobSha] = Encoding.UTF8.GetBytes("tampered-attachment-byte"),
+            });
+        await using (var runtime = await GuestModuleRuntime.StartAsync(
+                         config.ToJson(),
+                         tamperedTransport))
+        {
+            TestSupport.ShouldFail(
+                await runtime.InvokeSharePreviewJsonAsync(
+                    JsonSerializer.Serialize(stagedWire, TestSupport.Json)),
+                "request.invalid");
+        }
+    }
+
+    [Fact]
+    public async Task LargeShareCaptureResultStagesChunksAndReturnsVerifiedMarker()
+    {
+        using var temp = new TempRoot();
+        var config = TestSupport.Config(
+            temp,
+            entry: "Re.Sandbox.Guest.Fixture.ShareStagingFixtureModule",
+            moduleId: "fixture-share-staging");
+        var transport = new FakeHostTransport();
+        var uploaded = new MemoryStream();
+        string? uploadSha = null;
+        long uploadSize = -1;
+        transport.On("share.stage.begin", arguments =>
+        {
+            using var request = JsonDocument.Parse(arguments);
+            uploadSha = request.RootElement.GetProperty("sha256").GetString();
+            uploadSize = request.RootElement.GetProperty("size").GetInt64();
+            return SuccessReply(null);
+        });
+        transport.On("share.stage.chunk", arguments =>
+        {
+            using var request = JsonDocument.Parse(arguments);
+            var root = request.RootElement;
+            root.GetProperty("sha256").GetString().Should().Be(uploadSha);
+            root.GetProperty("offset").GetInt64().Should().Be(uploaded.Length);
+            var chunk = Convert.FromBase64String(root.GetProperty("data").GetString()!);
+            chunk.Length.Should().BeLessThanOrEqualTo(
+                GuestContributionLimits.MaxShareStageChunkBytes);
+            uploaded.Write(chunk);
+            return SuccessReply(null);
+        });
+        transport.On("share.stage.commit", arguments =>
+        {
+            using var request = JsonDocument.Parse(arguments);
+            request.RootElement.GetProperty("sha256").GetString().Should().Be(uploadSha);
+            var bytes = uploaded.ToArray();
+            bytes.LongLength.Should().Be(uploadSize);
+            Convert.ToHexStringLower(SHA256.HashData(bytes)).Should().Be(uploadSha);
+            return SuccessReply(new { size = bytes.LongLength });
+        });
+
+        var captureRequest = new ShareCaptureRequest(
+            new ShareLocalTarget(
+                "eco:fixture-share-staging",
+                "Fixture Share Staging",
+                "fixture-target",
+                "Fixture Target",
+                "1.0",
+                "fixture detail",
+                1),
+            "large",
+            null,
+            null,
+            IncludeUserFiles: false);
+        await using (var runtime = await GuestModuleRuntime.StartAsync(
+                         config.ToJson(),
+                         transport))
+        {
+            var marker = TestSupport.SuccessValue(
+                await runtime.InvokeShareCaptureJsonAsync(JsonSerializer.Serialize(
+                    new { index = 0, gameId = "eco:fixture-share-staging", request = captureRequest },
+                    TestSupport.Json)));
+            var staged = marker.GetProperty("stagedShareResult");
+            staged.GetProperty("schemaVersion").GetInt32().Should().Be(1);
+            staged.GetProperty("sha256").GetString().Should().Be(uploadSha);
+            staged.GetProperty("size").GetInt64().Should().Be(uploadSize);
+        }
+
+        var uploadedCapture = JsonSerializer.Deserialize<ShareCapture>(
+            uploaded.ToArray(),
+            TestSupport.Json)!;
+        var attachment = uploadedCapture.Attachments.Should().ContainSingle().Subject;
+        attachment.Path.Should().Be("fixture/large.dat");
+        attachment.Size.Should().Be(160 * 1024);
+        Convert.FromBase64String(attachment.Data!).LongLength.Should().Be(160 * 1024);
+    }
+
+    [Fact]
+    public async Task ShareRequests_StillRejectInnerRequestsOverTheEnvelopeBound()
+    {
+        using var temp = new TempRoot();
+        var config = TestSupport.Config(
+            temp,
+            entry: "Re.Sandbox.Guest.Fixture.ShareStagingFixtureModule",
+            moduleId: "fixture-share-staging");
+        await using var runtime = await GuestModuleRuntime.StartAsync(
+            config.ToJson(),
+            new FakeHostTransport());
+        var blob = new byte[40 * 1024];
+        var profile = new ShareProfileDocument(
+            2,
+            "oversized-inline",
+            "Oversized Inline",
+            null,
+            null,
+            "eco:fixture-share-staging",
+            "Fixture Share Staging",
+            1,
+            "staged-revision",
+            DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch,
+            new ShareGamePayload("fixture.share-staging", "{}"),
+            [
+                new ShareAttachment(
+                    "fixture/oversized.dat",
+                    Convert.ToHexStringLower(SHA256.HashData(blob)),
+                    blob.LongLength,
+                    Convert.ToBase64String(blob)),
+            ],
+            [],
+            blob.LongLength);
+        var request = JsonSerializer.Serialize(new
+        {
+            index = 0,
+            gameId = "eco:fixture-share-staging",
+            request = new SharePreviewRequest(profile, null, Replace: false),
+        }, TestSupport.Json);
+        request.Length.Should().BeGreaterThan(GuestContributionLimits.MaxContributionRequestBytes);
+        TestSupport.ShouldFail(
+            await runtime.InvokeSharePreviewJsonAsync(request),
+            "request.invalid");
+    }
+
+    private static void AddStagedReadHandlers(
+        FakeHostTransport transport,
+        IReadOnlyDictionary<string, byte[]> blobs)
+    {
+        transport.On("share.stage.read", arguments =>
+        {
+            using var request = JsonDocument.Parse(arguments);
+            var sha = request.RootElement.GetProperty("sha256").GetString()!;
+            var offset = request.RootElement.GetProperty("offset").GetInt64();
+            var bytes = blobs[sha];
+            var length = (int)Math.Min(
+                GuestContributionLimits.MaxShareStageChunkBytes,
+                bytes.LongLength - offset);
+            var chunk = bytes.AsSpan((int)offset, length).ToArray();
+            return SuccessReply(new
+            {
+                data = Convert.ToBase64String(chunk),
+                more = offset + length < bytes.LongLength,
+            });
+        });
+    }
+
+    private static string SuccessReply(object? value)
+    {
+        JsonElement? element = value is null
+            ? null
+            : JsonSerializer.SerializeToElement(value, value.GetType(), TestSupport.Json);
+        return GuestHostReplyCodec.Serialize(new GuestHostCallReply(true, element));
     }
 }

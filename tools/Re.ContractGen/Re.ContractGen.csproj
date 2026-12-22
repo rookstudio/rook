@@ -15,4 +15,7 @@
     <Compile Include="..\..\src\Re.Modules\CanonicalModuleDescriptor.cs"
              Link="Shared\CanonicalModuleDescriptor.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+  </ItemGroup>
 </Project>

@@ -1,14 +1,20 @@
 using System.Text.Json;
+using Re.Abi;
 
 namespace Re.ContractGen;
 
 internal static class ContractSchemaParser
 {
-    private static readonly string[] SchemaFields = ["schemaVersion", "id", "types", "operations", "descriptor"];
+    private static readonly string[] SchemaFields =
+        ["schemaVersion", "id", "types", "operations", "descriptor", "extensionPoints"];
     private static readonly string[] NamedTypeFields = ["kind", "name", "fields", "values"];
     private static readonly string[] RecordFieldFields = ["name", "type"];
     private static readonly string[] OperationFields = ["id", "input", "output", "effect", "access", "limits"];
     private static readonly string[] LimitFields = ["maxInputBytes", "maxOutputBytes", "maxCalls"];
+    private static readonly string[] ExtensionPointFields =
+        ["point", "contract", "version", "digest", "operations"];
+    private static readonly string[] GeneratedExtensionTypeNames =
+        [ExtensionPointContractGenerator.PointsClassName, ExtensionPointContractGenerator.ExceptionClassName];
     private static readonly string[] TypeExprFields =
     [
         "kind",
@@ -120,10 +126,14 @@ internal static class ContractSchemaParser
             int.MinValue,
             int.MaxValue,
             "schemaVersion");
-        if (version != ContractSchema.CurrentSchemaVersion)
+        if (version < ContractSchema.CurrentSchemaVersion
+            || version > ContractSchema.MaxSupportedSchemaVersion)
             throw Error(
                 "schema.schemaVersion",
-                $"unsupported schemaVersion {version}; expected {ContractSchema.CurrentSchemaVersion}");
+                $"unsupported schemaVersion {version}; expected {ContractSchema.CurrentSchemaVersion} "
+                + $"or {ContractSchema.ExtensionPointSchemaVersion}");
+        if (version == ContractSchema.CurrentSchemaVersion && root.ContainsKey("extensionPoints"))
+            throw Error("schema", "unknown field 'extensionPoints'");
         var id = StringValue(Required(root, "schema", "id"), "schema.id", ContractSchema.MaxSchemaIdLength);
         if (!ContractIdentifiers.IsSchemaId(id))
             throw Error("schema.id", $"noncanonical schema id '{id}'");
@@ -133,6 +143,9 @@ internal static class ContractSchemaParser
 
         var operationsElement = Required(root, "schema", "operations");
         var operations = ParseOperations(operationsElement);
+        var extensionPoints = root.TryGetValue("extensionPoints", out var extensionPointsElement)
+            ? ParseExtensionPoints(extensionPointsElement, operations, types)
+            : [];
         var descriptor = root.TryGetValue("descriptor", out var descriptorElement)
             ? ContractDescriptorParser.Parse(descriptorElement, operations)
             : null;
@@ -164,7 +177,160 @@ internal static class ContractSchemaParser
         return new ContractSchema(version, id, orderedTypes, orderedOperations)
         {
             Descriptor = descriptor,
+            ExtensionPoints = extensionPoints,
         };
+    }
+
+    private static List<ExtensionPointSpec> ParseExtensionPoints(
+        JsonElement element,
+        IReadOnlyList<Operation> operations,
+        IReadOnlyList<NamedType> types)
+    {
+        const string basePath = "schema.extensionPoints";
+        if (element.ValueKind != JsonValueKind.Array)
+            throw Error(basePath, "expected an array");
+        var count = element.GetArrayLength();
+        if (count > ContractSchema.MaxExtensionPoints)
+            throw Error(
+                basePath,
+                $"too many extension points ({count} > {ContractSchema.MaxExtensionPoints})");
+        var operationIds = operations.Select(operation => operation.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var typeNames = types.Select(NameOf).ToHashSet(StringComparer.Ordinal);
+        var points = new List<ExtensionPointSpec>(count);
+        var seenPoints = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            var path = $"{basePath}[{index}]";
+            var properties = ReadObject(item, path, ExtensionPointFields);
+            var point = StringValue(
+                Required(properties, path, "point"),
+                path + ".point",
+                ContractSchema.MaxExtensionPointIdLength);
+            if (!ExtensionContractRules.IsValidPointId(new ExtensionPointId(point)))
+                throw Error(path + ".point", $"extension point id '{point}' is not a bounded stable id");
+            if (!seenPoints.Add(point))
+                throw Error(path + ".point", $"duplicate extension point '{point}'");
+            var contract = StringValue(
+                Required(properties, path, "contract"),
+                path + ".contract",
+                ContractSchema.MaxExtensionPointNameLength);
+            if (!ExtensionContractRules.IsValidName(contract))
+                throw Error(path + ".contract", $"contract id '{contract}' is not a bounded stable name");
+            var contractVersion = Int32Value(
+                Required(properties, path, "version"),
+                path + ".version",
+                1,
+                int.MaxValue,
+                "version");
+            string? digest = null;
+            if (properties.TryGetValue("digest", out var digestElement)
+                && digestElement.ValueKind != JsonValueKind.Null)
+            {
+                digest = StringValue(
+                    digestElement,
+                    path + ".digest",
+                    ContractSchema.MaxExtensionPointNameLength);
+                if (!ExtensionContractRules.IsValidDigest(digest))
+                    throw Error(path + ".digest", "digest is not a bounded token");
+            }
+            var pointOperations = ParseExtensionPointOperations(
+                Required(properties, path, "operations"),
+                path + ".operations",
+                operationIds);
+            points.Add(new ExtensionPointSpec(point, contract, contractVersion, digest, pointOperations));
+            index++;
+        }
+
+        if (points.Count > 0)
+        {
+            foreach (var generatedName in GeneratedExtensionTypeNames)
+            {
+                if (typeNames.Contains(generatedName))
+                {
+                    throw Error(
+                        basePath,
+                        $"generated type '{generatedName}' collides with schema type '{generatedName}'");
+                }
+            }
+        }
+
+        var generatedPoints = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var point in points)
+        {
+            var generatedName = "Point" + ContractIdentifiers.ToIdentifier(point.Point);
+            if (generatedPoints.TryGetValue(generatedName, out var existing))
+            {
+                throw Error(
+                    basePath,
+                    $"extension points '{existing}' and '{point.Point}' collide as generated "
+                    + $"identifier '{generatedName}'");
+            }
+            generatedPoints.Add(generatedName, point.Point);
+        }
+
+        return points
+            .OrderBy(point => point.Point, StringComparer.Ordinal)
+            .Select(point => point with
+            {
+                Operations = point.Operations
+                    .OrderBy(operation => operation.Name, StringComparer.Ordinal)
+                    .ToArray(),
+            })
+            .ToList();
+    }
+
+    private static List<ExtensionPointOperation> ParseExtensionPointOperations(
+        JsonElement element,
+        string path,
+        IReadOnlySet<string> operationIds)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+            throw Error(path, "expected an object");
+        var bindings = new List<ExtensionPointOperation>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var generatedNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var property in element.EnumerateObject())
+        {
+            if (bindings.Count >= ContractSchema.MaxExtensionPointOperations)
+            {
+                throw Error(
+                    path,
+                    $"too many operations (> {ContractSchema.MaxExtensionPointOperations})");
+            }
+            if (property.Name.Length > ContractSchema.MaxExtensionPointNameLength)
+            {
+                throw Error(
+                    path,
+                    $"operation name exceeds {ContractSchema.MaxExtensionPointNameLength} characters");
+            }
+            if (!ExtensionContractRules.IsValidName(property.Name))
+                throw Error(path, $"invalid operation name '{property.Name}'");
+            if (!names.Add(property.Name))
+                throw Error(path, $"duplicate operation name '{property.Name}'");
+            var operationPath = path + "." + property.Name;
+            var operationId = StringValue(
+                property.Value,
+                operationPath,
+                ContractSchema.MaxOperationIdLength);
+            if (!operationIds.Contains(operationId))
+                throw Error(operationPath, $"operation '{operationId}' is not declared by this schema");
+            var generatedName = "Operation" + ContractIdentifiers.ToIdentifier(property.Name);
+            if (generatedNames.TryGetValue(generatedName, out var existing))
+            {
+                throw Error(
+                    path,
+                    $"operations '{existing}' and '{property.Name}' collide as generated "
+                    + $"identifier '{generatedName}'");
+            }
+            generatedNames.Add(generatedName, property.Name);
+            bindings.Add(new ExtensionPointOperation(property.Name, operationId));
+        }
+
+        if (bindings.Count == 0)
+            throw Error(path, "must declare at least one operation");
+        return bindings;
     }
 
     private static List<NamedType> ParseNamedTypes(JsonElement element)

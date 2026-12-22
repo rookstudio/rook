@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
@@ -32,6 +34,9 @@ public sealed class GuestContributionForwardingHostTests
     private const string CustomAttachmentModuleId = "fixture-custom-attachment";
     private const string CustomAttachmentEntry =
         "Re.Sandbox.Guest.Fixture.CustomAttachmentFixtureModule";
+    private const string ShareStagingModuleId = "fixture-share-staging";
+    private const string ShareStagingEntry =
+        "Re.Sandbox.Guest.Fixture.ShareStagingFixtureModule";
 
     [Fact]
     public async Task Shim_RegistersShareBrowserNetplayAndProviderAttachments()
@@ -740,6 +745,275 @@ public sealed class GuestContributionForwardingHostTests
             FluentActions.Invoking(() => shim.Configure(builder))
                 .Should().Throw<InvalidOperationException>();
         }
+    }
+
+    [Fact]
+    public async Task ShareStaging_CarriesLargeAttachmentsAndDocumentsOverTheEnvelope()
+    {
+        using var temp = new TempDirectory();
+        var manifest = Manifest(ShareStagingModuleId, ShareStagingEntry);
+        var services = CreateServices();
+        var dispatcher = new InProcessContributionDispatcher();
+        var session = CreateSession(
+            manifest,
+            temp.Root,
+            dispatcher,
+            services,
+            grants: ShareStagingGrants());
+        var registration = await session.RegisterAsync(CancellationToken.None);
+        var builder = new CapturingModuleConfiguration(services);
+        var shim = new GuestModuleShim(manifest, session, registration);
+        shim.Configure(builder);
+        var share = builder.ShareGames.Should().ContainSingle().Subject;
+
+        var target = (await share.ListTargetsAsync()).Should().ContainSingle().Subject;
+        var ordinary = await share.CaptureAsync(new ShareCaptureRequest(
+            target,
+            "ordinary",
+            null,
+            null,
+            IncludeUserFiles: false));
+        var ordinaryAttachment = ordinary.Attachments.Should().ContainSingle().Subject;
+        Encoding.UTF8.GetString(Convert.FromBase64String(ordinaryAttachment.Data!))
+            .Should().Be("fixture-small-attachment");
+
+        var large = await share.CaptureAsync(new ShareCaptureRequest(
+            target,
+            "large",
+            null,
+            null,
+            IncludeUserFiles: false));
+        var largeAttachment = large.Attachments.Should().ContainSingle().Subject;
+        largeAttachment.Path.Should().Be("fixture/large.dat");
+        largeAttachment.Size.Should().Be(160 * 1024);
+        var largeBytes = Convert.FromBase64String(largeAttachment.Data!);
+        largeBytes.LongLength.Should().Be(160 * 1024);
+        Convert.ToHexStringLower(SHA256.HashData(largeBytes))
+            .Should().Be(largeAttachment.Sha256);
+
+        var attachmentBytes = new byte[100_000];
+        for (var index = 0; index < attachmentBytes.Length; index++)
+            attachmentBytes[index] = (byte)((index * 7) % 253);
+        var attachmentSha = Convert.ToHexStringLower(SHA256.HashData(attachmentBytes));
+        var largeDocumentProfile = StagingProfile(
+            "large-document",
+            "steam://",
+            [
+                new ShareAttachment(
+                    "profile/config.json",
+                    attachmentSha,
+                    attachmentBytes.LongLength,
+                    Convert.ToBase64String(attachmentBytes)),
+            ],
+            payloadJson: new string('x', 30_000),
+            manifestEntries: 90);
+        var preview = await share.PreviewAsync(new SharePreviewRequest(
+            largeDocumentProfile,
+            null,
+            Replace: false));
+        preview.Summary.Should().Contain(
+            $"attachments=profile/config.json:{attachmentBytes.LongLength}:{attachmentSha[..12]}");
+        preview.Summary.Should().Contain("payload=30000");
+
+        var applyProfile = largeDocumentProfile with { Name = "large-apply" };
+        var applied = await share.ApplyAsync(new ShareApplyRequest(
+            applyProfile,
+            "fixture-target",
+            AllowNetwork: true,
+            AllowWrite: true,
+            AllowUserData: false,
+            Replace: false,
+            Force: false,
+            LocalTargetName: null)
+        {
+            Sources = new ShareSourceConsent(false, ["steam://"]),
+        });
+        applied.Succeeded.Should().BeTrue(applied.Detail);
+        applied.Detail.Should().Contain(
+            $"attachments=profile/config.json:{attachmentBytes.LongLength}:{attachmentSha[..12]}");
+        applied.Detail.Should().Contain("payload=30000");
+
+        var tamperedSha = new string('0', 64);
+        var tamperedProfile = StagingProfile(
+            "tampered",
+            "steam://",
+            [
+                new ShareAttachment(
+                    "profile/config.json",
+                    tamperedSha,
+                    attachmentBytes.LongLength,
+                    Convert.ToBase64String(attachmentBytes)),
+            ]);
+        var tampered = await FluentActions.Awaiting(() => share.PreviewAsync(
+                new SharePreviewRequest(tamperedProfile, null, Replace: false)))
+            .Should().ThrowAsync<GuestModuleFailure>();
+        tampered.Which.Code.Should().Be("request.invalid");
+    }
+
+    [Fact]
+    public async Task ShareApplyConsent_AllowsDeclaredStoreAppHandoffOnlyOnApprovedApply()
+    {
+        using var temp = new TempDirectory();
+        var manifest = Manifest(ShareStagingModuleId, ShareStagingEntry);
+        var handoff = new RecordingHandoff();
+        var services = CreateServices(handoff);
+        var dispatcher = new InProcessContributionDispatcher();
+        var session = CreateSession(
+            manifest,
+            temp.Root,
+            dispatcher,
+            services,
+            grants: ShareStagingGrants());
+        var registration = await session.RegisterAsync(CancellationToken.None);
+        var builder = new CapturingModuleConfiguration(services);
+        var shim = new GuestModuleShim(manifest, session, registration);
+        shim.Configure(builder);
+        var share = builder.ShareGames.Should().ContainSingle().Subject;
+
+        var profile = StagingProfile(
+            "handoff",
+            "steam://",
+            [],
+            includeSources: true);
+        var apply = new ShareApplyRequest(
+            profile,
+            "fixture-target",
+            AllowNetwork: true,
+            AllowWrite: true,
+            AllowUserData: false,
+            Replace: false,
+            Force: false,
+            LocalTargetName: null)
+        {
+            Sources = new ShareSourceConsent(false, ["steam://"]),
+        };
+        var applied = await share.ApplyAsync(apply);
+        applied.Succeeded.Should().BeTrue(applied.Detail);
+        applied.Detail.Should().Be("handoff-ok");
+        var handoffRequest = handoff.Requests.Should().ContainSingle().Subject;
+        handoffRequest.Target.Should().Be("fixture-store");
+        handoffRequest.Name.Should().Be("fixture-store");
+        handoffRequest.Arguments.Should().Equal("--workshop", "42");
+
+        var unconsented = await share.ApplyAsync(new ShareApplyRequest(
+            profile,
+            "fixture-target",
+            AllowNetwork: true,
+            AllowWrite: true,
+            AllowUserData: false,
+            Replace: false,
+            Force: false,
+            LocalTargetName: null)
+        {
+            Sources = ShareSourceConsent.None,
+        });
+        unconsented.Succeeded.Should().BeFalse();
+        unconsented.Detail.Should().Contain("host.grant-denied");
+        handoff.Requests.Should().HaveCount(1);
+
+        var preview = await share.PreviewAsync(new SharePreviewRequest(
+            StagingProfile("handoff-preview", "steam://", [], includeSources: true),
+            null,
+            Replace: false));
+        preview.Summary.Should().Contain("attachments=none");
+        preview.Summary.Should().Contain("handoff-denied");
+        handoff.Requests.Should().HaveCount(1);
+
+        var undeclaredServices = CreateServices(handoff);
+        var undeclaredTemp = new TempDirectory();
+        try
+        {
+            var undeclaredSession = CreateSession(
+                manifest,
+                undeclaredTemp.Root,
+                new InProcessContributionDispatcher(),
+                undeclaredServices,
+                grants: FixtureGrants());
+            var undeclaredRegistration = await undeclaredSession.RegisterAsync(CancellationToken.None);
+            var undeclaredBuilder = new CapturingModuleConfiguration(undeclaredServices);
+            new GuestModuleShim(manifest, undeclaredSession, undeclaredRegistration)
+                .Configure(undeclaredBuilder);
+            var undeclaredShare = undeclaredBuilder.ShareGames.Should().ContainSingle().Subject;
+            var refused = await undeclaredShare.ApplyAsync(apply);
+            refused.Succeeded.Should().BeFalse();
+            refused.Detail.Should().Contain("host.grant-denied");
+            handoff.Requests.Should().HaveCount(1);
+        }
+        finally
+        {
+            undeclaredTemp.Dispose();
+        }
+
+        var derived = GuestDispatchConsent.ForShareApply(apply, ShareStagingGrants());
+        derived.Should().NotBeNull();
+        derived!.IsShareApplyScoped.Should().BeTrue();
+        derived.TryConsumeLaunch().Should().BeFalse();
+        derived.TryConsumeProcessSession().Should().BeFalse();
+        derived.ValidateScopedExternalHandoff(
+                """{"target":"steam://run/4000","scheme":"steam","name":"fixture-uri"}""")
+            .Should().BeNull();
+        derived.ValidateScopedExternalHandoff(
+                """{"target":"other://run/4000","scheme":"other","name":"fixture-uri"}""")
+            .Should().NotBeNull();
+        derived.ValidateScopedExternalHandoff(
+                """{"target":"fixture-store","arguments":["--workshop","42"],"name":"fixture-store"}""")
+            .Should().BeNull();
+        derived.ValidateScopedExternalHandoff(
+                """{"target":"undeclared-store","name":"undeclared-store"}""")
+            .Should().NotBeNull();
+        derived.TryConsumeExternalHandoff().Should().BeTrue();
+        derived.TryConsumeExternalHandoff().Should().BeFalse();
+    }
+
+    private static ModuleSandboxGrants ShareStagingGrants() =>
+        new(
+            [],
+            [],
+            [],
+            [],
+            [],
+            [
+                new SandboxLaunchableGrant("fixture-uri", ExternalHandoffTargets.ExternalUri, ["steam"]),
+                new SandboxLaunchableGrant("fixture-store", ExternalHandoffTargets.StoreApp),
+            ],
+            [],
+            []);
+
+    private static ShareProfileDocument StagingProfile(
+        string name,
+        string sourcePrefix,
+        IReadOnlyList<ShareAttachment> attachments,
+        bool includeSources = true,
+        string payloadJson = "{}",
+        int manifestEntries = 1)
+    {
+        var entries = Enumerable.Range(0, manifestEntries)
+            .Select(index => new ShareContentEntry(
+                $"entry-{index}",
+                new string('n', 200) + index,
+                ShareContentKinds.Mod))
+            .ToArray();
+        return new ShareProfileDocument(
+            2,
+            "staging-profile",
+            name,
+            "staging description",
+            "staging author",
+            "eco:fixture-share-staging",
+            "Fixture Share Staging",
+            1,
+            "staging-revision",
+            DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch,
+            new ShareGamePayload("fixture.share-staging", payloadJson),
+            attachments,
+            includeSources
+                ? [new ShareSource("steam", sourcePrefix, "Fixture store source")]
+                : [],
+            attachments.Sum(attachment => attachment.Size))
+        {
+            Manifest = new ShareContentManifest(entries),
+        };
     }
 
     private static ModuleManifest Manifest(string id, string entry) => new()

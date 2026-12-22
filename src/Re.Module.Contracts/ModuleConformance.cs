@@ -1,5 +1,7 @@
-using System.Text.Json.Nodes;
 using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Product;
@@ -82,6 +84,15 @@ public static class ModuleConformance
 
         CheckUnique(moduleBuilder.PluginIds, "plugin.duplicate",
             value => $"Plugin '{value}' is added twice.", issues);
+        foreach (var pluginId in moduleBuilder.PluginIds)
+        {
+            if (!IsValidPluginId(pluginId))
+            {
+                issues.Add(new ModuleConformanceIssue(
+                    "plugin.id-invalid",
+                    $"Plugin id '{pluginId}' is not a bounded stable id."));
+            }
+        }
         var declaredPluginIds = new HashSet<string>(
             moduleBuilder.PluginIds, StringComparer.Ordinal);
         foreach (var (game, owner) in moduleBuilder.GameOwners)
@@ -172,6 +183,15 @@ public static class ModuleConformance
 
         var commands = new List<Type>();
         var commandIds = new HashSet<string>(StringComparer.Ordinal);
+        var contractPointOwners = new Dictionary<string, PluginId>(StringComparer.Ordinal);
+        var contractPointIds = new HashSet<string>(StringComparer.Ordinal);
+        var contractContributionCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var contractContributionIds =
+            new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var otherContributions =
+            new List<(PluginId Plugin, ExtensionPointId Point, Type ContributionType)>();
+        var totalContractPoints = 0;
+        var totalContractContributions = 0;
         foreach (var (pluginId, plugin) in moduleBuilder.Plugins)
         {
             var pluginBuilder = new CapturingPluginBuilder(pluginId);
@@ -241,6 +261,100 @@ public static class ModuleConformance
                         + "group declares."));
                 }
             }
+
+            totalContractPoints += pluginBuilder.ContractPoints.Count;
+            if (pluginBuilder.ContractPoints.Count > ExtensionContractRules.MaxPointsPerPlugin)
+            {
+                issues.Add(new ModuleConformanceIssue(
+                    "contract.point-limit",
+                    $"Plugin '{pluginId.Value}' declares more than "
+                    + $"{ExtensionContractRules.MaxPointsPerPlugin} contract extension points."));
+            }
+            foreach (var (declaration, policy) in pluginBuilder.ContractPoints)
+            {
+                var pointLabel = declaration?.Contract is { } contract
+                    ? contract.Point.Value
+                    : "(missing)";
+                if (declaration is null)
+                {
+                    issues.Add(new ModuleConformanceIssue(
+                        "contract.point-invalid",
+                        $"Plugin '{pluginId.Value}' declares a missing contract extension point."));
+                }
+                else if (ValidateContractDeclaration(declaration) is { } declarationError)
+                {
+                    issues.Add(new ModuleConformanceIssue(
+                        declarationError.Code,
+                        $"Plugin '{pluginId.Value}' contract point '{pointLabel}' is invalid: "
+                        + declarationError.Message));
+                }
+                else
+                {
+                    var pointKey = declaration.Contract.Point.Value;
+                    if (!contractPointOwners.TryAdd(pointKey, pluginId))
+                    {
+                        issues.Add(new ModuleConformanceIssue(
+                            "contract.point-duplicate",
+                            $"Contract extension point '{pointKey}' is declared by both plugin "
+                            + $"'{contractPointOwners[pointKey].Value}' and plugin '{pluginId.Value}'."));
+                    }
+                    else
+                    {
+                        contractPointIds.Add(pointKey);
+                    }
+                }
+                if (!IsValidPolicy(policy))
+                {
+                    issues.Add(new ModuleConformanceIssue(
+                        "contract.policy-invalid",
+                        $"Plugin '{pluginId.Value}' contract point '{pointLabel}' has an invalid policy."));
+                }
+            }
+
+            totalContractContributions += pluginBuilder.ContractContributions.Count;
+            if (pluginBuilder.ContractContributions.Count
+                > ExtensionContractRules.MaxContributionsPerPlugin)
+            {
+                issues.Add(new ModuleConformanceIssue(
+                    "contract.contribution-limit",
+                    $"Plugin '{pluginId.Value}' declares more than "
+                    + $"{ExtensionContractRules.MaxContributionsPerPlugin} contract contributions."));
+            }
+            foreach (var entry in pluginBuilder.ContractContributions)
+            {
+                ValidateContractContribution(
+                    pluginId,
+                    entry,
+                    issues,
+                    contractContributionCounts,
+                    contractContributionIds);
+            }
+            foreach (var (point, contributionType) in pluginBuilder.OtherContributions)
+                otherContributions.Add((pluginId, point, contributionType));
+        }
+
+        if (totalContractPoints > ExtensionContractRules.MaxPointsPerModule)
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "contract.module-point-limit",
+                $"Module declares more than {ExtensionContractRules.MaxPointsPerModule} "
+                + "contract extension points."));
+        }
+        if (totalContractContributions > ExtensionContractRules.MaxContributionsPerModule)
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "contract.module-contribution-limit",
+                $"Module declares more than {ExtensionContractRules.MaxContributionsPerModule} "
+                + "contract contributions."));
+        }
+        foreach (var (pluginId, point, contributionType) in otherContributions)
+        {
+            if (!contractPointIds.Contains(point.Value ?? string.Empty))
+                continue;
+            issues.Add(new ModuleConformanceIssue(
+                "contract.contribution-type-invalid",
+                $"Plugin '{pluginId.Value}' contributes {contributionType.Name} to contract "
+                + $"extension point '{point.Value}', which requires ExtensionContractContribution."));
         }
 
         return new ModuleConformanceReport(SafeId(module), commands, issues)
@@ -251,6 +365,252 @@ public static class ModuleConformance
             LaunchExtensions = moduleBuilder.LaunchExtensionIds,
             StoreIntegrations = moduleBuilder.StoreIntegrationKinds,
         };
+    }
+
+    private const int MaxDescriptionLength = 512;
+
+    private static ModuleConformanceIssue? ValidateContractDeclaration(
+        ExtensionPointContractDeclaration declaration)
+    {
+        if (declaration.Contract is not { } contract)
+            return new ModuleConformanceIssue(
+                "contract.point-invalid", "contract reference is missing");
+        if (!ExtensionContractRules.IsValidPointId(contract.Point))
+        {
+            return new ModuleConformanceIssue(
+                "contract.point-id-invalid",
+                $"contract point id '{contract.Point.Value}' is not a bounded stable id");
+        }
+        if (!ExtensionContractRules.IsValidName(contract.Id))
+        {
+            return new ModuleConformanceIssue(
+                "contract.contract-id-invalid",
+                $"contract id '{contract.Id}' is not a bounded stable name");
+        }
+        if (contract.Version <= 0)
+        {
+            return new ModuleConformanceIssue(
+                "contract.version-invalid", "contract version must be positive");
+        }
+        if (!ExtensionContractRules.IsValidDigest(contract.Digest))
+        {
+            return new ModuleConformanceIssue(
+                "contract.digest-invalid",
+                $"contract digest '{contract.Digest}' is not a bounded token");
+        }
+        if (declaration.Operations is null
+            || declaration.Operations.Count == 0
+            || declaration.Operations.Count > ExtensionContractRules.MaxOperations)
+        {
+            return new ModuleConformanceIssue(
+                "contract.operations-invalid",
+                $"contract point '{contract.Point.Value}' must declare between 1 and "
+                + $"{ExtensionContractRules.MaxOperations} operations");
+        }
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var operation in declaration.Operations)
+        {
+            if (!ExtensionContractRules.IsValidName(operation))
+            {
+                return new ModuleConformanceIssue(
+                    "contract.operation-name-invalid",
+                    $"contract point '{contract.Point.Value}' declares an invalid operation id");
+            }
+            if (!seen.Add(operation))
+            {
+                return new ModuleConformanceIssue(
+                    "contract.operation-duplicate",
+                    $"contract point '{contract.Point.Value}' declares operation "
+                    + $"'{operation}' more than once");
+            }
+        }
+        return null;
+    }
+
+    private static bool IsValidPolicy(ExtensionPointPolicy? policy) =>
+        policy is not null
+        && Enum.IsDefined(policy.Cardinality)
+        && Enum.IsDefined(policy.Ordering)
+        && Enum.IsDefined(policy.Conflict)
+        && Enum.IsDefined(policy.MinimumTrust)
+        && Enum.IsDefined(policy.Wire);
+
+    private static void ValidateContractContribution(
+        PluginId pluginId,
+        CapturedContractContribution captured,
+        List<ModuleConformanceIssue> issues,
+        Dictionary<string, int> countsByPoint,
+        Dictionary<string, HashSet<string>> idsByPoint)
+    {
+        var point = captured.Point.Value ?? string.Empty;
+        countsByPoint.TryGetValue(point, out var pointCount);
+        pointCount++;
+        countsByPoint[point] = pointCount;
+        if (pointCount == ExtensionContractRules.MaxContributionsPerPoint + 1)
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "contract.contribution-point-limit",
+                $"Contract point '{point}' accepts at most "
+                + $"{ExtensionContractRules.MaxContributionsPerPoint} contributions."));
+        }
+        if (!ExtensionContractRules.IsValidPointId(captured.Point))
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "contract.contribution-point-invalid",
+                $"Plugin '{pluginId.Value}' declares a contract contribution with invalid "
+                + $"point id '{point}'."));
+        }
+        if (captured.IsLazy)
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "contract.contribution-lazy",
+                $"Plugin '{pluginId.Value}' declares a lazy contract contribution on point "
+                + $"'{point}'; contract contributions must be static descriptors."));
+            return;
+        }
+        if (captured.Contribution is not { } contribution)
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "contract.contribution-invalid",
+                $"Plugin '{pluginId.Value}' declares a missing contract contribution on point "
+                + $"'{point}'."));
+            return;
+        }
+        var meta = captured.Meta;
+        string? contributionId = null;
+        if (!IsValidContributionKey(meta.Id))
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "contract.contribution-id-invalid",
+                $"Plugin '{pluginId.Value}' declares a contract contribution on point '{point}' "
+                + "without a bounded stable contribution key in metadata id."));
+        }
+        else if (IsValidPluginId(pluginId.Value))
+        {
+            var derived = ExtensionContractRules.ContributionId(pluginId, meta.Id!);
+            if (!ExtensionContractRules.IsValidName(derived))
+            {
+                issues.Add(new ModuleConformanceIssue(
+                    "contract.contribution-id-invalid",
+                    $"Plugin '{pluginId.Value}' contract contribution '{meta.Id}' derives an "
+                    + "invalid contribution id."));
+            }
+            else
+            {
+                contributionId = derived;
+            }
+        }
+        if (!IsValidDescription(meta.Description))
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "contract.contribution-description-invalid",
+                $"Plugin '{pluginId.Value}' contract contribution '{meta.Id}' has an invalid "
+                + "description."));
+        }
+        if (contribution.Handler is null)
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "contract.contribution-handler-invalid",
+                $"Plugin '{pluginId.Value}' contract contribution '{meta.Id}' has no operation "
+                + "handler."));
+        }
+        if (ValidateDescriptor(contribution.Descriptor) is { } descriptorError)
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "contract.contribution-descriptor-invalid",
+                $"Plugin '{pluginId.Value}' contract contribution '{meta.Id}' descriptor is "
+                + $"invalid: {descriptorError}"));
+        }
+        if (contributionId is null)
+            return;
+        if (!idsByPoint.TryGetValue(point, out var ids))
+            idsByPoint[point] = ids = new HashSet<string>(StringComparer.Ordinal);
+        if (!ids.Add(contributionId))
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "contract.contribution-duplicate",
+                $"Contract contribution '{contributionId}' on point '{point}' is declared more "
+                + "than once."));
+        }
+    }
+
+    private static bool IsValidPluginId(string? value) =>
+        ExtensionContractRules.IsValidName(value)
+        && !value!.Contains('/');
+
+    private static bool IsValidContributionKey(string? value) =>
+        ExtensionContractRules.IsValidName(value)
+        && !value!.Contains('/');
+
+    private static bool IsValidDescription(string? description) =>
+        description is null
+        || (description.Length <= MaxDescriptionLength && !HasControl(description));
+
+    private static bool HasControl(string value)
+    {
+        foreach (var character in value)
+        {
+            if (character == '\0' || char.IsControl(character))
+                return true;
+        }
+        return false;
+    }
+
+    private static string? ValidateDescriptor(string? descriptor)
+    {
+        if (string.IsNullOrEmpty(descriptor))
+            return "descriptor is empty";
+        int byteCount;
+        try
+        {
+            byteCount = Encoding.UTF8.GetByteCount(descriptor);
+        }
+        catch (EncoderFallbackException)
+        {
+            return "descriptor is not valid UTF-8";
+        }
+        if (byteCount > ExtensionContractRules.MaxDescriptorBytes)
+            return $"descriptor exceeds {ExtensionContractRules.MaxDescriptorBytes} bytes";
+        try
+        {
+            using var document = JsonDocument.Parse(descriptor, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = 32,
+            });
+            if (HasDuplicateProperty(document.RootElement))
+                return "descriptor contains a duplicate property";
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return "descriptor must be a JSON object";
+        }
+        catch (JsonException)
+        {
+            return "descriptor is not valid strict JSON";
+        }
+        return null;
+    }
+
+    private static bool HasDuplicateProperty(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!seen.Add(property.Name) || HasDuplicateProperty(property.Value))
+                    return true;
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
+            {
+                if (HasDuplicateProperty(item))
+                    return true;
+            }
+        }
+        return false;
     }
 
     private static string SafeId(ILauncherModule module)
@@ -376,25 +736,55 @@ public static class ModuleConformance
     {
         public PluginId Id { get; } = id;
         public List<Type> Commands { get; } = [];
+        public List<(ExtensionPointContractDeclaration? Declaration, ExtensionPointPolicy? Policy)>
+            ContractPoints { get; } = [];
+        public List<CapturedContractContribution> ContractContributions { get; } = [];
+        public List<(ExtensionPointId Point, Type ContributionType)> OtherContributions { get; } = [];
 
         public void DefineExtensionPoint<TContribution>(
             ExtensionPointId id, ExtensionPointPolicy policy) => _ = (id, policy);
 
         public void DefineExtensionPoint(
             ExtensionPointContractDeclaration declaration, ExtensionPointPolicy policy) =>
-            _ = (declaration, policy);
+            ContractPoints.Add((declaration, policy));
 
         public void Contribute(
             ExtensionPointId id, ExtensionContractContribution contribution,
-            ContributionMeta? meta = null) => _ = (id, contribution, meta);
+            ContributionMeta? meta = null) =>
+            ContractContributions.Add(new CapturedContractContribution(
+                id, contribution, meta ?? new ContributionMeta(), IsLazy: false));
 
         public void Contribute<TContribution>(
-            ExtensionPointId id, TContribution contribution, ContributionMeta? meta = null) =>
-            _ = (id, contribution, meta);
+            ExtensionPointId id, TContribution contribution, ContributionMeta? meta = null)
+        {
+            if (typeof(TContribution) == typeof(ExtensionContractContribution))
+            {
+                ContractContributions.Add(new CapturedContractContribution(
+                    id,
+                    contribution as ExtensionContractContribution,
+                    meta ?? new ContributionMeta(),
+                    IsLazy: false));
+            }
+            else
+            {
+                OtherContributions.Add((id, typeof(TContribution)));
+            }
+        }
 
         public void Contribute<TContribution>(
             ExtensionPointId id, Func<IServiceProvider, TContribution> factory,
-            ContributionMeta? meta = null) => _ = (id, factory, meta);
+            ContributionMeta? meta = null)
+        {
+            if (typeof(TContribution) == typeof(ExtensionContractContribution))
+            {
+                ContractContributions.Add(new CapturedContractContribution(
+                    id, null, meta ?? new ContributionMeta(), IsLazy: true));
+            }
+            else
+            {
+                OtherContributions.Add((id, typeof(TContribution)));
+            }
+        }
 
         public void Export<TService>(Func<IServiceProvider, TService> factory)
             where TService : class => _ = factory;
@@ -413,6 +803,12 @@ public static class ModuleConformance
         {
         }
     }
+
+    private sealed record CapturedContractContribution(
+        ExtensionPointId Point,
+        ExtensionContractContribution? Contribution,
+        ContributionMeta Meta,
+        bool IsLazy);
 
     private sealed class MissingImport<TService> : IImport<TService> where TService : class
     {

@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -2235,10 +2237,12 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             var game = ResolveShareGame(request.Index, request.GameId, "Share capture");
             ct.ThrowIfCancellationRequested();
             var result = await game.CaptureAsync(request.Request, ct).ConfigureAwait(false);
-            return ContributionSuccess(
-                result,
-                () => GuestContributionValidation.ValidateShareCapture(result),
-                "share capture");
+            return await ShareContributionSuccessAsync(
+                    result,
+                    () => GuestContributionValidation.ValidateShareCapture(result),
+                    "share capture",
+                    ct)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -2272,20 +2276,21 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         {
             var request = ReadContributionRequest<SharePreviewOperationRequest>(
                 requestJson, "Share preview", "index", "gameId", "request");
-            if (request.Request is null)
-                throw new GuestRequestFailure("The share preview request is missing.");
-            if (GuestContributionValidation.ValidateSharePreviewRequest(request.Request)
+            var shareRequest = await ResolveSharePreviewRequestAsync(request, ct).ConfigureAwait(false);
+            if (GuestContributionValidation.ValidateSharePreviewRequest(shareRequest)
                 is { } invalid)
             {
                 throw new GuestRequestFailure(invalid);
             }
             var game = ResolveShareGame(request.Index, request.GameId, "Share preview");
             ct.ThrowIfCancellationRequested();
-            var result = await game.PreviewAsync(request.Request, ct).ConfigureAwait(false);
-            return ContributionSuccess(
-                result,
-                () => GuestContributionValidation.ValidateSharePreview(result),
-                "share preview");
+            var result = await game.PreviewAsync(shareRequest, ct).ConfigureAwait(false);
+            return await ShareContributionSuccessAsync(
+                    result,
+                    () => GuestContributionValidation.ValidateSharePreview(result),
+                    "share preview",
+                    ct)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -2319,20 +2324,21 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         {
             var request = ReadContributionRequest<ShareApplyOperationRequest>(
                 requestJson, "Share apply", "index", "gameId", "request");
-            if (request.Request is null)
-                throw new GuestRequestFailure("The share apply request is missing.");
-            if (GuestContributionValidation.ValidateShareApplyRequest(request.Request)
+            var shareRequest = await ResolveShareApplyRequestAsync(request, ct).ConfigureAwait(false);
+            if (GuestContributionValidation.ValidateShareApplyRequest(shareRequest)
                 is { } invalid)
             {
                 throw new GuestRequestFailure(invalid);
             }
             var game = ResolveShareGame(request.Index, request.GameId, "Share apply");
             ct.ThrowIfCancellationRequested();
-            var result = await game.ApplyAsync(request.Request, ct).ConfigureAwait(false);
-            return ContributionSuccess(
-                result,
-                () => GuestContributionValidation.ValidateShareApplyResult(result),
-                "share apply");
+            var result = await game.ApplyAsync(shareRequest, ct).ConfigureAwait(false);
+            return await ShareContributionSuccessAsync(
+                    result,
+                    () => GuestContributionValidation.ValidateShareApplyResult(result),
+                    "share apply",
+                    ct)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -2404,6 +2410,401 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             return ErrorReply("share.failed", exception.Message);
         }
     }
+
+    private async Task<SharePreviewRequest> ResolveSharePreviewRequestAsync(
+        SharePreviewOperationRequest request,
+        CancellationToken ct)
+    {
+        if (request.Staging is null)
+        {
+            return request.Request
+                ?? throw new GuestRequestFailure("The share preview request is missing.");
+        }
+        if (request.Request is not null)
+        {
+            throw new GuestRequestFailure(
+                "The share preview request cannot carry both inline and staged values.");
+        }
+        if (GuestContributionValidation.ValidateShareRequestStaging(request.Staging)
+            is { } stagingError)
+        {
+            throw new GuestRequestFailure(stagingError);
+        }
+        var document = await ReadStagedShareDocumentAsync<SharePreviewRequest>(
+                request.Staging,
+                "share preview",
+                ct)
+            .ConfigureAwait(false);
+        if (document.Profile is null)
+            throw new GuestRequestFailure("The staged share preview request has no profile.");
+        var profile = await HydrateStagedShareProfileAsync(
+                document.Profile,
+                request.Staging.Attachments,
+                "share preview",
+                ct)
+            .ConfigureAwait(false);
+        return document with { Profile = profile };
+    }
+
+    private async Task<ShareApplyRequest> ResolveShareApplyRequestAsync(
+        ShareApplyOperationRequest request,
+        CancellationToken ct)
+    {
+        if (request.Staging is null)
+        {
+            return request.Request
+                ?? throw new GuestRequestFailure("The share apply request is missing.");
+        }
+        if (request.Request is not null)
+        {
+            throw new GuestRequestFailure(
+                "The share apply request cannot carry both inline and staged values.");
+        }
+        if (GuestContributionValidation.ValidateShareRequestStaging(request.Staging)
+            is { } stagingError)
+        {
+            throw new GuestRequestFailure(stagingError);
+        }
+        var document = await ReadStagedShareDocumentAsync<ShareApplyRequest>(
+                request.Staging,
+                "share apply",
+                ct)
+            .ConfigureAwait(false);
+        if (document.Profile is null)
+            throw new GuestRequestFailure("The staged share apply request has no profile.");
+        var profile = await HydrateStagedShareProfileAsync(
+                document.Profile,
+                request.Staging.Attachments,
+                "share apply",
+                ct)
+            .ConfigureAwait(false);
+        return document with { Profile = profile };
+    }
+
+    private async Task<T> ReadStagedShareDocumentAsync<T>(
+        GuestShareRequestStaging staging,
+        string label,
+        CancellationToken ct)
+        where T : class
+    {
+        if (staging.Document is null)
+            throw new GuestRequestFailure($"The staged {label} document is missing.");
+        var bytes = await ReadStagedShareBlobAsync(
+                staging.Document.Sha256,
+                staging.Document.Size,
+                GuestContributionLimits.MaxShareStagedDocumentBytes,
+                ct)
+            .ConfigureAwait(false);
+        string json;
+        try
+        {
+            json = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true)
+                .GetString(bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            throw new GuestRequestFailure($"The staged {label} document is not valid UTF-8.");
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = GuestJson.ParseStrict(
+                json,
+                GuestContributionLimits.MaxShareStagedDocumentBytes,
+                maxDepth: 32);
+        }
+        catch (JsonException)
+        {
+            throw new GuestRequestFailure(
+                $"The staged {label} document is not valid strict JSON or exceeds the bounded size.");
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || GuestJson.FindDuplicateProperty(root) is not null)
+            {
+                throw new GuestRequestFailure(
+                    $"The staged {label} document must be a strict JSON object without duplicate fields.");
+            }
+            T? value;
+            try
+            {
+                value = root.Deserialize<T>(GuestJson.StrictOptions);
+            }
+            catch (JsonException exception)
+            {
+                throw new GuestRequestFailure(
+                    $"The staged {label} document has an invalid shape: {exception.Message}");
+            }
+            return value
+                ?? throw new GuestRequestFailure($"The staged {label} document is invalid.");
+        }
+    }
+
+    private async Task<ShareProfileDocument> HydrateStagedShareProfileAsync(
+        ShareProfileDocument profile,
+        IReadOnlyList<GuestShareStagedAttachment>? descriptors,
+        string label,
+        CancellationToken ct)
+    {
+        if (profile.Attachments is null)
+            throw new GuestRequestFailure($"The staged {label} profile has no attachments collection.");
+        if (profile.Attachments.Count > GuestContributionLimits.MaxShareAttachments)
+            throw new GuestRequestFailure($"The staged {label} profile carries too many attachments.");
+        var attachments = profile.Attachments.ToArray();
+        if (descriptors is null)
+            throw new GuestRequestFailure($"The staged {label} request has no staging attachment list.");
+        foreach (var descriptor in descriptors)
+        {
+            if (descriptor is null
+                || descriptor.Index < 0
+                || descriptor.Index >= attachments.Length)
+            {
+                throw new GuestRequestFailure(
+                    $"The staged {label} attachment index is out of range.");
+            }
+            var attachment = attachments[descriptor.Index]
+                ?? throw new GuestRequestFailure($"The staged {label} profile contains a null attachment.");
+            if (attachment.Data is not null)
+            {
+                throw new GuestRequestFailure(
+                    $"The staged {label} attachment unexpectedly carries inline data.");
+            }
+            if (!GuestContributionValidation.TryNormalizeSha256(attachment.Sha256, out var inlineSha)
+                || !GuestContributionValidation.TryNormalizeSha256(descriptor.Sha256, out var stagedSha)
+                || !string.Equals(inlineSha, stagedSha, StringComparison.Ordinal)
+                || attachment.Size != descriptor.Size)
+            {
+                throw new GuestRequestFailure(
+                    $"The staged {label} attachment descriptor does not match the profile.");
+            }
+            var bytes = await ReadStagedShareBlobAsync(
+                    descriptor.Sha256,
+                    descriptor.Size,
+                    GuestContributionLimits.MaxShareAttachmentBytes,
+                    ct)
+                .ConfigureAwait(false);
+            attachments[descriptor.Index] = attachment with
+            {
+                Data = Convert.ToBase64String(bytes),
+            };
+        }
+        return profile with { Attachments = attachments };
+    }
+
+    private async Task<byte[]> ReadStagedShareBlobAsync(
+        string? sha256,
+        long size,
+        long maxBytes,
+        CancellationToken ct)
+    {
+        if (size < 0 || size > maxBytes || size > int.MaxValue)
+        {
+            throw new GuestRequestFailure(
+                "The staged share blob size is outside the bounded staging size.");
+        }
+        if (!GuestContributionValidation.TryNormalizeSha256(sha256, out var normalizedSha))
+            throw new GuestRequestFailure("The staged share blob digest is invalid.");
+        if (size == 0)
+        {
+            var emptySha = Convert.ToHexStringLower(SHA256.HashData([]));
+            if (!string.Equals(emptySha, normalizedSha, StringComparison.Ordinal))
+                throw new GuestRequestFailure("The staged share blob does not match its checksum.");
+            return [];
+        }
+
+        var bytes = new byte[(int)size];
+        long offset = 0;
+        while (offset < size)
+        {
+            GuestShareStageReadReply reply;
+            try
+            {
+                reply = await _caller.CallValueAsync<GuestShareStageReadReply>(
+                        GuestShareStagingProtocol.ReadOperation,
+                        null,
+                        new GuestShareStageReadRequest(normalizedSha, offset),
+                        ct)
+                    .ConfigureAwait(false);
+            }
+            catch (GuestHostCallException exception)
+            {
+                throw StagingFailure(exception);
+            }
+            if (reply is null || string.IsNullOrEmpty(reply.Data))
+            {
+                throw new GuestRequestFailure(
+                    "The host returned an invalid staged share blob chunk.");
+            }
+            byte[] chunk;
+            try
+            {
+                chunk = Convert.FromBase64String(reply.Data);
+            }
+            catch (FormatException)
+            {
+                throw new GuestRequestFailure(
+                    "The host returned an invalid staged share blob chunk.");
+            }
+            if (chunk.Length == 0
+                || chunk.Length > GuestContributionLimits.MaxShareStageChunkBytes
+                || offset + chunk.Length > size)
+            {
+                throw new GuestRequestFailure(
+                    "The host returned an out-of-bounds staged share blob chunk.");
+            }
+            Buffer.BlockCopy(chunk, 0, bytes, (int)offset, chunk.Length);
+            offset += chunk.Length;
+            if (reply.More != (offset < size))
+            {
+                throw new GuestRequestFailure(
+                    "The host returned an inconsistent staged share blob continuation flag.");
+            }
+        }
+        var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        if (!string.Equals(actual, normalizedSha, StringComparison.Ordinal))
+            throw new GuestRequestFailure("The staged share blob does not match its checksum.");
+        return bytes;
+    }
+
+    private async Task<string> ShareContributionSuccessAsync(
+        object? result,
+        Func<string?> validate,
+        string label,
+        CancellationToken ct)
+    {
+        if (result is null)
+        {
+            throw new GuestContributionFailure(
+                "guest.invalid-result",
+                $"The guest {label} returned no result.");
+        }
+        if (validate() is { } error)
+            throw new GuestContributionFailure("guest.invalid-result", error);
+
+        JsonElement value;
+        byte[] bytes;
+        try
+        {
+            value = JsonSerializer.SerializeToElement(result, result.GetType(), GuestJson.Options);
+            bytes = JsonSerializer.SerializeToUtf8Bytes(value, GuestJson.Options);
+        }
+        catch (Exception exception) when (
+            exception is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            return ErrorReply("result.serialization-failed", exception.Message);
+        }
+
+        if (bytes.Length <= MaxResultBytes)
+        {
+            try
+            {
+                return SuccessReply(value);
+            }
+            catch (ArgumentException)
+            {
+                return ErrorReply(
+                    "result.too-large",
+                    $"The guest {label} result exceeds the bounded reply size.");
+            }
+        }
+        if (bytes.LongLength > GuestContributionLimits.MaxShareStagedDocumentBytes)
+        {
+            return ErrorReply(
+                "result.too-large",
+                $"The guest {label} result exceeds the bounded staged size.");
+        }
+
+        try
+        {
+            var staged = await UploadStagedShareResultAsync(bytes, ct).ConfigureAwait(false);
+            var marker = JsonSerializer.SerializeToElement(
+                new Dictionary<string, object?>
+                {
+                    [GuestShareStagingProtocol.StagedResultProperty] = staged,
+                },
+                GuestJson.Options);
+            return SuccessReply(marker);
+        }
+        catch (GuestContributionFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (GuestHostCallException exception)
+        {
+            var failure = StagingFailure(exception);
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (ArgumentException exception)
+        {
+            return ErrorReply(
+                "result.too-large",
+                $"The guest {label} result could not be staged: {exception.Message}");
+        }
+    }
+
+    private async Task<GuestShareStagedResult> UploadStagedShareResultAsync(
+        byte[] bytes,
+        CancellationToken ct)
+    {
+        var sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        var size = bytes.LongLength;
+        try
+        {
+            await _caller.CallDiscardAsync(
+                    GuestShareStagingProtocol.BeginOperation,
+                    null,
+                    new GuestShareStageBeginRequest(sha256, size),
+                    ct)
+                .ConfigureAwait(false);
+            var offset = 0;
+            while (offset < bytes.Length)
+            {
+                ct.ThrowIfCancellationRequested();
+                var length = Math.Min(
+                    GuestContributionLimits.MaxShareStageChunkBytes,
+                    bytes.Length - offset);
+                var data = Convert.ToBase64String(bytes, offset, length);
+                await _caller.CallDiscardAsync(
+                        GuestShareStagingProtocol.ChunkOperation,
+                        null,
+                        new GuestShareStageChunkRequest(sha256, offset, data),
+                        ct)
+                    .ConfigureAwait(false);
+                offset += length;
+            }
+            var commit = await _caller.CallValueAsync<GuestShareStageCommitReply>(
+                    GuestShareStagingProtocol.CommitOperation,
+                    null,
+                    new GuestShareStageCommitRequest(sha256),
+                    ct)
+                .ConfigureAwait(false);
+            if (commit is null || commit.Size != size)
+            {
+                throw new GuestContributionFailure(
+                    "share.staging-failed",
+                    "The host share staging commit returned an invalid size.");
+            }
+        }
+        catch (GuestHostCallException exception)
+        {
+            throw StagingFailure(exception);
+        }
+        return new GuestShareStagedResult(
+            GuestShareStagingProtocol.SchemaVersion,
+            sha256,
+            size);
+    }
+
+    private static GuestContributionFailure StagingFailure(GuestHostCallException exception) =>
+        new(
+            string.IsNullOrWhiteSpace(exception.ErrorCode)
+                ? "share.staging-failed"
+                : exception.ErrorCode,
+            exception.ErrorMessage);
 
     /// <summary>Invokes the server browser's <c>ListAsync</c> from the strict request object
     /// carrying the descriptor identity and a <see cref="ServerBrowserQuery"/>.</summary>
@@ -2833,12 +3234,14 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     private sealed record SharePreviewOperationRequest(
         int Index,
         string? GameId,
-        SharePreviewRequest? Request);
+        SharePreviewRequest? Request,
+        GuestShareRequestStaging? Staging = null);
 
     private sealed record ShareApplyOperationRequest(
         int Index,
         string? GameId,
-        ShareApplyRequest? Request);
+        ShareApplyRequest? Request,
+        GuestShareRequestStaging? Staging = null);
 
     private sealed record ServerBrowserListOperationRequest(
         int Index,

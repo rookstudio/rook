@@ -337,6 +337,59 @@ public sealed class ModuleTestHostTests
             Task.FromResult<string?>(null);
     }
 
+    [Fact]
+    public async Task SeedsExtensionContractRuntimeForModuleRegistration()
+    {
+        var module = new ContractRuntimeModule();
+        await using var host = await ModuleTestHost.StartAsync(module);
+
+        module.Runtime.Should().BeSameAs((IExtensionContractRuntime)host.Host);
+        host.Services.Require<IExtensionContractRuntime>()
+            .Should().BeSameAs((IExtensionContractRuntime)host.Host);
+        var point = host.Services.Require<IExtensionContractRuntime>()
+            .Resolve(new ExtensionPointId("test/runtime@1"));
+        point.Operations.Should().Equal("echo");
+    }
+
+    private sealed class ContractRuntimeModule : ILauncherModule
+    {
+        public string Id => "contract-runtime-module";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public IExtensionContractRuntime? Runtime { get; private set; }
+
+        public void Configure(IModuleConfiguration builder)
+        {
+            Runtime = builder.Services.Require<IExtensionContractRuntime>();
+            builder.AddPlugin(new PluginId("test.runtime"), new ContractRuntimePlugin());
+        }
+    }
+
+    private sealed class ContractRuntimePlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) =>
+            builder.DefineExtensionPoint(
+                new ExtensionPointContractDeclaration(
+                    new ExtensionPointContract(
+                        new ExtensionPointId("test/runtime@1"),
+                        "test/runtime-contract@1",
+                        Version: 1,
+                        Digest: "sha256-fixture"),
+                    ["echo"]),
+                new ExtensionPointPolicy(
+                    Cardinality.Many,
+                    Ordering.Priority,
+                    OnConflict.AllHonored,
+                    MinimumTrust: TrustLevel.Unsigned,
+                    Wire: WireMode.Serializable));
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
     private sealed class TestModule : ILauncherModule
     {
         public string Id => "test-module";

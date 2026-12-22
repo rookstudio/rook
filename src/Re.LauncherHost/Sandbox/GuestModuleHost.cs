@@ -272,19 +272,8 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                 resolvedRoots[grant.Name] = resolved;
         }
 
-        var modernStateRoot = Path.GetFullPath(
+        var stateRoot = Path.GetFullPath(
             Path.Combine(_paths.Data, "module-state", manifest.Id));
-        var legacyStateRoot = Path.GetFullPath(
-            Path.Combine(_paths.Data, manifest.Id));
-        string stateRoot;
-        if (TryUseLegacyStateRoot(legacyStateRoot, modernStateRoot, out var legacyRoot))
-        {
-            stateRoot = legacyRoot;
-        }
-        else
-        {
-            stateRoot = modernStateRoot;
-        }
         var cacheRoot = Path.GetFullPath(
             Path.Combine(_paths.Cache, "module-cache", manifest.Id));
         Directory.CreateDirectory(stateRoot);
@@ -612,45 +601,6 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         }
         var segments = value.Split(['/', '\\'], StringSplitOptions.None);
         return !segments.Any(segment => segment is "." or "..");
-    }
-
-    private bool TryUseLegacyStateRoot(
-        string legacyRoot,
-        string modernRoot,
-        out string selected)
-    {
-        selected = string.Empty;
-        if (Directory.Exists(modernRoot) || !Directory.Exists(legacyRoot))
-            return false;
-        try
-        {
-            var info = new DirectoryInfo(legacyRoot);
-            if (info.LinkTarget is not null
-                || (OperatingSystem.IsWindows()
-                    && (info.Attributes & FileAttributes.ReparsePoint) != 0))
-            {
-                return false;
-            }
-            // Only a direct child of the product data root is eligible; a crafted path can never
-            // widen the module's state root outside its own data area.
-            var dataRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_paths.Data));
-            if (!string.Equals(
-                    Path.GetDirectoryName(legacyRoot),
-                    dataRoot,
-                    OperatingSystem.IsWindows()
-                        ? StringComparison.OrdinalIgnoreCase
-                        : StringComparison.Ordinal))
-            {
-                return false;
-            }
-            selected = legacyRoot;
-            return true;
-        }
-        catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            return false;
-        }
     }
 
     private static string RequireAbsolutePath(string? value, string label)

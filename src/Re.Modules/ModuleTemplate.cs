@@ -217,7 +217,7 @@ public static partial class ModuleTemplate
                 : ExtensionModuleSource(name, className, id, group),
             [Path.Combine(root, "README.md")] = game
                 ? GameReadme(name, id, group)
-                : ExtensionReadme(name, id, group),
+                : ExtensionReadme(name, className, id, group),
             [Path.Combine(root, "AGENTS.md")] = AgentsContract(name, id, group, game),
             [Path.Combine(root, "tests", $"{name}.Tests", $"{name}.Tests.csproj")] =
                 TestProjectFile(
@@ -229,6 +229,12 @@ public static partial class ModuleTemplate
                 ? GameTestSource(name, className, id, group)
                 : ExtensionTestSource(name, className, id, group),
         };
+        if (!game)
+        {
+            var stem = className[..^"Module".Length];
+            files[Path.Combine(root, $"{stem}Contract.cs")] =
+                ExtensionContractSource(name, className, id);
+        }
         if (includeHostTests)
         {
             files[Path.Combine(root, "tests", $"{name}.Tests", "ModuleHostTests.cs")] = game
@@ -704,8 +710,8 @@ public static partial class ModuleTemplate
 
         namespace {{name}};
 
-        /// <summary>A generated external extension. It contributes one command and no game card;
-        /// add host-owned capabilities or contract extension points in Configure.</summary>
+        /// <summary>A generated external extension. It contributes one command, one example contract
+        /// extension point and no game card; replace the example with the shared capability.</summary>
         public sealed class {{className}} : ILauncherModule
         {
             /// <inheritdoc />
@@ -728,6 +734,17 @@ public static partial class ModuleTemplate
         {
             public void Configure(IPluginBuilder builder)
             {
+                // Point owner: declare the opaque contract point and policy.
+                builder.DefineExtensionPoint(
+                    {{stem}}Contract.Declaration,
+                    {{stem}}Contract.Policy);
+                // Provider: contribute a bounded strict JSON operation handler.
+                builder.Contribute(
+                    {{stem}}Contract.Id,
+                    new ExtensionContractContribution(
+                        {{stem}}Contract.Descriptor,
+                        {{stem}}Contract.HandleAsync),
+                    new ContributionMeta(0, "Example contract provider") { Id = "example-provider" });
                 builder.Export<{{operations}}>(_ => new {{stem}}Operations());
                 builder.AddCommand<HelloCommand, HelloInput, ProductCommandResult>();
             }
@@ -762,6 +779,103 @@ public static partial class ModuleTemplate
         /// <summary>Input for the generated hello command.</summary>
         internal sealed record HelloInput(
             [property: Argument("name", help: "Name to greet.")] string Name);
+        """;
+    }
+
+    /// <summary>The generated contract-lane example: an opaque point declaration plus a bounded
+    /// strict JSON operation handler. It uses only the public contracts carried by
+    /// <c>Re.Module.Contracts</c> and never references host internals.</summary>
+    private static string ExtensionContractSource(string name, string className, string id)
+    {
+        var stem = className[..^"Module".Length];
+        return $$"""
+        using System.Text.Json;
+        using Re.Abi;
+
+        namespace {{name}};
+
+        /// <summary>The example contract extension point. Point, contract and operation ids are
+        /// opaque to the host; keep them stable and versioned when the contract shape changes.
+        /// Replace the example declaration and handler with the shared capability.</summary>
+        public static class {{stem}}Contract
+        {
+            /// <summary>Stable point id; the version suffix is part of the contract.</summary>
+            public static readonly ExtensionPointId Id = new("{{id}}/example@1");
+
+            /// <summary>The versioned contract this point serves.</summary>
+            public static readonly ExtensionPointContract Contract = new(
+                Id,
+                "{{id}}/example-contract@1",
+                Version: 1,
+                Digest: null);
+
+            /// <summary>The example operation that echoes one strict JSON object back.</summary>
+            public const string EchoOperation = "echo";
+
+            /// <summary>The bounded operation set this point exposes.</summary>
+            public static readonly IReadOnlyList<string> Operations = [EchoOperation];
+
+            /// <summary>The declaration the owning plugin registers for this point.</summary>
+            public static ExtensionPointContractDeclaration Declaration => new(Contract, Operations);
+
+            /// <summary>Many providers, priority order, unsigned so third-party packages can
+            /// contribute. Every operation crosses as bounded strict JSON.</summary>
+            public static readonly ExtensionPointPolicy Policy = new(
+                Cardinality.Many,
+                Ordering.Priority,
+                OnConflict.AllHonored,
+                MinimumTrust: TrustLevel.Unsigned,
+                Wire: WireMode.Serializable);
+
+            /// <summary>The strict JSON object descriptor this contribution advertises.</summary>
+            public const string Descriptor = "{\"name\":\"{{id}}\",\"kind\":\"example\"}";
+
+            private static readonly JsonDocumentOptions StrictJson = new()
+            {
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = 32,
+            };
+
+            /// <summary>Handles one declared operation with bounded strict JSON. Replace this
+            /// example with the capability's real operations and stable failure codes.</summary>
+            public static ValueTask<ExtensionOperationReply> HandleAsync(
+                string operation,
+                ReadOnlyMemory<byte> request,
+                CancellationToken ct)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!string.Equals(operation, EchoOperation, StringComparison.Ordinal))
+                {
+                    return ValueTask.FromResult(ExtensionOperationReply.Failure(
+                        "extension.operation-unknown",
+                        "The operation is not declared by this contract."));
+                }
+                if (request.Length > ExtensionContractRules.MaxRequestBytes)
+                {
+                    return ValueTask.FromResult(ExtensionOperationReply.Failure(
+                        "example.request-too-large",
+                        "The request exceeds the contract byte budget."));
+                }
+                try
+                {
+                    using var document = JsonDocument.Parse(request, StrictJson);
+                    if (document.RootElement.ValueKind != JsonValueKind.Object)
+                    {
+                        return ValueTask.FromResult(ExtensionOperationReply.Failure(
+                            "example.request-invalid",
+                            "The request must be a JSON object."));
+                    }
+                }
+                catch (JsonException)
+                {
+                    return ValueTask.FromResult(ExtensionOperationReply.Failure(
+                        "example.request-invalid",
+                        "The request is not valid strict JSON."));
+                }
+                return ValueTask.FromResult(ExtensionOperationReply.Success(request));
+            }
+        }
         """;
     }
 
@@ -846,8 +960,10 @@ public static partial class ModuleTemplate
         """;
 
 
-    private static string ExtensionReadme(string name, string id, string group) =>
-        $$"""
+    private static string ExtensionReadme(string name, string className, string id, string group)
+    {
+        var stem = className[..^"Module".Length];
+        return $$"""
         # {{name}}
 
         Generated external extension for Rook. The module id is `{{id}}` and the command root is
@@ -880,6 +996,23 @@ public static partial class ModuleTemplate
         is marked UNSANDBOXED, and is not a scaffold default; desktop UI wiring may not be
         available yet.
 
+        ## Contract extension point
+
+        The generated `{{stem}}Contract.cs` is a minimal example of the generic contract
+        extension-point lane. The plugin declares an opaque point with
+        `DefineExtensionPoint({{stem}}Contract.Declaration, {{stem}}Contract.Policy)` and
+        contributes a handler with `Contribute(pointId, new ExtensionContractContribution(...),
+        new ContributionMeta { Id = "example-provider" })`. The handler receives bounded strict
+        UTF-8 JSON and returns `ExtensionOperationReply` with a bounded strict JSON object (or a
+        stable error code). Point, contract and operation ids are opaque to the host; keep them
+        stable and version the contract when the payload changes.
+
+        A consumer resolves the point and invokes a declared operation through
+        `IExtensionContractRuntime` (`Resolve` / `TryResolve` / `InvokeAsync(point, contributionId,
+        operation, requestBytes)`), as the generated host test does. The contract lane works for
+        in-process and guest modules and uses only types carried by `Re.Module.Contracts`; legacy
+        CLR `DefineExtensionPoint<T>` / `Contribute<T>` points remain in-process only.
+
         ## Build and test
 
         ```bash
@@ -889,7 +1022,8 @@ public static partial class ModuleTemplate
 
         The test project starts with `ModuleConformance.Inspect`. When `Re.Module.Testing` is
         supplied, or inferred beside a local `Re.Module.Contracts` project, it also adds a host test
-        that loads the module, lists commands and runs the example end to end.
+        that loads the module, lists commands, runs the example end to end and invokes the example
+        contract point through `IExtensionContractRuntime`.
 
         The module project carries the opt-in `Re.Module.Analyzers` reference as a build-only
         analyzer. `ROOK1001` (a registered command without `[Command]`), `ROOK1002` (a malformed
@@ -914,9 +1048,12 @@ public static partial class ModuleTemplate
         ## Next steps
 
         - Replace the example command and service with the shared capability.
+        - Replace the example contract declaration and handler in `{{stem}}Contract.cs` with the
+          real operations and refusal paths.
         - Keep the module id and `[assembly: LauncherModuleContract(ModuleContract.Version)]`.
         - Add real acceptance tests for the capability and its refusal paths.
         """;
+    }
 
     private static string GameTestSource(string name, string className, string id, string group) =>
         $$"""
@@ -1003,9 +1140,13 @@ public static partial class ModuleTemplate
     /// <summary>Project references that the contracts project carries for a package consumer but
     /// not for a project reference. Only emitted for a workspace scaffold.</summary>
 
-    private static string ExtensionHostTestSource(string name, string className, string id, string group) =>
-        $$"""
+    private static string ExtensionHostTestSource(string name, string className, string id, string group)
+    {
+        var stem = className[..^"Module".Length];
+        return $$"""
+        using System.Text;
         using FluentAssertions;
+        using Re.Abi;
         using Re.Module.Testing;
         using Xunit;
         using {{name}};
@@ -1028,8 +1169,31 @@ public static partial class ModuleTemplate
                 run.Succeeded.Should().BeTrue(run.StandardError);
                 run.StandardOutput.Should().Contain("Hello, world");
             }
+
+            [Fact]
+            public async Task ModuleResolvesAndInvokesItsContractPoint()
+            {
+                await using var host = await ModuleTestHost.StartAsync(new {{className}}());
+                var contracts = (IExtensionContractRuntime)host.Host;
+
+                var point = contracts.Resolve({{stem}}Contract.Id);
+                point.Contract.Should().Be({{stem}}Contract.Contract);
+                point.Operations.Should().Equal({{stem}}Contract.Operations);
+                point.Status.Should().Be(ExtensionPointStatus.Ready);
+                point.TryGetSingle(out var contribution).Should().BeTrue();
+
+                var request = Encoding.UTF8.GetBytes("{\"name\":\"world\"}");
+                var reply = await contracts.InvokeAsync(
+                    {{stem}}Contract.Id,
+                    contribution!.ContributionId,
+                    {{stem}}Contract.EchoOperation,
+                    request);
+                reply.Ok.Should().BeTrue(reply.ErrorMessage ?? "contract operation failed");
+                Encoding.UTF8.GetString(reply.Value.Span).Should().Be("{\"name\":\"world\"}");
+            }
         }
         """;
+    }
 
 
     private static string NuGetConfig(string feed) =>

@@ -775,6 +775,7 @@ internal sealed class HostRuntime : IDisposable
                 Path.Combine(Paths.Data, "target-checkpoints")));
         services.Provide(Paths);
         services.Provide(Workspace);
+        services.Provide<IExtensionContractRuntime>((moduleHost ?? Host).ExtensionContracts);
         services.Provide<IStore>((moduleHost ?? Host).Store);
         services.Provide<IModuleUnsandboxedGrantStore>(ModuleUnsandboxedGrants);
         services.Provide<IContentReferences>(

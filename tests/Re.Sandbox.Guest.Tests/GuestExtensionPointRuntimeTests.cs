@@ -346,6 +346,85 @@ public sealed class GuestExtensionPointRuntimeTests
     }
 
     [Fact]
+    public void GuestValidation_RejectsInvalidPluginIdsDerivedIdsAndDescriptions()
+    {
+        GuestExtensionPointValidation.ValidatePlugin(new GuestPluginSnapshot(
+            "fixture.extensions", PluginState.Active, TrustLevel.Signed, [])
+        {
+            ContractContributions =
+            [
+                new GuestContractContribution(Point, "guest-planner", """{"ok":true}"""),
+            ],
+        }).Should().BeNull();
+
+        GuestExtensionPointValidation.ValidatePlugin(new GuestPluginSnapshot(
+            "bad/plugin", PluginState.Active, TrustLevel.Signed, [])).Should().Contain("plugin id");
+        GuestExtensionPointValidation.ValidateContribution(
+                new GuestContractContribution(Point, "bad/key", """{"ok":true}"""))
+            .Should().Contain("invalid key");
+
+        var longPluginId = new string('p', 120);
+        GuestExtensionPointValidation.ValidatePlugin(new GuestPluginSnapshot(
+            longPluginId, PluginState.Active, TrustLevel.Signed, [])
+        {
+            ContractContributions =
+            [
+                new GuestContractContribution(Point, "provider", """{"ok":true}"""),
+            ],
+        }).Should().Contain("invalid contribution id");
+
+        var longDescription = new string('d', 513);
+        GuestExtensionPointValidation.ValidatePlugin(new GuestPluginSnapshot(
+            "fixture.extensions", PluginState.Active, TrustLevel.Signed, [])
+        {
+            ContractContributions =
+            [
+                new GuestContractContribution(
+                    Point, "provider", """{"ok":true}""", Description: longDescription),
+            ],
+        }).Should().Contain("description");
+        GuestExtensionPointValidation.ValidatePlugin(new GuestPluginSnapshot(
+            "fixture.extensions", PluginState.Active, TrustLevel.Signed, [])
+        {
+            ContractContributions =
+            [
+                new GuestContractContribution(
+                    Point, "provider", """{"ok":true}""", Description: "bad\u0001description"),
+            ],
+        }).Should().Contain("description");
+
+        var runtime = new GuestExtensionPointRuntime(
+            new GuestHostCaller(new FakeHostTransport()));
+        var invalidPlugin = FluentActions.Invoking(() => runtime.InitializeLocal(
+                new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal),
+                [
+                    new GuestLocalContractContribution(
+                        "bad/plugin",
+                        Point,
+                        "provider",
+                        (_, _, _) => ValueTask.FromResult(
+                            ExtensionOperationReply.Success("{}"u8.ToArray()))),
+                ]))
+            .Should().Throw<GuestModuleLoadException>();
+        invalidPlugin.Which.Message.Should().Contain("invalid plugin id");
+
+        var invalidDerived = FluentActions.Invoking(() => new GuestExtensionPointRuntime(
+                new GuestHostCaller(new FakeHostTransport()))
+            .InitializeLocal(
+                new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal),
+                [
+                    new GuestLocalContractContribution(
+                        longPluginId,
+                        Point,
+                        "provider",
+                        (_, _, _) => ValueTask.FromResult(
+                            ExtensionOperationReply.Success("{}"u8.ToArray()))),
+                ]))
+            .Should().Throw<GuestModuleLoadException>();
+        invalidDerived.Which.Message.Should().Contain("derived contribution id");
+    }
+
+    [Fact]
     public async Task LegacyClrExtensionPoint_InGuest_IsRefusedExplicitly()
     {
         using var temp = new TempRoot();

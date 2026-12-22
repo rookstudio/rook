@@ -586,6 +586,7 @@ internal static class GuestContributionValidation
             return "The share attachment collection is missing.";
         if (attachments.Count > GuestContributionLimits.MaxShareAttachments)
             return "The share attachment collection is too large.";
+        long total = 0;
         foreach (var attachment in attachments)
         {
             if (attachment is null)
@@ -595,19 +596,110 @@ internal static class GuestContributionValidation
             {
                 return pathError;
             }
-            if (ValidateRequiredText(attachment.Sha256, "share attachment sha256", 128)
-                is { } shaError)
+            if (!TryNormalizeSha256(attachment.Sha256, out _))
+                return "A share attachment sha256 is not a SHA-256 digest.";
+            if (attachment.Size < 0 || attachment.Size > GuestContributionLimits.MaxShareAttachmentBytes)
+                return "A share attachment declares a negative or oversized byte count.";
+            try
             {
-                return shaError;
+                total = checked(total + attachment.Size);
             }
-            if (attachment.Size < 0)
-                return "A share attachment declares a negative size.";
-            if (attachment.Data is not null
-                && (attachment.Data.Length > GuestHostReplyCodec.MaxReplyBytes
-                    || GuestJson.HasControl(attachment.Data)))
+            catch (OverflowException)
+            {
+                return "The share attachment sizes overflow the bounded total.";
+            }
+            if (total > GuestContributionLimits.MaxShareAttachmentsBytes)
+                return "The share attachment collection exceeds the bounded total size.";
+            if (attachment.Data is null)
+                continue;
+            if (attachment.Data.Length > GuestContributionLimits.MaxShareAttachmentBase64Length
+                || GuestJson.HasControl(attachment.Data))
             {
                 return "A share attachment payload exceeds the bounded size or contains control characters.";
             }
+        }
+        return null;
+    }
+
+    internal static bool TryNormalizeSha256(string? value, out string normalized)
+    {
+        normalized = string.Empty;
+        if (value is null || value.Length != 64)
+            return false;
+        foreach (var character in value)
+        {
+            if (character is not ((>= '0' and <= '9') or (>= 'a' and <= 'f')
+                or (>= 'A' and <= 'F')))
+            {
+                return false;
+            }
+        }
+        normalized = value.ToLowerInvariant();
+        return true;
+    }
+
+    internal static string? ValidateShareRequestStaging(GuestShareRequestStaging? staging)
+    {
+        if (staging is null)
+            return "The share request staging metadata is missing.";
+        if (ValidateStagedBlob(
+                staging.Document,
+                "share request document",
+                GuestContributionLimits.MaxShareStagedDocumentBytes) is { } documentError)
+        {
+            return documentError;
+        }
+        if (staging.Attachments is null)
+            return "The share request staging carries no attachment collection.";
+        if (staging.Attachments.Count > GuestContributionLimits.MaxShareAttachments)
+            return "The share request staging carries too many attachments.";
+        var indexes = new HashSet<int>();
+        foreach (var attachment in staging.Attachments)
+        {
+            if (attachment is null)
+                return "The share request staging contains a null attachment descriptor.";
+            if (attachment.Index < 0 || !indexes.Add(attachment.Index))
+                return "The share request staging contains an invalid attachment index.";
+            if (!TryNormalizeSha256(attachment.Sha256, out _))
+                return "The share request staging contains an invalid attachment digest.";
+            if (attachment.Size < 0
+                || attachment.Size > GuestContributionLimits.MaxShareAttachmentBytes)
+            {
+                return "The share request staging contains an invalid attachment size.";
+            }
+        }
+        return null;
+    }
+
+    internal static string? ValidateStagedBlob(
+        GuestShareStageBlob? blob,
+        string label,
+        long maxBytes)
+    {
+        if (blob is null)
+            return $"The {label} descriptor is missing.";
+        if (!TryNormalizeSha256(blob.Sha256, out _))
+            return $"The {label} digest is not a SHA-256 digest.";
+        if (blob.Size < 0 || blob.Size > maxBytes)
+            return $"The {label} size is outside the bounded staging size.";
+        return null;
+    }
+
+    internal static string? ValidateStagedResult(
+        GuestShareStagedResult? result,
+        out string normalizedSha)
+    {
+        normalizedSha = string.Empty;
+        if (result is null)
+            return "The staged share result marker is missing.";
+        if (result.SchemaVersion != GuestShareStagingProtocol.SchemaVersion)
+            return "The staged share result schema version is not supported.";
+        if (!TryNormalizeSha256(result.Sha256, out normalizedSha))
+            return "The staged share result digest is not a SHA-256 digest.";
+        if (result.Size < 0
+            || result.Size > GuestContributionLimits.MaxShareStagedDocumentBytes)
+        {
+            return "The staged share result size is outside the bounded staging size.";
         }
         return null;
     }
@@ -807,3 +899,45 @@ internal static class GuestContributionValidation
         return null;
     }
 }
+
+/// <summary>Closed wire names and limits for host-owned share blob staging. Chunks stay well
+/// below the 48 KiB inner request and 64 KiB host-call envelope bounds.</summary>
+internal static class GuestShareStagingProtocol
+{
+    internal const string ReadOperation = "share.stage.read";
+    internal const string BeginOperation = "share.stage.begin";
+    internal const string ChunkOperation = "share.stage.chunk";
+    internal const string CommitOperation = "share.stage.commit";
+    internal const string StagedResultProperty = "stagedShareResult";
+    internal const int SchemaVersion = 1;
+}
+
+/// <summary>Descriptor of one host-staged blob identified only by its SHA-256 and byte count.
+/// No host path or staging token crosses the guest seam.</summary>
+internal sealed record GuestShareStageBlob(string Sha256, long Size);
+
+/// <summary>One attachment in a staged share request document whose bytes the guest must
+/// rehydrate from the host staging store before the adapter sees the profile.</summary>
+internal sealed record GuestShareStagedAttachment(int Index, string Sha256, long Size);
+
+/// <summary>Staging metadata for one large share preview/apply request: the compact request
+/// document and the attachment bytes omitted from it.</summary>
+internal sealed record GuestShareRequestStaging(
+    GuestShareStageBlob Document,
+    IReadOnlyList<GuestShareStagedAttachment> Attachments);
+
+internal sealed record GuestShareStageReadRequest(string Sha256, long Offset);
+
+internal sealed record GuestShareStageReadReply(string Data, bool More);
+
+internal sealed record GuestShareStageBeginRequest(string Sha256, long Size);
+
+internal sealed record GuestShareStageChunkRequest(string Sha256, long Offset, string Data);
+
+internal sealed record GuestShareStageCommitRequest(string Sha256);
+
+internal sealed record GuestShareStageCommitReply(long Size);
+
+/// <summary>Marker a guest returns in place of an oversized share result; the host resolves
+/// the verified uploaded blob into the original result DTO before validation.</summary>
+internal sealed record GuestShareStagedResult(int SchemaVersion, string Sha256, long Size);

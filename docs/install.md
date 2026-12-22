@@ -90,10 +90,9 @@ module is omitted by its platform declaration. The installer is per-user
 | `%LOCALAPPDATA%\rook\run` | loopback endpoint record and daemon pid |
 | `%APPDATA%\rook` | small configuration only; binaries and runtime never roam |
 
-This Windows layout is new for the per-user package. A pre-release profile created under the old
-roaming data root (`%APPDATA%\rook`) is not migrated automatically; use a fresh profile or import
-the old root explicitly with `rl profile import --from <old-root>` (see
-[Importing an older launcher root](#importing-an-older-launcher-root)).
+This Windows layout is new for the per-user package. Pre-release profiles under older roots
+(including the old roaming data root `%APPDATA%\rook`) are not migrated; there are no users yet and
+the project starts clean, so use a fresh profile.
 
 `rl.exe` is added to the per-user `PATH`, so the CLI is available after a new terminal; start the
 background daemon with `rl daemon start`. CLI upgrades use `rl update apply` against the signed
@@ -134,22 +133,6 @@ separate `rook/app` root and share product state without writing the CLI tree:
 | Install | Root |
 |---|---|
 | CLI (`rl` plus bundled `modules/` and `sdk-feed/`) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` |
-
-## Importing an older launcher root
-
-No startup path scans for or migrates an older root. Name it explicitly:
-
-```bash
-rl profile import --from /path/to/old-root [--backup-out DIR] [--yes]
-```
-
-Without `--yes` the command only inspects the source, detected files, database schema and planned
-backup. With `--yes` it writes a deterministic `tar.gz` backup with a SHA-256 sidecar, verifies the
-archive before touching the target, refuses a non-empty active profile, and stages the imported
-data. A legacy database must be schema 1 or a compatible schema 0 (upgraded only in staging); it is
-placed as `product.db.restore` for adoption on the next launcher start. The old tree is never
-modified. Newer or corrupt databases, overlapping roots and unsafe paths are refused before any
-target write.
 
 ## Requirements
 

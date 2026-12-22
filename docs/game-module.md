@@ -74,7 +74,7 @@ they cannot register games, commands or other providers. Publisher packages decl
 unsandboxed grant. `force-guest` refuses/skips host-trusted components and never falls back.
 
 The per-module unsandboxed opt-in is a dangerous exception for one profile-scoped, exact-identity
-module: it exists in the CLI/API/backend (desktop UI pending), requires a reviewed plan hash plus
+module: it exists in the CLI/API/backend/desktop UI, requires a reviewed plan hash plus
 explicit confirmation, is invalidated by any update/identity change, is ignored by `force-guest`,
 and never provides an automatic fallback when guest placement fails. An unsandboxed in-process
 module has the launcher user's full rights; a signature is admission control, not a sandbox.
@@ -113,17 +113,19 @@ Use the host-owned generic seams rather than game-specific host branches or ambi
   staging remains `IImportStaging`.
 - Supported guest contributions are game/status providers, doctor probes, content-sort, share,
   netplay, server-browser (including join), launch extensions, plugin attachments, vocabulary and
-  fixed plugin exports. Large share payloads over the 64 KiB worker envelope fail closed, and host
-  share apply that needs process consent (for example Workshop downloads) has a host
-  dispatch-consent gap. Unsupported families stay `accountProvider`, `storeIntegration` and
-  `daemonHandler`.
+  fixed plugin exports. Large share payloads and documents use host-owned chunked blob staging
+  under the unchanged 48 KiB inner request and 64 KiB host-call envelopes; guest share apply
+  receives host-derived one-shot dispatch consent only for declared source prefixes and launchables
+  needed by the approved apply, and preview never receives process consent. Unsupported families
+  stay `accountProvider`, `storeIntegration` and `daemonHandler`.
 - Module-defined contract extension points use the generic contract lane
   (`DefineExtensionPoint(ExtensionPointContractDeclaration, …)` +
   `Contribute(..., ExtensionContractContribution, …)`, consumed through
   `IExtensionContractRuntime`). Legacy CLR generic extension points are in-process only and guest
-  registration rejects them with `guest.legacy-extension-point`; there is no ContractGen v2
-  generated schema validation for the contract lane, and operation payloads are bounded opaque
-  strict JSON.
+  registration rejects them with `guest.legacy-extension-point`; ContractGen schema v2 accepts
+  optional `extensionPoints` declarations and generates typed provider/client adapters with payload
+  validation for their named operations, while the generic lane still carries bounded opaque strict
+  JSON.
 
 ## 1. Project and manifest
 
@@ -931,7 +933,7 @@ See [`sharing.md`](sharing.md) for the contract and the consent rules.
   official and publisher-registry modules must run guest; packages without grants are refused with
   no in-process fallback; unsandboxed grants are ignored). Publisher/third-party registry modules
   are guest-only by default, except for an explicit per-module unsandboxed grant outside
-  `force-guest` (CLI/API/backend; desktop UI pending); protected release members stay in-process and
+  `force-guest` (CLI/API/backend/desktop UI); protected release members stay in-process and
   are not grant-eligible; guest placement is qualified on Linux x86-64 only. On platforms without
   a guest runtime, `official-guest` resolves admitted official add-ons in-process while
   publisher/third-party modules require a valid unsandboxed grant or refuse with

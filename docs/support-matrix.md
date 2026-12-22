@@ -69,7 +69,7 @@ On platforms without a guest runtime, `official-guest` resolves admitted officia
 in-process, publisher/third-party modules require a valid per-module unsandboxed grant or refuse
 with `module.placement.guest-unavailable`, and `force-guest` refuses grants-bearing modules with no
 in-process fallback. Publisher/third-party registry modules are guest-only by default; an explicit
-per-module unsandboxed grant (CLI/API/backend; desktop UI pending) is the sole exception outside
+per-module unsandboxed grant (CLI/API/backend/desktop UI) is the sole exception outside
 `force-guest`, and `force-guest` ignores every grant and fails closed. Persistent guest
 setup roots need explicit settings: RimWorld uses `RL_RIMWORLD_DIR`, `RL_RIMWORLD_CONFIG`;
 Terraria uses `RL_TERRARIA_DATA`; Minecraft uses `RL_PRISM_INSTANCES` for Prism discovery; Hytale
@@ -85,8 +85,9 @@ and fixed plugin exports; unsupported families are `accountProvider`, `storeInte
 `daemonHandler`. Guest HTTP credentials are host-resolved `usage: http` header bindings (never
 visible to the guest; `usage: launch`/`tool` remain unsupported), and account-derived launch secrets
 use the host-proxied `IAccountLaunchWorkflow` seam with manifest-declared capabilities, placeholder
-injection and only explicitly non-secret visible facts. Large share payloads over the 64 KiB worker
-envelope fail closed and host share apply requiring process consent has a dispatch-consent gap.
+injection and only explicitly non-secret visible facts. Large share payloads and documents use
+host-owned chunked blob staging; guest share apply receives host-derived one-shot dispatch consent
+only for declared source prefixes and launchables needed by the approved apply.
 
 ## Official family packs
 

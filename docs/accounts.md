@@ -196,9 +196,9 @@ src/Re.Accounts.Microsoft/        Microsoft/Xbox login and refresh
 modules/Re.Module.Accounts.Microsoft/
 src/Re.Accounts.ElyBy/            Ely.by login and refresh
 modules/Re.Module.Accounts.ElyBy/
-src/Re.Accounts.Hytale/           Hytale OAuth login and game-session material
+games/hytale/src/Re.Accounts.Hytale/  Hytale OAuth login and game-session material
 games/hytale/modules/Re.Module.Hytale.Accounts/   host-trusted Hytale package component
-src/Re.Accounts.SS14/             SS14 auth login and session material
+games/ss14/src/Re.Accounts.SS14/      SS14 auth login and session material
 games/ss14/modules/Re.Module.SS14.Accounts/       host-trusted SS14 package component
 ```
 
@@ -308,15 +308,19 @@ The account core stores only the name. Each game derives its own local identity:
 
 ## Remaining boundaries
 
-- Account provider modules are not yet guest-migrated; when admitted under the signed official
-  add-on inventory they run as trusted in-process code under host placement policy. Guest placement
-  is selected by host policy (`modules.placement`: `official-guest` default, `official-in-process`,
-  `force-guest`), not by `sandbox.grants.json` alone; `sandbox.grants.json` is a signed capability
-  declaration for guest execution, not a mode switch or authority grant. Publisher/third-party
-  registry modules are guest-only by default, with an explicit per-module unsandboxed grant as the
-  sole exception outside `force-guest` (CLI/API/backend; desktop UI pending; `force-guest` ignores
-  every grant and fails closed). Account providers remain an unsupported guest contribution family
-  (`accountProvider`), recorded and unavailable in the guest. On platforms without a guest runtime,
+- Account providers are host-trusted code, not guest contributions. Official game-specific
+  providers (`accounts.hytale`, `accounts.ss14`) are host-trusted components inside the single
+  `hytale` and `ss14` game packages (`components.json`); shared Microsoft/Ely.by providers remain
+  `rook-modules` add-ons. When admitted under the signed official add-on inventory they run as
+  trusted in-process code under host placement policy. Guest placement is selected by host policy
+  (`modules.placement`: `official-guest` default, `official-in-process`, `force-guest`), not by
+  `sandbox.grants.json` alone; `sandbox.grants.json` is a signed capability declaration for guest
+  execution, not a mode switch or authority grant. Publisher/third-party registry modules are
+  guest-only by default, with an explicit per-module unsandboxed grant as the sole exception
+  outside `force-guest` (CLI/API/backend/desktop UI; `force-guest` ignores every grant and fails
+  closed). Account providers remain an unsupported guest contribution family (`accountProvider`),
+  recorded and unavailable in the guest; third-party host-backed providers use a host-trusted
+  package component with an unsandboxed grant. On platforms without a guest runtime,
   `official-guest` resolves admitted official add-ons in-process while publisher/third-party
   modules require a valid unsandboxed grant or refuse with `module.placement.guest-unavailable`.
   In-process official code remains

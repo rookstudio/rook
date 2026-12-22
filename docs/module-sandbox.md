@@ -1,6 +1,6 @@
 # Module isolation and trust
 
-Status: implemented for Linux x86-64 guest placement; generic guest seams (including host-held `usage: http` credential headers and `IAccountLaunchWorkflow`), contract extension points and a CLI/API per-module unsandboxed opt-in are implemented; Windows/macOS guest isolation, desktop UI for unsandboxed grants and residual gaps remain open; see [known-gaps.md](known-gaps.md) · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
+Status: implemented for Linux x86-64 guest placement; generic guest seams (including host-held `usage: http` credential headers and `IAccountLaunchWorkflow`), contract extension points, host-staged share blobs with share-apply dispatch consent, and CLI/API/desktop per-module unsandboxed opt-in are implemented; Windows/macOS guest isolation and residual gaps remain open; see [known-gaps.md](known-gaps.md) · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
 
 [ADR 0002](adr/0002-module-isolation.md) and the [product ADR index](adr/README.md) define the
 decisions. [Vocabulary](../CONTEXT.md)
@@ -36,16 +36,17 @@ with no in-process fallback. Missing guest controls on Linux still fail closed
 (`sandbox.unavailable`). Policy is host-owned; no module or guest can toggle placement, and changes
 apply on startup or the next generation, never per invocation.
 
-The dangerous per-module unsandboxed opt-in is implemented in the backend, CLI and typed API:
-`rl module unsandboxed plan|grant|revoke` and `IModulesApi.Plan/Grant/RevokeModuleUnsandboxed*`.
+The dangerous per-module unsandboxed opt-in is implemented in the backend, CLI, typed API and
+desktop UI: `rl module unsandboxed plan|grant|revoke` and `IModulesApi.Plan/Grant/RevokeModuleUnsandboxed*`.
 The grant is profile-scoped and durable in the product store, bound to the exact module
 id/version/descriptor/tree/package digest/verification/signer/platform/profile; any change
 invalidates it. Grant requires a reviewed plan hash plus explicit confirmation (`--yes`; API
 `ConsentGrant` with `Write` + `Execute`). `force-guest` ignores all grants and fails closed;
 malformed store rows fail closed; there is no automatic fallback on guest failure; revocation keeps
-a durable audited tombstone. `module list/show/audit` show grant state and warnings. Desktop UI
-wiring is not yet implemented. An unsandboxed in-process module has the launcher user's full rights;
-a signature is admission control, not a sandbox.
+a durable audited tombstone. `module list/show/audit` show grant state and warnings. The desktop
+Modules screen implements reviewed plan, grant and revoke flows with plan facts, raw plan and exact
+plan-hash acknowledgement. An unsandboxed in-process module has the launcher user's full rights; a
+signature is admission control, not a sandbox.
 
 Guest modules are dispatched as fresh confined workers through the release-owned native helper and
 `Re.Sandbox.ModuleWorker`; privileged effects (launch/process, content deploy, accounts/session
@@ -71,16 +72,17 @@ atomic guest store, request-carried launch `Arguments`, generic `IExternalHandof
 `ISelectedFileAccess`, host-resolved HTTP credential grants (`usage: http` header injection per
 request/redirect hop), the generic host-owned account launch-material seam
 (`IAccountLaunchWorkflow`), forwarded share/server-browser(+join)/netplay/attachment/launch-extension
-contributions, and the generic bounded-JSON contract extension-point lane. Deliberately open or
-limited: no in-flight storage/filesystem quota (post-dispatch budget checks only), no legacy SQLite
-state migration, no background grant/refresh scheduler, no Windows/macOS qualification, large share
-payloads over the 64 KiB worker envelope fail closed, host share apply that needs process consent
-has a dispatch-consent gap, legacy CLR generic extension points are rejected for guests
-(`guest.legacy-extension-point`), no ContractGen v2 generated schema validation for the extension-
-point lane, selected-file CLI paths must be fully qualified, `sandbox.grants.json` credential grants
-with `usage: launch` or `usage: tool` are still unsupported (no injection path), guest direct
-`IAccountSessionBroker` material/token calls remain refused, and desktop UI for unsandboxed grants
-is pending. Unsupported guest contributions (`accountProvider`, `storeIntegration`,
+contributions, host-staged share blobs with share-apply dispatch consent, and the generic
+bounded-JSON contract extension-point lane. ContractGen schema v2 accepts optional
+`extensionPoints` declarations and generates typed provider/client adapters with payload validation
+for their named operations. Deliberately open or limited: no in-flight storage/filesystem quota
+(post-dispatch budget checks only), no background grant/refresh scheduler, no Windows/macOS
+qualification, legacy CLR generic extension points are rejected for guests
+(`guest.legacy-extension-point`), selected-file CLI paths must be fully qualified,
+`sandbox.grants.json` credential grants with `usage: launch` or `usage: tool` are still unsupported
+(no injection path), and guest direct `IAccountSessionBroker` material/token calls remain refused.
+Pre-release state is clean-slate: old in-process stores and guest state are not migrated or
+imported. Unsupported guest contributions (`accountProvider`, `storeIntegration`,
 `daemonHandler`) are recorded and left unavailable; see
 [known-gaps.md](known-gaps.md) for the operator-facing list.
 
@@ -153,7 +155,7 @@ the protected release inventory or the signed official-addon snapshot, then plac
 `official-in-process` or in the guest under `official-guest`/`force-guest` with the same
 descriptors and host-owned privileged operations. Publisher/third-party registry modules are
 guest-only by default; the explicit per-module unsandboxed grant is the dangerous exception outside
-`force-guest` (backend/CLI/API; desktop UI pending), while `force-guest` ignores every grant and
+`force-guest` (backend/CLI/API/desktop UI), while `force-guest` ignores every grant and
 fails closed. In-process official code remains trusted and can technically bypass API conventions;
 the guest placement is the enforced boundary.
 
@@ -309,8 +311,10 @@ Two extension-point lanes exist:
   resolve on-disk file arguments through `ExtensionOperationScope.Current`, which validates paths
   against the calling guest module's granted read/write roots and rejects symlink escapes (the
   scope is null for trusted in-process callers). Guest provider operations do not receive the host
-  scope. There is no ContractGen v2/source-generated schema validation for this lane yet, and
-  `sandbox.grants.json` `exports` remains a declaration surface, not generic contract enforcement.
+  scope. ContractGen schema v2 accepts optional `extensionPoints` declarations and generates typed
+  provider/client adapters with payload validation for their named operations; the generic lane
+  still carries bounded opaque strict JSON, and `sandbox.grants.json` `exports` remains a
+  declaration surface, not generic contract enforcement.
 - **Legacy CLR generic extension points (`DefineExtensionPoint<T>`/`Contribute<T>`).** Remain
   in-process only. Guest registration rejects a legacy CLR extension point explicitly with
   `guest.legacy-extension-point`; guest modules must use the contract lane. An `InProcessOnly` point
@@ -443,9 +447,9 @@ asks the operator to approve that exact fingerprint and stores the decision unde
 are not exercised. Non-interactive and daemon runs fail closed until the same
 fingerprint was approved, and any package, grant, access mode or resolved-path change requires a
 new approval. `state` and `cache` grants resolve to the host-owned `module-state/<id>` and
-`module-cache/<id>` directories; a legacy `<data>/<id>` directory is preserved as the state root
-when migrating and no modern state directory exists, but old in-process SQLite records are not
-migrated into the guest store. Write roots are mounted read-write only inside the worker mount
+`module-cache/<id>` directories; pre-release `<data>/<id>` and in-process SQLite state are not
+migrated or imported into the guest store (clean slate). Write roots are mounted read-write only
+inside the worker mount
 namespace and remain constrained by Landlock (no execute and no device/socket/FIFO/symlink
 creation in worker mode; process command mode adds execute for declared writable roots) and the
 seccomp allowlist. There is no in-flight filesystem quota: declared state/cache byte budgets are

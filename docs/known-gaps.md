@@ -147,8 +147,8 @@ supported.
   eligible), and in-process official code remains trusted and can technically bypass API
   conventions; the guest placement is the enforced boundary. Signatures are admission control, not
   a sandbox.
-- Per-module unsandboxed grants are implemented in the backend, CLI and typed API but desktop UI
-  wiring is NOT yet implemented. A grant binds exact module id/version/canonical descriptor digest/
+- Per-module unsandboxed grants are implemented in the backend, CLI, typed API and desktop UI.
+  A grant binds exact module id/version/canonical descriptor digest/
   tree/package digest/verifier/signer/platform/profile, requires reviewed plan hash + explicit
   confirmation (CLI `--plan-hash` + `--yes`; API `ConsentGrant` with `Write` + `Execute`), is
   profile-scoped and durable in the product store, becomes an audited tombstone on revocation, and
@@ -256,7 +256,7 @@ supported.
   with `module.placement.guest-unavailable`, and `force-guest` refuses grants-bearing modules with
   no in-process fallback. Publisher/third-party registry modules are guest-only by default and are
   refused without accepted guest placement; the explicit per-module unsandboxed grant is the sole
-  exception outside `force-guest` (backend/CLI/API; desktop UI pending). Protected release members
+  exception outside `force-guest` (backend/CLI/API/desktop UI). Protected release members
   stay in-process as trusted code and are not grant-eligible.
   Official modules are admitted through the signed
   official-addon inventory/snapshot and then placed by `modules.placement`: one signed official
@@ -285,21 +285,23 @@ supported.
   request/redirect hop and never expose the value to the guest; `usage: launch` and `usage: tool`
   credential grants remain unsupported (no injection path; required ones refused, optional ones
   skipped); account launch material requires a selected/authorized account and manifest-declared
-  capability and returns only explicitly non-secret visible facts; large share
-  payloads over the 64 KiB worker envelope fail closed (blob staging is not implemented); host share
-  apply that needs process consent (for example Workshop downloads) has a host dispatch-consent
-  gap; unsupported guest contributions (`accountProvider`, `storeIntegration`, `daemonHandler`) are
-  recorded and unavailable until migrated, while launch extensions, share, server-browser
-  (including join), netplay, attachments, vocabulary, fixed plugin exports, content-sort, doctor
-  probes and game status are supported; legacy CLR generic extension points are in-process only and
-  guest registration rejects them with `guest.legacy-extension-point`; the generic contract
-  extension-point lane has no ContractGen v2 generated schema validation (payloads are bounded
-  opaque strict JSON) and `sandbox.grants.json` `exports` is not a generic contract-enforcement
-  mechanism; selected-file dispatch consent requires fully-qualified CLI paths (a relative CLI path
-  is not covered even when a module normalizes it inside the guest); old in-process SQLite module
-  state is not migrated (the legacy data directory is preserved as the state root when migrating to
-  guest, but records may need user re-creation or import); and there is no background grant/refresh
-  scheduler beyond the current explicit commands. Sunrise, SS14, the HoYo family (Genshin, Honkai,
+  capability and returns only explicitly non-secret visible facts; large share payloads and
+  documents use host-owned chunked blob staging under the unchanged 48 KiB inner request and 64 KiB
+  host-call envelopes, and guest share apply receives host-derived one-shot dispatch consent only
+  for declared source prefixes and launchables needed by the approved apply; unsupported guest
+  contributions (`accountProvider`, `storeIntegration`, `daemonHandler`) are recorded and
+  unavailable, while launch extensions, share, server-browser (including join), netplay,
+  attachments, vocabulary, fixed plugin exports, content-sort, doctor probes and game status are
+  supported; legacy CLR generic extension points are in-process only and guest registration rejects
+  them with `guest.legacy-extension-point`; ContractGen schema v2 accepts optional
+  `extensionPoints` declarations and generates typed provider/client adapters with payload
+  validation for their named operations, while the generic lane still carries bounded opaque strict
+  JSON and `sandbox.grants.json` `exports` is not a generic contract-enforcement mechanism;
+  selected-file dispatch consent requires fully-qualified CLI paths (a relative CLI path is not
+  covered even when a module normalizes it inside the guest); pre-release in-process module state
+  and pre-split library stores are not migrated — there are no users yet and the project starts
+  clean, so old state is neither imported nor auto-upgraded; and there is no background
+  grant/refresh scheduler beyond the current explicit commands. Sunrise, SS14, the HoYo family (Genshin, Honkai,
   HSR, ZZZ), RimWorld, Terraria, Minecraft, Hytale and DRG carry signed grants and guest tests.
   In-process official code remains trusted and can technically bypass API conventions; the guest
   placement is the enforced boundary. Persistent guest setup roots require explicit module settings
@@ -321,7 +323,7 @@ supported.
   arbitrary mirror hostnames. DRG guest mode supports the declared public mod.io origins and
   explicit `RL_DRG_DIR`/Steam root settings; local mod files outside granted roots and arbitrary
   third-party URLs fail closed, and state/cache grants are 1 GiB each. Per-module unsandboxed
-  grants exist in CLI/API/backend; desktop UI wiring is not yet implemented. One module
+  grants exist in CLI/API/backend and desktop UI. One module
   generation uses one collectible `AssemblyLoadContext`, so
   modules can share private dependencies; unloading is all-or-nothing and in-process modules in one
   generation remain able to see each other's types and services.

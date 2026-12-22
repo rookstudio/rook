@@ -88,8 +88,8 @@ Status: accepted · Owner: rook · Read next: [Module isolation](../module-sandb
    - `force-guest` ignores all grants and fails closed; malformed grant-store rows fail closed and
      refuse overwrite; there is no automatic fallback when guest placement or execution fails.
      `module list`, `module show` and `module audit` include the grant state and warnings.
-   - Desktop UI wiring for planning, granting and revoking is NOT yet implemented; the CLI and
-     typed API/daemon backend exist.
+   - Desktop UI implements reviewed plan, grant and revoke flows with plan facts, raw plan and
+     exact plan-hash acknowledgement alongside the CLI and typed API/daemon backend.
    - Semantics are deliberately dangerous: an unsandboxed in-process module has the launcher user's
      full filesystem, network and process rights, including bypassing module API conventions. A
      package signature is admission control, not a sandbox, and `sandbox.grants.json` is not
@@ -122,9 +122,10 @@ Status: accepted · Owner: rook · Read next: [Module isolation](../module-sandb
    - Legacy CLR generic extension points (`DefineExtensionPoint<T>`/`Contribute<T>`) remain
      in-process only. Guest registration explicitly rejects a module that declares a legacy CLR
      extension point with `guest.legacy-extension-point`; guest modules must use the contract lane.
-   - There is no ContractGen v2/source-generated schema validation for the contract extension-point
-     lane yet: payloads are opaque strict JSON bounded by the envelope, not generated operation
-     schemas. The `sandbox.grants.json` `exports` noun remains a declaration surface, not a generic
+   - ContractGen schema v2 accepts optional `extensionPoints` declarations and generates typed
+     provider/client adapters with payload validation for their named operations; the generic lane
+     still accepts bounded opaque strict JSON for operations without a generated schema. The
+     `sandbox.grants.json` `exports` noun remains a declaration surface, not a generic
      contract-enforcement mechanism.
 8. Migration status: Sunrise, SS14, the HoYo family (Genshin, Honkai, HSR, ZZZ), RimWorld,
    Terraria, Minecraft and Hytale carry signed `sandbox.grants.json` and guest-runtime tests and

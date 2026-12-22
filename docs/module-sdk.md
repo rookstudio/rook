@@ -359,10 +359,35 @@ builder.Contribute(
   Large or binary payloads stay on disk; JSON carries paths and bounded metadata only. A guest
   provider should use host-mediated file seams instead of expecting the host scope.
 - Bounds: descriptors <=16 KiB, operation request/reply <=48 KiB, host-call envelope <=64 KiB,
-  duplicate-property and depth/count validation. There is no ContractGen v2/source-generated
-  schema validation for this lane yet; payloads are opaque strict JSON and the
-  `sandbox.grants.json` `exports` noun remains a declaration surface, not generic contract
-  enforcement.
+  duplicate-property and depth/count validation. ContractGen schema v2 accepts optional
+  `extensionPoints` declarations and generates typed provider/client adapters with payload validation
+  for their named operations; the generic runtime still carries bounded opaque strict JSON for
+  operations without a generated schema. The `sandbox.grants.json` `exports` noun remains a
+  declaration surface, not generic contract enforcement. Schema v2 `extensionPoints` entries bind
+  one point id/contract id/version/optional digest to a non-empty operation-name map; each mapped
+  schema operation must exist in the same schema and its input/output limits cannot exceed the
+  extension-lane 48 KiB request/reply bounds:
+
+  ```json
+  {
+    "schemaVersion": 2,
+    "extensionPoints": [
+      {
+        "point": "acme/planner@1",
+        "contract": "acme/planner.contract@1",
+        "version": 1,
+        "digest": "sha256-...",
+        "operations": { "plan": "acme/planner.plan@1" }
+      }
+    ]
+  }
+  ```
+
+  `Re.ContractGen generate` emits `ContractExtensionPoints.g.cs` with per-point `Handler` (adapting
+  `IContractHandler` to `ExtensionOperationHandler`) and `Client` (calling
+  `IExtensionContractRuntime`) adapters using `ContractValidator` for named operations; schema v1
+  rejects `extensionPoints`. See
+  `tools/Re.ContractGen/samples/catalog-extension-points.schema.json`.
 - Legacy CLR generic extension points (`DefineExtensionPoint<T>` / `Contribute<T>`) remain
   in-process only. Guest registration rejects a legacy CLR extension point with
   `guest.legacy-extension-point`; guest modules must use the contract lane.
@@ -430,9 +455,10 @@ builder.Contribute(
   providers, doctor probes, content-sort, share, netplay, server-browser (including join), launch
   extensions, plugin attachments, vocabulary, fixed plugin exports and generic contract extension
   points. Unsupported families recorded and left unavailable: `accountProvider`, `storeIntegration`,
-  `daemonHandler`. Large share payloads over the 64 KiB worker envelope fail closed (blob staging
-  pending); host share apply that needs process consent (for example Workshop downloads) has a
-  dispatch-consent gap.
+  `daemonHandler`. Large share payloads and documents use host-owned chunked blob staging under the
+  unchanged 48 KiB inner request and 64 KiB host-call envelopes; guest share apply receives
+  host-derived one-shot dispatch consent only for declared source prefixes and launchables needed
+  by the approved apply.
 
 ### Package components
 
@@ -485,9 +511,10 @@ re-planned under the exclusive lock and a stale plan refused. The durable grant 
 in the product store, bound to the exact module identity, and any update/identity/signer/platform/
 profile change invalidates it. `force-guest` ignores grants and fails closed; malformed store rows
 fail closed; revocation keeps an audited tombstone; no automatic fallback occurs on guest failure.
-`rl module unsandboxed plan|grant|revoke` is the CLI surface. Desktop UI wiring is not yet
-implemented. An unsandboxed in-process module has full launcher-user rights; a signature is
-admission control, not a sandbox.
+`rl module unsandboxed plan|grant|revoke` is the CLI surface; the desktop Modules screen plans,
+grants and revokes with reviewed plan facts, raw plan and exact plan-hash acknowledgement. An
+unsandboxed in-process module has full launcher-user rights; a signature is admission control, not
+a sandbox.
 
 ### Content and save capabilities
 
@@ -758,7 +785,9 @@ declares `contributes.games` with `eco:<id>` matching `GameStatus.Id`.
 
 Use `--template extension` for an account provider, store/library provider or another shared
 capability. The extension manifest has `kind: "extension"`, no `contributes.games`, no game status,
-and the same conformance and host-test shape:
+and the same conformance and host-test shape. The extension scaffold also emits a bounded
+`<Stem>Contract.cs` sample declaring and contributing a contract extension point, plus a host test
+that resolves and invokes it through `IExtensionContractRuntime`:
 
 ```bash
 rl module new Acme.Plugin --output ~/src --template extension

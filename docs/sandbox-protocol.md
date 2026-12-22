@@ -30,8 +30,7 @@ intended closed contract rather than public SDK types.
   dangerous per-module unsandboxed opt-in (`rl module unsandboxed plan|grant|revoke` and typed API
   `IModulesApi.*ModuleUnsandboxed*`) is durable, profile-scoped, bound to exact module identity,
   double-confirmed by plan hash + explicit consent, invalidated by update/identity change, ignored
-  by `force-guest`, fail-closed on malformed store, and has no guest-failure fallback; desktop UI
-  wiring is pending. An unsandboxed in-process module has full launcher-user rights. Every game
+  by `force-guest`, fail-closed on malformed store, and has no guest-failure fallback; desktop UI implements reviewed plan, grant and revoke flows. An unsandboxed in-process module has full launcher-user rights. Every game
   module — official and third-party — uses one authoring/integration model and the same code must
   pass guest-runtime registration and acceptance; official status changes admission, trust and
   placement only, never the API surface. Official packages without grants are accepted in
@@ -69,16 +68,20 @@ intended closed contract rather than public SDK types.
   staging remains `IImportStaging`. Guest share adapters, server browsers (including join), netplay
   adapters and plugin attachments cross host-owned proxies that validate bounded DTOs and dispatch
   a fresh confined worker per operation; netplay join uses host-created one-shot dispatch consent.
-  Large share payloads over the 64 KiB worker envelope fail closed, and host share apply that
-  needs process consent (for example Workshop downloads) has a dispatch-consent gap.
+  Large share payloads and documents use host-owned chunked blob staging under the unchanged 48 KiB
+  inner request and 64 KiB host-call envelopes; guest share apply receives host-derived one-shot
+  dispatch consent only for declared source prefixes and launchables needed by the approved apply,
+  and preview never receives process consent.
 - Contract extension points cross the seam as bounded opaque strict JSON operations on a
   host-mediated `extension.resolve`/`extension.invoke` lane (descriptors <=16 KiB, request/reply
   <=48 KiB, host-call envelope <=64 KiB). The host broker owns ordering/priority/conflict/trust/
   ownership/status; there is no fixed point/operation allowlist; guest provider operations run in a
   fresh worker with the current outer dispatch consent forwarded (never minted). Legacy CLR
-  generic extension points are rejected in guests with `guest.legacy-extension-point`; there is no
-  ContractGen v2 generated schema validation for this lane and `sandbox.grants.json` `exports` is
-  not a generic contract-enforcement mechanism. When a guest consumer invokes an in-process
+  generic extension points are rejected in guests with `guest.legacy-extension-point`; ContractGen
+  schema v2 accepts optional `extensionPoints` declarations and generates typed provider/client
+  adapters with payload validation for their named operations, while the generic lane still carries
+  bounded opaque strict JSON and `sandbox.grants.json` `exports` is not a generic contract-enforcement
+  mechanism. When a guest consumer invokes an in-process
   provider, the host enters an `ExtensionOperationScope` for the handler call: provider handlers
   resolve on-disk paths through `ExtensionOperationScope.Current` (confined to the calling guest
   module's granted read/write roots, symlink-safe; null for trusted in-process callers). Guest
@@ -110,15 +113,15 @@ intended closed contract rather than public SDK types.
   authorized account and manifest-declared capability and returns only explicitly non-secret
   visible facts, unsupported guest contributions (`accountProvider`, `storeIntegration`,
   `daemonHandler`) are recorded and unavailable, launch extensions are forwarded, large share
-  payloads over the 64 KiB envelope fail closed, host share apply requiring process consent has a
-  dispatch-consent
-  gap, selected-file CLI paths must be fully qualified, persistent guest setup roots need explicit
-  module settings (RimWorld `RL_RIMWORLD_DIR`, `RL_RIMWORLD_CONFIG`; Terraria `RL_TERRARIA_DATA`;
-  Minecraft `RL_PRISM_INSTANCES`; Hytale `RL_HYTALE_ROOT`, `RL_HYTALE_GAME_DIR`,
-  `RL_HYTALE_USER_DATA`; HoYo family `RL_GENSHIN_DIR`, `RL_HONKAI_DIR`, `RL_HSR_DIR`, `RL_ZZZ_DIR`, `RL_HOYOPLAY_DIR`; Steam handoff `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT`), legacy CLR generic
-  extension points are in-process only, the
-  contract extension-point lane lacks ContractGen v2 generated schema validation, and legacy
-  in-process SQLite module state is not migrated into the guest store.
+  payloads and documents use host-owned chunked blob staging, guest share apply receives
+  host-derived one-shot dispatch consent only for declared source prefixes and launchables needed
+  by the approved apply, selected-file CLI paths must be fully qualified, persistent guest setup
+  roots need explicit module settings (RimWorld `RL_RIMWORLD_DIR`, `RL_RIMWORLD_CONFIG`; Terraria
+  `RL_TERRARIA_DATA`; Minecraft `RL_PRISM_INSTANCES`; Hytale `RL_HYTALE_ROOT`, `RL_HYTALE_GAME_DIR`,
+  `RL_HYTALE_USER_DATA`; HoYo family `RL_GENSHIN_DIR`, `RL_HONKAI_DIR`, `RL_HSR_DIR`, `RL_ZZZ_DIR`,
+  `RL_HOYOPLAY_DIR`; Steam handoff `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT`), and legacy CLR generic
+  extension points are in-process only. Pre-release state is clean-slate: old in-process SQLite
+  state and pre-release guest state are not migrated or imported.
 
 ## Author experience
 

@@ -60,7 +60,7 @@ Placement is host policy set by `modules.placement` (`RL_MODULE_PLACEMENT` envir
 
 A per-module, per-profile unsandboxed grant is the explicit, dangerous exception that lets one
 admitted module run as trusted in-process launcher code instead of a guest. It is implemented in the
-backend, CLI and typed API; **desktop UI wiring is not yet implemented**. Semantics:
+backend, CLI, typed API and desktop UI. Semantics:
 
 - An in-process module has the launcher user's full filesystem, network and process rights and can
   technically bypass module API conventions. Signature/digest admission is not a sandbox;
@@ -236,10 +236,9 @@ unconfined fallback.
   required ones are refused by the sandbox plan, optional ones are skipped), and
   `header`/`prefix`/`setting` are refused for them.
 - **Storage and roots.** `state` and `cache` grants map to the host-owned
-  `<data>/module-state/<id>` and `<cache>/module-cache/<id>` directories. When migrating a module
-  that has a legacy `<data>/<id>` directory and no modern state directory, the host preserves the
-  legacy directory as its state root; old in-process SQLite records are not migrated into the
-  guest store. `roots` grants resolve host-selected paths: `read` roots are mounted read-only;
+  `<data>/module-state/<id>` and `<cache>/module-cache/<id>` directories. Pre-release
+  `<data>/<id>` directories and old in-process SQLite records are not migrated or imported into
+  the guest store (clean slate). `roots` grants resolve host-selected paths: `read` roots are mounted read-only;
   `write` roots are mounted read-write inside the worker mount namespace. In worker mode writable
   roots have no execute right and deny special-file/symlink creation; process command mode (below)
   permits execution only from declared writable roots.
@@ -309,8 +308,9 @@ unconfined fallback.
   fixed plugin exports, share adapters, server browsers (including join resolution), netplay
   adapters and plugin attachments. Share, server-browser, netplay and attachment operations cross
   host-owned proxies that validate bounded DTOs and dispatch a fresh confined worker per
-  operation/request; attachment suspend/resume is forwarded too. Large share payloads over the
-  64 KiB worker envelope fail closed (blob staging is not implemented).
+  operation/request; attachment suspend/resume is forwarded too. Large share payloads and documents
+  use host-owned chunked blob staging under the unchanged 48 KiB inner request and 64 KiB host-call
+  envelopes.
 - **Contract extension points.** Modules can define and contribute arbitrary contract extension
   points through the additive ABI/runtime: bounded opaque strict JSON operations, stable
   contribution ids, host-owned ordering/priority/conflict/trust/ownership/status, and host-mediated
@@ -324,18 +324,19 @@ unconfined fallback.
   fixed allowlist of point or operation ids. Legacy
   CLR generic extension points (`DefineExtensionPoint<T>`/`Contribute<T>`) remain in-process only;
   guest registration rejects a legacy CLR extension point with `guest.legacy-extension-point`.
-  No ContractGen v2/source-generated schema validation exists for this lane yet; payloads are
-  bounded opaque JSON (descriptor <=16 KiB, operation request/reply <=48 KiB, host-call envelope
-  <=64 KiB), and the `sandbox.grants.json` `exports` noun is not a generic contract-enforcement
-  mechanism.
+  ContractGen schema v2 accepts optional `extensionPoints` declarations and generates typed
+  provider/client adapters with payload validation for their named operations; the generic lane still
+  carries bounded opaque strict JSON (descriptor <=16 KiB, operation request/reply <=48 KiB,
+  host-call envelope <=64 KiB), and the `sandbox.grants.json` `exports` noun is not a generic
+  contract-enforcement mechanism.
 - **Guest store.** The guest `IStore` is a bounded JSON store under the module state root with
   atomic writes, an OS file lock around mutations and `IStoreAtomic` insert-if-absent and
   read-modify-write semantics, so separate guest invocations do not race.
 - **Unsupported contributions.** Account providers, store integrations and daemon handlers are
   recorded as unsupported contributions and remain unavailable; they are not silently run in the
-  host. Supported families above (including launch extensions) are the current matrix. Host share apply that
-  needs process consent (for example Workshop downloads) has a host dispatch-consent gap because
-  share apply dispatches without a dispatch consent; document/treat it as a gap until wired.
+  host. Supported families above (including launch extensions) are the current matrix. Guest share
+  apply derives one-shot host dispatch consent only from declared source prefixes and launchables
+  needed by the approved apply; preview never receives process consent.
 
 ## Local daemon
 
@@ -362,18 +363,14 @@ drive the daemon.
   check. The process helper's syscall allowlist is restricted; no network sockets and no `kill(2)` are
   intentional, and some JVM or tool features may fail. Command-mode qualification smoke requires a
   delegated cgroup service. Guest HTTP streaming is capped at 2 GiB per request.
-- Unsupported guest contribution families listed above remain unavailable, large share payloads
-  over the 64 KiB worker envelope fail closed, and host share apply that needs process consent has
-  a dispatch-consent gap. Credential grants with `usage: launch` or `usage: tool` remain
-  unsupported (no injection path; required ones are refused, optional ones skipped); only
-  `usage: http` has host-held header binding. Account launch material is host-proxied and returns
+- Unsupported guest contribution families listed above remain unavailable. Credential grants with
+  `usage: launch` or `usage: tool` remain unsupported (no injection path; required ones are refused,
+  optional ones skipped); only `usage: http` has host-held header binding. Account launch material is host-proxied and returns
   only explicitly non-secret visible facts; it requires a selected/authorized account and a
   capability declared in the module manifest, and does not change the unsupported `accountProvider`
   contribution status for guest modules. Background grant/refresh scheduling is not implemented.
-  Old in-process
-  SQLite module state is not migrated into the guest store; the legacy data directory is preserved
-  as a state root, but users may need to re-create or import records. Selected-file consent
-  derivation requires fully-qualified CLI paths.
+  Pre-release in-process SQLite and guest state are not migrated or imported (clean slate).
+  Selected-file consent derivation requires fully-qualified CLI paths.
 - Official packages without grants are accepted in transition in-process only and are not
   force-guest eligible; all new or migrated official games must ship signed grants and pass guest
   acceptance. Sunrise, SS14, the HoYo family (Genshin, Honkai, HSR, ZZZ), RimWorld, Terraria,

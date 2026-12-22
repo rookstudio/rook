@@ -169,8 +169,8 @@ boundary.
 ### Per-module unsandboxed opt-in (dangerous)
 
 A per-module, per-profile grant is the explicit dangerous exception that runs one module
-in-process instead of in the guest. The backend, CLI and typed API are implemented; desktop UI
-wiring is not yet implemented. An in-process module has the launcher user's full filesystem,
+in-process instead of in the guest. The backend, CLI, typed API and desktop UI are implemented. An
+in-process module has the launcher user's full filesystem,
 network and process rights; a signature is admission control, not a sandbox, and declared
 `sandbox.grants.json` grants are not enforced for in-process execution.
 
@@ -225,9 +225,12 @@ providers, doctor probes, content-sort, share, netplay, server-browser (includin
 extensions, plugin attachments, vocabulary and fixed plugin exports. Module-defined contract
 extension points use the generic bounded-JSON contract lane (`IExtensionContractRuntime`); legacy
 CLR extension points are in-process only and guest registration rejects them with
-`guest.legacy-extension-point`. There is no ContractGen v2 generated schema validation for the
-contract lane, large share payloads over the 64 KiB worker envelope fail closed, and host share
-apply that needs process consent (for example Workshop downloads) has a dispatch-consent gap.
+`guest.legacy-extension-point`. ContractGen schema v2 accepts optional `extensionPoints`
+declarations and generates typed provider/client adapters with payload validation for their named
+operations; large share payloads and documents use host-owned chunked blob staging under the
+unchanged 48 KiB inner request and 64 KiB host-call envelopes, and guest share apply receives
+host-derived one-shot dispatch consent only for declared source prefixes and launchables needed by
+the approved apply.
 Unsupported families remain account providers, store integrations and daemon handlers.
 
 Inspect a module's declaration without loading its assembly (passive, read-only):
@@ -292,9 +295,8 @@ is trusted at that level.
 `state` and `cache` grants are bounded per declaration (1 GiB maximum each) and map to the module's
 host-owned state/cache directories. Budgets are checked before and after each guest dispatch only;
 there is no in-flight filesystem or cgroup quota, so concurrent writes can overrun until the next
-check. When a module migrates from legacy in-process state and only `<data>/<id>` exists, that
-directory is preserved as the state root, but old SQLite records are not migrated into the guest
-store and may need user re-creation or import. The guest store provides atomic `IStore` and
+check. Pre-release `<data>/<id>` directories and old in-process SQLite records are not migrated or
+imported into the guest store (clean slate). The guest store provides atomic `IStore` and
 `IStoreAtomic` semantics. Unsupported guest contributions (account providers, store integrations
 and daemon handlers) are recorded and remain unavailable; see the supported matrix above.
 

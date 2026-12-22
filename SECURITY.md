@@ -44,8 +44,8 @@ accepted placement are refused.
 The guest boundary has documented limits: no in-flight storage/filesystem quota (post-dispatch
 budget checks only; concurrent overrun is possible), a restricted process-helper syscall allowlist
 (no network, no `kill(2)`; some JVM features may fail), a 2 GiB guest HTTP streaming cap, guest
-contributions not yet supported (`accountProvider`, `storeIntegration`, `daemonHandler`), and no
-migration of old in-process SQLite module state. The official game modules are guest-migrated;
+contributions not yet supported (`accountProvider`, `storeIntegration`, `daemonHandler`), and
+clean-slate pre-release state (old stores and guest state are not migrated). The official game modules are guest-migrated;
 game-specific account providers (`accounts.hytale`, `accounts.ss14`) are host-trusted components
 inside the single `hytale` and `ss14` packages and are refused/skipped under `force-guest`; DRG's
 `drg-codec` is a host-trusted component inside the single `drg` package and is refused/skipped

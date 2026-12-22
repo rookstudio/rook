@@ -133,6 +133,15 @@ internal sealed partial class ModuleManagementOperations
                 }
             }
             var files = WriteProvenance(moduleStage, manifest.Id);
+            if (!ModulePackageComponents.ValidateDirectory(
+                    moduleStage,
+                    manifest,
+                    out _,
+                    out var componentError))
+            {
+                return ProductCommandResult.Failure(
+                    $"Module '{manifest.Id}' package components invalid: {componentError}");
+            }
             var entry = Path.GetFullPath(Path.Combine(moduleStage, manifest.Assembly));
             if (!IsUnder(moduleStage, entry) || !File.Exists(entry))
                 return ProductCommandResult.Failure(

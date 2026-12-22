@@ -618,6 +618,26 @@ public sealed class ProxyMappingTests
                 client => client.PlanModuleInstallAsync(request),
                 plan);
         }
+        {
+            var plan = UnsandboxedPlan("grant");
+            await ReplyCaseAsync<ModuleUnsandboxedPlanReply, ModuleUnsandboxedPlanView>(
+                covered,
+                nameof(DaemonClient.PlanModuleUnsandboxedGrantAsync),
+                new PlanModuleUnsandboxedGrantCall("external-sample"),
+                new ModuleUnsandboxedPlanReply(plan),
+                client => client.PlanModuleUnsandboxedGrantAsync("external-sample"),
+                plan);
+        }
+        {
+            var plan = UnsandboxedPlan("revoke");
+            await ReplyCaseAsync<ModuleUnsandboxedPlanReply, ModuleUnsandboxedPlanView>(
+                covered,
+                nameof(DaemonClient.PlanModuleUnsandboxedRevokeAsync),
+                new PlanModuleUnsandboxedRevokeCall("external-sample"),
+                new ModuleUnsandboxedPlanReply(plan),
+                client => client.PlanModuleUnsandboxedRevokeAsync("external-sample"),
+                plan);
+        }
     }
 
     private static async Task RunStartMappingsAsync(List<string> covered)
@@ -771,7 +791,56 @@ public sealed class ProxyMappingTests
             nameof(DaemonClient.InstallModuleAsync),
             new InstallModuleCall(installModule, installConsent, "key-install-module"),
             client => client.InstallModuleAsync(installModule, installConsent, "key-install-module"));
+
+        var unsandboxedConsent = new ConsentGrant(
+            "module-plan", "module-hash", [EffectKind.Write, EffectKind.Execute]);
+        await StartCaseAsync<ModuleUnsandboxedOutcome>(
+            covered,
+            nameof(DaemonClient.GrantModuleUnsandboxedAsync),
+            new GrantModuleUnsandboxedCall("external-sample", unsandboxedConsent, "key-grant-module"),
+            client => client.GrantModuleUnsandboxedAsync(
+                "external-sample", unsandboxedConsent, "key-grant-module"));
+        await StartCaseAsync<ModuleUnsandboxedOutcome>(
+            covered,
+            nameof(DaemonClient.RevokeModuleUnsandboxedAsync),
+            new RevokeModuleUnsandboxedCall("external-sample", unsandboxedConsent, "key-revoke-module"),
+            client => client.RevokeModuleUnsandboxedAsync(
+                "external-sample", unsandboxedConsent, "key-revoke-module"));
     }
+
+    private static ModuleUnsandboxedPlanView UnsandboxedPlan(string action) =>
+        new(
+            $"module.unsandboxed.{action}:0123456789abcdef",
+            "plan-hash",
+            true,
+            [
+                new Effect(EffectKind.Write, "module:external-sample/unsandboxed-grant"),
+                new Effect(EffectKind.Execute, "module:external-sample/activation"),
+            ],
+            [EffectKind.Write, EffectKind.Execute],
+            [],
+            action,
+            "external-sample",
+            "1.0.0",
+            new string('a', 64),
+            new string('b', 64),
+            new string('c', 64),
+            "Re.Sample.ExternalModule.dll",
+            "signed",
+            "release",
+            new string('d', 64),
+            "linux-x64",
+            "profile:/tmp/rook-profile",
+            "official-guest",
+            "publisher-registry",
+            "guest",
+            "none",
+            null,
+            null,
+            null,
+            null,
+            ["trusted code"],
+            ["warning"]);
 
     private static async Task RunSpecialMappingsAsync(List<string> covered)
     {

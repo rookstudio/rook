@@ -17,6 +17,7 @@ public sealed class OfficialAddonHostTests
         "RL_RELEASE_ROOT",
         "RL_DEVELOPMENT_ALLOW_MISSING_RELEASE_INVENTORY",
         "RL_MODULE_TRUST_MODE",
+        "RL_MODULE_PLACEMENT",
         "RL_MODULE_TRUST_KEY",
         "RL_MODULE_REVOCATIONS",
         "RL_MODULE_ENROLLMENT",

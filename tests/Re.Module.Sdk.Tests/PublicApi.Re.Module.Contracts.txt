@@ -542,6 +542,59 @@ type Re.Application.Operations.SubmitSpec
   property System.Func<System.IProgress<Re.Application.OperationProgress>, System.Threading.CancellationToken, System.Threading.Tasks.Task<Re.Application.Operations.OperationTerminal>> Run
   property System.String OperationId
   property System.String Title
+type Re.GameKit.ExportedSelectedFile
+  ctor(System.String, System.Int64)
+  method Re.GameKit.ExportedSelectedFile <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ExportedSelectedFile)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ExportedSelectedFile, Re.GameKit.ExportedSelectedFile)
+  method System.Boolean op_Inequality(Re.GameKit.ExportedSelectedFile, Re.GameKit.ExportedSelectedFile)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64)
+  property System.Int64 Bytes
+  property System.String Path
+type Re.GameKit.ISelectedFileAccess
+  method System.Threading.Tasks.Task<Re.GameKit.ExportedSelectedFile> ExportOutputAsync(Re.GameKit.SelectedFileExportRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.GameKit.StagedSelectedFile> StageInputAsync(Re.GameKit.SelectedFileStageRequest, System.Threading.CancellationToken)
+type Re.GameKit.SelectedFileExportRequest
+  ctor(System.String, System.String, System.Boolean)
+  method Re.GameKit.SelectedFileExportRequest <Clone>$()
+  method System.Boolean Equals(Re.GameKit.SelectedFileExportRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.SelectedFileExportRequest, Re.GameKit.SelectedFileExportRequest)
+  method System.Boolean op_Inequality(Re.GameKit.SelectedFileExportRequest, Re.GameKit.SelectedFileExportRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean Replace
+  property System.String DestinationPath
+  property System.String SourcePath
+type Re.GameKit.SelectedFileStageRequest
+  ctor(System.String, System.String)
+  method Re.GameKit.SelectedFileStageRequest <Clone>$()
+  method System.Boolean Equals(Re.GameKit.SelectedFileStageRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.SelectedFileStageRequest, Re.GameKit.SelectedFileStageRequest)
+  method System.Boolean op_Inequality(Re.GameKit.SelectedFileStageRequest, Re.GameKit.SelectedFileStageRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String DestinationRoot
+  property System.String SourcePath
+type Re.GameKit.StagedSelectedFile
+  ctor(System.String, System.Int64, System.String)
+  method Re.GameKit.StagedSelectedFile <Clone>$()
+  method System.Boolean Equals(Re.GameKit.StagedSelectedFile)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.StagedSelectedFile, Re.GameKit.StagedSelectedFile)
+  method System.Boolean op_Inequality(Re.GameKit.StagedSelectedFile, Re.GameKit.StagedSelectedFile)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.String)
+  property System.Int64 Bytes
+  property System.String Path
+  property System.String Sha256
 type Re.Module.Sdk.CommandRegistrationExtensions
   method System.Int32 AddCommandsFromAssembly(Re.Abi.IPluginBuilder, System.Reflection.Assembly)
   method System.Int32 AddCommandsFromAssembly(Re.Abi.IPluginBuilder, System.Reflection.Assembly, System.Type)
@@ -747,7 +800,7 @@ type Re.Module.Sdk.NetplayJoinResult
   property System.String Error
   property System.String Next
 type Re.Module.Sdk.SandboxCredentialGrant
-  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Boolean)
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Boolean, System.String, System.String, System.String)
   method Re.Module.Sdk.SandboxCredentialGrant <Clone>$()
   method System.Boolean Equals(Re.Module.Sdk.SandboxCredentialGrant)
   method System.Boolean Equals(System.Object)
@@ -755,10 +808,13 @@ type Re.Module.Sdk.SandboxCredentialGrant
   method System.Boolean op_Inequality(Re.Module.Sdk.SandboxCredentialGrant, Re.Module.Sdk.SandboxCredentialGrant)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Boolean)
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.String)
   property System.Boolean Optional
   property System.Collections.Generic.IReadOnlyList<System.String> Origins
+  property System.String Header
   property System.String Name
+  property System.String Prefix
+  property System.String Setting
   property System.String Usage
 type Re.Module.Sdk.SandboxEndpointGrant
   ctor(System.String, System.String, System.Boolean)
@@ -842,6 +898,41 @@ type Re.Module.Sdk.SandboxStorageGrant
   method System.Void Deconstruct(ref System.String, ref System.Int64)
   property System.Int64 MaxBytes
   property System.String Name
+type Re.Platform.ExternalHandoffRequest
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.String)
+  method Re.Platform.ExternalHandoffRequest <Clone>$()
+  method System.Boolean Equals(Re.Platform.ExternalHandoffRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Platform.ExternalHandoffRequest, Re.Platform.ExternalHandoffRequest)
+  method System.Boolean op_Inequality(Re.Platform.ExternalHandoffRequest, Re.Platform.ExternalHandoffRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
+  property System.String Name
+  property System.String Scheme
+  property System.String Target
+type Re.Platform.ExternalHandoffResult
+  ctor(System.Boolean, System.String, System.String, System.Nullable<System.Int32>)
+  method Re.Platform.ExternalHandoffResult <Clone>$()
+  method System.Boolean Equals(Re.Platform.ExternalHandoffResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Platform.ExternalHandoffResult, Re.Platform.ExternalHandoffResult)
+  method System.Boolean op_Inequality(Re.Platform.ExternalHandoffResult, Re.Platform.ExternalHandoffResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.String, ref System.String, ref System.Nullable<System.Int32>)
+  property System.Boolean Started
+  property System.Nullable<System.Int32> ProcessId
+  property System.String Error
+  property System.String ErrorCode
+type Re.Platform.ExternalHandoffTargets
+  field System.String ExternalUri = external-uri
+  field System.String Game = game
+  field System.String StoreApp = store-app
+  field System.String Tool = tool
+type Re.Platform.IExternalHandoff
+  method System.Threading.Tasks.Task<Re.Platform.ExternalHandoffResult> HandoffAsync(Re.Platform.ExternalHandoffRequest, System.Threading.CancellationToken)
 type Re.Platform.IHostInfo
   property System.Boolean IsDaemon
   property System.String ActiveRoot

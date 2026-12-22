@@ -216,6 +216,8 @@ public sealed class ErrorMappingAndGuardTests
             nameof(SetSettingCall),
             nameof(RenameLocalIdentityCall),
             nameof(InstallModuleCall),
+            nameof(GrantModuleUnsandboxedCall),
+            nameof(RevokeModuleUnsandboxedCall),
         });
     }
 

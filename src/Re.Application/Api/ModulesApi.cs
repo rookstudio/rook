@@ -261,6 +261,257 @@ public sealed partial class ApplicationApi
         return (view, observation);
     }
 
+    /// <inheritdoc />
+    public Task<ModuleUnsandboxedPlanView> PlanModuleUnsandboxedGrantAsync(
+        string moduleId,
+        CancellationToken ct = default)
+    {
+        var id = RequireText(moduleId, nameof(moduleId));
+        return GuardAsync(async token =>
+        {
+            var source = RequireUnsandboxedSource();
+            var observation = await source.PlanGrantAsync(id, token).ConfigureAwait(false);
+            return BuildUnsandboxedPlan(observation, Snapshot());
+        }, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationHandle<ModuleUnsandboxedOutcome>> GrantModuleUnsandboxedAsync(
+        string moduleId,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default)
+    {
+        var id = RequireText(moduleId, nameof(moduleId));
+        var source = RequireUnsandboxedSource();
+        ModuleUnsandboxedPlanView preflight = null!;
+        ModuleUnsandboxedObservation preflightObservation = null!;
+        StateSnapshot preflightState = default!;
+        await _planner.ExclusiveAsync(async token =>
+        {
+            preflightState = Snapshot();
+            preflightObservation = await source.PlanGrantAsync(id, token).ConfigureAwait(false);
+            preflight = BuildUnsandboxedPlan(preflightObservation, preflightState);
+            RequireUnsandboxedPlan(preflight, preflightObservation, consent);
+            return true;
+        }, ct).ConfigureAwait(false);
+
+        var input = EffectPlanner.Fingerprint("module.unsandboxed.grant", id);
+        var fingerprint = EffectPlanner.RequestFingerprint(
+            "module.unsandboxed.grant", input, preflightState, preflight.PlanHash, consent?.Granted);
+        return await _operations.StartAsync(
+            OperationIds.ResolveIdempotencyKey(idempotencyKey),
+            fingerprint,
+            $"Grant unsandboxed execution to module {id}",
+            "module.unsandboxed.grant",
+            async (context, token) =>
+            {
+                ModuleUnsandboxedObservation observation = null!;
+                await _planner.ExclusiveAsync(async locked =>
+                {
+                    observation = await source.PlanGrantAsync(id, locked).ConfigureAwait(false);
+                    var plan = BuildUnsandboxedPlan(observation, Snapshot());
+                    RequireUnsandboxedPlan(plan, observation, consent);
+                    return true;
+                }, token).ConfigureAwait(false);
+                return await RunOperationAsync(async inner =>
+                {
+                    var execution = await source.GrantAsync(id, observation, inner)
+                        .ConfigureAwait(false);
+                    if (execution.Error is not null)
+                    {
+                        var error = ApiRedaction.Redact(execution.Error);
+                        var diagnostics = error.Diagnostics ?? execution.Outcome.ReloadDiagnostics;
+                        return OperationRunResult<ModuleUnsandboxedOutcome>.Failure(
+                            error, execution.Outcome, diagnostics);
+                    }
+                    return OperationRunResult<ModuleUnsandboxedOutcome>.Success(execution.Outcome);
+                }, token).ConfigureAwait(false);
+            },
+            moduleId: id).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<ModuleUnsandboxedPlanView> PlanModuleUnsandboxedRevokeAsync(
+        string moduleId,
+        CancellationToken ct = default)
+    {
+        var id = RequireText(moduleId, nameof(moduleId));
+        return GuardAsync(async token =>
+        {
+            var source = RequireUnsandboxedSource();
+            var observation = await source.PlanRevokeAsync(id, token).ConfigureAwait(false);
+            return BuildUnsandboxedPlan(observation, Snapshot());
+        }, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationHandle<ModuleUnsandboxedOutcome>> RevokeModuleUnsandboxedAsync(
+        string moduleId,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default)
+    {
+        var id = RequireText(moduleId, nameof(moduleId));
+        var source = RequireUnsandboxedSource();
+        ModuleUnsandboxedPlanView preflight = null!;
+        ModuleUnsandboxedObservation preflightObservation = null!;
+        StateSnapshot preflightState = default!;
+        await _planner.ExclusiveAsync(async token =>
+        {
+            preflightState = Snapshot();
+            preflightObservation = await source.PlanRevokeAsync(id, token).ConfigureAwait(false);
+            preflight = BuildUnsandboxedPlan(preflightObservation, preflightState);
+            RequireUnsandboxedPlan(preflight, preflightObservation, consent);
+            return true;
+        }, ct).ConfigureAwait(false);
+
+        var input = EffectPlanner.Fingerprint("module.unsandboxed.revoke", id);
+        var fingerprint = EffectPlanner.RequestFingerprint(
+            "module.unsandboxed.revoke", input, preflightState, preflight.PlanHash, consent?.Granted);
+        return await _operations.StartAsync(
+            OperationIds.ResolveIdempotencyKey(idempotencyKey),
+            fingerprint,
+            $"Revoke unsandboxed execution for module {id}",
+            "module.unsandboxed.revoke",
+            async (context, token) =>
+            {
+                ModuleUnsandboxedObservation observation = null!;
+                await _planner.ExclusiveAsync(async locked =>
+                {
+                    observation = await source.PlanRevokeAsync(id, locked).ConfigureAwait(false);
+                    var plan = BuildUnsandboxedPlan(observation, Snapshot());
+                    RequireUnsandboxedPlan(plan, observation, consent);
+                    return true;
+                }, token).ConfigureAwait(false);
+                return await RunOperationAsync(async inner =>
+                {
+                    var execution = await source.RevokeAsync(id, observation, inner)
+                        .ConfigureAwait(false);
+                    if (execution.Error is not null)
+                    {
+                        var error = ApiRedaction.Redact(execution.Error);
+                        var diagnostics = error.Diagnostics ?? execution.Outcome.ReloadDiagnostics;
+                        return OperationRunResult<ModuleUnsandboxedOutcome>.Failure(
+                            error, execution.Outcome, diagnostics);
+                    }
+                    return OperationRunResult<ModuleUnsandboxedOutcome>.Success(execution.Outcome);
+                }, token).ConfigureAwait(false);
+            },
+            moduleId: id).ConfigureAwait(false);
+    }
+
+    private IModuleUnsandboxedGrantSource RequireUnsandboxedSource()
+    {
+        var source = _deps.UnsandboxedGrants;
+        if (source is null)
+        {
+            throw new ApiException(new ApiError(
+                ApiErrorCodes.CapabilityUnavailable,
+                "Per-module unsandboxed grants are not wired into this runtime.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["capability"] = "modules",
+                }));
+        }
+        AuthorizeDependency(source, "module.unsandboxed");
+        return source;
+    }
+
+    private static ModuleUnsandboxedPlanView BuildUnsandboxedPlan(
+        ModuleUnsandboxedObservation observation,
+        StateSnapshot state)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+        var id = RequireText(observation.ModuleId, nameof(observation.ModuleId));
+        var revoke = string.Equals(observation.Action, "revoke", StringComparison.Ordinal);
+        var effects = new List<ApiEffect>
+        {
+            new(EffectKind.Write, $"module:{id}/unsandboxed-grant"),
+            new(EffectKind.Execute, $"module:{id}/activation"),
+        };
+        var required = effects
+            .Select(effect => effect.Kind)
+            .Distinct()
+            .OrderBy(kind => kind)
+            .ToArray();
+        var input = EffectPlanner.Fingerprint(
+            revoke ? "module.unsandboxed.revoke" : "module.unsandboxed.grant",
+            id);
+        var payload = EffectPlanner.Fingerprint(
+            observation.Action,
+            observation.Fingerprint,
+            observation.CanApply ? "1" : "0");
+        var plan = EffectPlanner.Plan(
+            revoke ? "module.unsandboxed.revoke" : "module.unsandboxed.grant",
+            input,
+            payload,
+            observation.CanApply,
+            effects,
+            required,
+            observation.Diagnostics,
+            state);
+        return new ModuleUnsandboxedPlanView(
+            plan.PlanId,
+            plan.PlanHash,
+            plan.CanApply,
+            plan.Effects,
+            plan.RequiredGrants,
+            plan.Diagnostics,
+            observation.Action,
+            observation.ModuleId,
+            observation.Version,
+            observation.CanonicalDescriptorDigest,
+            observation.TreeDigest,
+            observation.PackageSha256,
+            observation.Assembly,
+            observation.Verification,
+            observation.SignerId,
+            observation.SignerSha256,
+            observation.PlatformRid,
+            observation.ProfileScope,
+            observation.PlacementPolicy,
+            observation.Role,
+            observation.Placement,
+            observation.GrantState,
+            observation.GrantId,
+            observation.GrantExpiresAt,
+            observation.RefusalCode,
+            observation.RefusalMessage,
+            observation.Risks.Select(ApiRedaction.RedactText).ToArray(),
+            observation.Warnings.Select(ApiRedaction.RedactText).ToArray());
+    }
+
+    private static void RequireUnsandboxedPlan(
+        ModuleUnsandboxedPlanView plan,
+        ModuleUnsandboxedObservation observation,
+        ConsentGrant? consent)
+    {
+        try
+        {
+            EffectPlanner.RequirePlan(plan, consent);
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code == ApiErrorCodes.PlanNotApplicable
+            && !string.IsNullOrWhiteSpace(observation.RefusalCode))
+        {
+            var code = observation.RefusalCode!;
+            var message = string.IsNullOrWhiteSpace(observation.RefusalMessage)
+                ? exception.Error.Message
+                : ApiRedaction.RedactText(observation.RefusalMessage!);
+            throw new ApiException(new ApiError(
+                code,
+                message,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["moduleId"] = observation.ModuleId,
+                    ["planId"] = plan.PlanId,
+                    ["planHash"] = plan.PlanHash,
+                },
+                plan.Diagnostics));
+        }
+    }
+
     private IModuleMutationSource RequireModuleMutationSource()
     {
         var source = _deps.ModuleMutations;

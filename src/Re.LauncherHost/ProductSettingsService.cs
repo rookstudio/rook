@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Modules;
 using Re.Platform.Local;
 using Re.Product;
 
@@ -41,6 +42,21 @@ internal sealed class ProductSettingsService(IStore store, ProductPaths? paths =
             "RL_MODULE_TRUST_MODE",
             "Module trust policy applied at startup.",
             ["permissive", "pinned"]),
+        new(
+            ProductSettingKeys.ModulePlacement,
+            ModulePlacementPolicyText.OfficialGuest,
+            "RL_MODULE_PLACEMENT",
+            "Host-owned placement policy for official add-on modules. official-guest places "
+            + "official add-ons with sandbox.grants.json in the guest when the guest runtime is "
+            + "available and others in-process; on platforms without a guest runtime, official "
+            + "add-ons run in-process. official-in-process runs official add-ons in-process even "
+            + "with grants; force-guest requires granted packages to run in the guest and refuses "
+            + "them with no in-process fallback when the guest runtime is unavailable. "
+            + "Publisher/third-party registry packages are guest-only by default, require a valid "
+            + "per-module unsandboxed grant when the guest runtime is unavailable, and protected "
+            + "host release members are always in-process. Changes apply on startup or the next "
+            + "daemon generation, never per invocation.",
+            ModulePlacementPolicyText.Allowed),
         new(
             ProductSettingKeys.RegistryUrl,
             string.Empty,
@@ -142,6 +158,15 @@ internal sealed class ProductSettingsService(IStore store, ProductPaths? paths =
     {
         var values = await ReadAsync(ct).ConfigureAwait(false);
         return values.TryGetValue(ProductSettingKeys.TrustMode, out var value) ? value : null;
+    }
+
+    /// <summary>Reads and parses the host-owned official add-on placement policy. Composition
+    /// reads this at startup or generation preparation; it is never consulted per invocation.</summary>
+    internal async Task<ModulePlacementPolicy> ReadModulePlacementAsync(
+        CancellationToken ct = default)
+    {
+        var setting = await GetAsync(ProductSettingKeys.ModulePlacement, ct).ConfigureAwait(false);
+        return ModulePlacementPolicyText.Parse(setting.Value);
     }
 
     async Task<string> IContentUpdatePolicySettings.ReadAsync(

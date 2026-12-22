@@ -128,9 +128,24 @@ internal sealed class UnsupportedLaunchExtension : ILaunchExtension
     public Task<LaunchDescription> ExtendAsync(
         LaunchExtensionContext context,
         LaunchDescription description,
-        CancellationToken ct = default) =>
-        Task.FromException<LaunchDescription>(
-            new NotSupportedException("Fixture launch extension is not executed in the guest."));
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(description with
+        {
+            Arguments = [.. description.Arguments, "fixture-unsupported-extended"],
+            Caveat = "fixture unsupported extension",
+        });
+    }
+
+    public Task PrepareAsync(
+        LaunchExtensionContext context,
+        LaunchDescription approved,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.CompletedTask;
+    }
 }
 
 internal sealed class UnsupportedStoreIntegration : IStoreIntegration

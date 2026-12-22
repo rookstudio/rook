@@ -274,6 +274,8 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleRegistryPage> ModuleRegistryPage
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleRegistryQuery> ModuleRegistryQuery
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleRegistrySourceInfo> ModuleRegistrySourceInfo
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleUnsandboxedOutcome> ModuleUnsandboxedOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleUnsandboxedPlanView> ModuleUnsandboxedPlanView
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModulesPage> ModulesPage
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModulesQuery> ModulesQuery
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.NextAction> NextAction
@@ -287,6 +289,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.ContentUpdateCheckOutcome>> OperationOutcomeContentUpdateCheckOutcome
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.LaunchOutcome>> OperationOutcomeLaunchOutcome
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.ModuleInstallOutcome>> OperationOutcomeModuleInstallOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.ModuleUnsandboxedOutcome>> OperationOutcomeModuleUnsandboxedOutcome
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.ContentDeploymentIngestResult>> OperationOutcomeContentDeploymentIngestResult
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.ContentDeploymentResult>> OperationOutcomeContentDeploymentResult
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.ContentPackResult>> OperationOutcomeContentPackResult
@@ -438,7 +441,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.UInt16> UInt16
 type Re.Product.Api.ApplicationApiVersion
   field System.Int32 Major = 2
-  field System.Int32 Minor = 3
+  field System.Int32 Minor = 4
   field System.String Contract = re.application
 type Re.Product.Api.ApplicationInstallTriggerSnapshot
   ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.DateTimeOffset, System.Boolean)
@@ -1046,8 +1049,12 @@ type Re.Product.Api.IModulesApi
   method System.Threading.Tasks.Task<Re.Product.Api.ModuleDetail> GetModuleAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ModuleInstallPlanView> PlanModuleInstallAsync(Re.Product.Api.ModuleInstallRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ModuleRegistryPage> QueryModuleRegistryAsync(Re.Product.Api.ModuleRegistryQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ModuleUnsandboxedPlanView> PlanModuleUnsandboxedGrantAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ModuleUnsandboxedPlanView> PlanModuleUnsandboxedRevokeAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ModulesPage> QueryModulesAsync(Re.Product.Api.ModulesQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ModuleInstallOutcome>> InstallModuleAsync(Re.Product.Api.ModuleInstallRequest, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ModuleUnsandboxedOutcome>> GrantModuleUnsandboxedAsync(System.String, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ModuleUnsandboxedOutcome>> RevokeModuleUnsandboxedAsync(System.String, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
 type Re.Product.Api.IOperationsApi
   method System.Collections.Generic.IAsyncEnumerable<Re.Product.Api.OperationEvent> WatchOperationAsync(System.String, System.Int64, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.CancelResult> CancelOperationAsync(System.String, System.Threading.CancellationToken)
@@ -1329,6 +1336,16 @@ type Re.Product.Api.ModuleErrorCodes
   field System.String ReservedId = module.reserved-id
   field System.String RevocationUnavailable = module.revocation-unavailable
   field System.String Revoked = module.revoked
+  field System.String UnsandboxedAlreadyGranted = module.unsandboxed.already-granted
+  field System.String UnsandboxedConfirmRequired = module.unsandboxed.confirm-required
+  field System.String UnsandboxedForceGuest = module.unsandboxed.force-guest
+  field System.String UnsandboxedNoGrant = module.unsandboxed.no-grant
+  field System.String UnsandboxedPackageInvalid = module.unsandboxed.package-invalid
+  field System.String UnsandboxedRefused = module.unsandboxed.refused
+  field System.String UnsandboxedReloadFailed = module.unsandboxed.reload-failed
+  field System.String UnsandboxedStale = module.unsandboxed.stale
+  field System.String UnsandboxedStoreInvalid = module.unsandboxed.store-invalid
+  field System.String UnsandboxedUnsupported = module.unsandboxed.unsupported
   field System.String UnsupportedKind = module.unsupported-kind
 type Re.Product.Api.ModuleHealthState
   ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
@@ -1514,6 +1531,62 @@ type Re.Product.Api.ModuleRegistrySourceInfo
   property System.String Name
   property System.String Source
   property System.String Warning
+type Re.Product.Api.ModuleUnsandboxedOutcome
+  ctor(System.String, System.String, System.String, System.Boolean, System.Boolean, System.String, System.String, System.Boolean, System.Boolean, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.Api.ModuleUnsandboxedOutcome <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ModuleUnsandboxedOutcome)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ModuleUnsandboxedOutcome, Re.Product.Api.ModuleUnsandboxedOutcome)
+  method System.Boolean op_Inequality(Re.Product.Api.ModuleUnsandboxedOutcome, Re.Product.Api.ModuleUnsandboxedOutcome)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean Activated
+  property System.Boolean Changed
+  property System.Boolean Granted
+  property System.Boolean RestartRequired
+  property System.Boolean Revoked
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> ReloadDiagnostics
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String Action
+  property System.String CatalogGeneration
+  property System.String GrantId
+  property System.String ModuleId
+  property System.String State
+  property System.String Version
+type Re.Product.Api.ModuleUnsandboxedPlanView
+  ctor(System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Nullable<System.DateTimeOffset>, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.Api.ModuleUnsandboxedPlanView <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.EffectPlanView)
+  method System.Boolean Equals(Re.Product.Api.ModuleUnsandboxedPlanView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ModuleUnsandboxedPlanView, Re.Product.Api.ModuleUnsandboxedPlanView)
+  method System.Boolean op_Inequality(Re.Product.Api.ModuleUnsandboxedPlanView, Re.Product.Api.ModuleUnsandboxedPlanView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Risks
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.Nullable<System.DateTimeOffset> GrantExpiresAt
+  property System.String Action
+  property System.String Assembly
+  property System.String CanonicalDescriptorDigest
+  property System.String GrantId
+  property System.String GrantState
+  property System.String ModuleId
+  property System.String PackageSha256
+  property System.String Placement
+  property System.String PlacementPolicy
+  property System.String PlatformRid
+  property System.String ProfileScope
+  property System.String RefusalCode
+  property System.String RefusalMessage
+  property System.String Role
+  property System.String SignerId
+  property System.String SignerSha256
+  property System.String TreeDigest
+  property System.String Verification
+  property System.String Version
 type Re.Product.Api.ModulesPage
   ctor(System.Collections.Generic.IReadOnlyList<Re.Product.Api.ModuleInfo>, System.String, System.String, System.Int64, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, Re.Product.Api.ModuleAuditSummary, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean, System.DateTimeOffset)
   method Re.Product.Api.ModulesPage <Clone>$()
@@ -2126,6 +2199,11 @@ type Re.Product.IModuleCatalogSource
 type Re.Product.IModuleMutationSource
   method System.Threading.Tasks.Task<Re.Product.ModuleInstallExecution> InstallAsync(Re.Product.Api.ModuleInstallRequest, Re.Product.ModuleInstallObservation, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ModuleInstallObservation> PlanInstallAsync(Re.Product.Api.ModuleInstallRequest, System.Threading.CancellationToken)
+type Re.Product.IModuleUnsandboxedGrantSource
+  method System.Threading.Tasks.Task<Re.Product.ModuleUnsandboxedExecution> GrantAsync(System.String, Re.Product.ModuleUnsandboxedObservation, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ModuleUnsandboxedExecution> RevokeAsync(System.String, Re.Product.ModuleUnsandboxedObservation, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ModuleUnsandboxedObservation> PlanGrantAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ModuleUnsandboxedObservation> PlanRevokeAsync(System.String, System.Threading.CancellationToken)
 type Re.Product.ISettingsService
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> GetAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> SetAsync(System.String, System.String, System.Threading.CancellationToken)
@@ -3440,6 +3518,53 @@ type Re.Product.ModuleRegistryObservation
   property System.String Name
   property System.String Source
   property System.String Warning
+type Re.Product.ModuleUnsandboxedExecution
+  ctor(Re.Product.Api.ModuleUnsandboxedOutcome, Re.Product.Api.ApiError)
+  method Re.Product.ModuleUnsandboxedExecution <Clone>$()
+  method System.Boolean Equals(Re.Product.ModuleUnsandboxedExecution)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ModuleUnsandboxedExecution, Re.Product.ModuleUnsandboxedExecution)
+  method System.Boolean op_Inequality(Re.Product.ModuleUnsandboxedExecution, Re.Product.ModuleUnsandboxedExecution)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.Api.ModuleUnsandboxedOutcome, ref Re.Product.Api.ApiError)
+  property Re.Product.Api.ApiError Error
+  property Re.Product.Api.ModuleUnsandboxedOutcome Outcome
+type Re.Product.ModuleUnsandboxedObservation
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Nullable<System.DateTimeOffset>, System.Boolean, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.ModuleUnsandboxedObservation <Clone>$()
+  method System.Boolean Equals(Re.Product.ModuleUnsandboxedObservation)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ModuleUnsandboxedObservation, Re.Product.ModuleUnsandboxedObservation)
+  method System.Boolean op_Inequality(Re.Product.ModuleUnsandboxedObservation, Re.Product.ModuleUnsandboxedObservation)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.Boolean, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean CanApply
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.Collections.Generic.IReadOnlyList<System.String> Risks
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.Nullable<System.DateTimeOffset> GrantExpiresAt
+  property System.String Action
+  property System.String Assembly
+  property System.String CanonicalDescriptorDigest
+  property System.String Fingerprint
+  property System.String GrantId
+  property System.String GrantState
+  property System.String ModuleId
+  property System.String PackageSha256
+  property System.String Placement
+  property System.String PlacementPolicy
+  property System.String PlatformRid
+  property System.String ProfileScope
+  property System.String RefusalCode
+  property System.String RefusalMessage
+  property System.String Role
+  property System.String SignerId
+  property System.String SignerSha256
+  property System.String TreeDigest
+  property System.String Verification
+  property System.String Version
 type Re.Product.PayloadMetadata
   method Re.Product.PayloadMetadataRegistration Register(System.Text.Json.Serialization.JsonSerializerContext)
 type Re.Product.PayloadMetadataRegistration
@@ -3473,6 +3598,7 @@ type Re.Product.ProductSettingException
   property System.String Code
 type Re.Product.ProductSettingKeys
   field System.String LaunchConsent = launch.consent
+  field System.String ModulePlacement = modules.placement
   field System.String RegistryUrl = registry.url
   field System.String TrustMode = modules.trust-mode
   field System.String UpdateChannel = updates.channel

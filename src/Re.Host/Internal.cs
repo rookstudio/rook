@@ -63,6 +63,15 @@ internal sealed class ExtensionPointState
 
     public required PluginId DeclaredBy { get; init; }
 
+    /// <summary>The declared contract reference; null for a legacy CLR extension point.</summary>
+    public ExtensionPointContract? Contract { get; init; }
+
+    /// <summary>The declared bounded operation list for a contract point; empty for legacy points.</summary>
+    public IReadOnlyList<string> Operations { get; init; } = [];
+
+    /// <summary>True when this point uses the bounded JSON contract lane.</summary>
+    public bool IsContract => Contract is not null;
+
     public List<PendingContribution> Pending { get; } = new();
 
     /// <summary>Contributions resolved from <see cref="Pending"/> for the currently enabled set,
@@ -102,6 +111,10 @@ internal sealed class PendingContribution
     public object? Value { get; init; }
 
     public Func<IServiceProvider, object>? Factory { get; init; }
+
+    /// <summary>Stable broker-assigned contribution id for contract contributions; null for
+    /// legacy CLR contributions.</summary>
+    public string? ContributionId { get; set; }
 }
 
 /// <summary>A materialized, honored contribution in a live point.</summary>
@@ -110,6 +123,9 @@ internal sealed class ContributionEntry
     public required object Boxed { get; init; }
 
     public required PluginId Source { get; init; }
+
+    /// <summary>Stable broker-assigned contribution id for contract contributions.</summary>
+    public string? ContributionId { get; init; }
 }
 
 /// <summary>Live, resolved view of an extension point for host-side callers and plugins.</summary>

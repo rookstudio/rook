@@ -8,6 +8,7 @@ using Re.Module.Sdk;
 using Re.Modules;
 using Re.Platform.Local;
 using Re.Product;
+using Re.Product.Api;
 using Re.Vocab.Core;
 
 namespace Re.Modules.Management;
@@ -33,6 +34,10 @@ public sealed class ModuleManagementPlugin(
     /// refusals directly below the user module root become cleanup candidates.</summary>
     internal IReadOnlyList<ModuleReleaseRefusal> ReleaseRefusals { get; init; } = [];
 
+    /// <summary>The verified host release authority, when composed, so unsandboxed grant planning
+    /// refuses reserved host-release ids instead of offering an ineffective grant.</summary>
+    internal ModuleReleaseAuthority? ReleaseAuthority { get; init; }
+
     /// <summary>Registers the module list, install, verify and remove commands.</summary>
     public void Configure(IPluginBuilder builder)
     {
@@ -42,7 +47,8 @@ public sealed class ModuleManagementPlugin(
             services,
             startupRevocations,
             readOnly,
-            ReleaseRefusals);
+            ReleaseRefusals,
+            ReleaseAuthority);
 
         // The command constructors resolve this export from the plugin's own container, so every
         // command sees the same root and trust policy the composition root computed.
@@ -73,6 +79,9 @@ public sealed class ModuleManagementPlugin(
         builder.AddCommand<ModuleRestoreCommand, ModuleRestoreInput, ProductCommandResult>();
         builder.AddCommand<ModuleTrustAcceptCommand, ModuleTrustAcceptInput, ProductCommandResult>();
         builder.AddCommand<ModuleOfficialRefreshCommand, ModuleOfficialRefreshInput, ProductCommandResult>();
+        builder.AddCommand<ModuleUnsandboxedPlanCommand, ModuleUnsandboxedPlanInput, ProductCommandResult>();
+        builder.AddCommand<ModuleUnsandboxedGrantCommand, ModuleUnsandboxedGrantInput, ProductCommandResult>();
+        builder.AddCommand<ModuleUnsandboxedRevokeCommand, ModuleUnsandboxedRevokeInput, ProductCommandResult>();
     }
 
     /// <inheritdoc />
@@ -224,7 +233,8 @@ internal sealed record ModuleSchemaInput(
         + "with --schema --output. The declaration is not self-granted authority: the host resolves "
         + "declared paths, targets and origins and asks for approval where required. Registry "
         + "modules carrying the declaration run in the Linux x86-64 guest runtime when available; "
-        + "unqualified platforms refuse guest placement instead of loading them in-process.",
+        + "on platforms without a guest runtime, official add-ons run in-process under the default "
+        + "policy while third-party modules require a per-module unsandboxed grant.",
     Examples = new[]
     {
         "rl module grants ./Acme.Game",
@@ -256,9 +266,10 @@ internal sealed record ModuleGrantsInput(
         + "sealed file tree. No package code executes during installation. Only a package that "
         + "passes inspection becomes installed; the next launcher startup places it according to "
         + "admission policy. Registry modules carrying sandbox.grants.json run in the Linux x86-64 "
-        + "guest runtime when available; unqualified platforms refuse guest placement instead of "
-        + "loading them in-process. Bundled release members and approved official add-ons run as "
-        + "trusted in-process code, and bundled modules cannot be replaced this way.",
+        + "guest runtime when available; on platforms without a guest runtime, official add-ons "
+        + "run in-process while third-party modules require a per-module unsandboxed grant. "
+        + "Bundled release members and approved official add-ons run as trusted in-process code, "
+        + "and bundled modules cannot be replaced this way.",
     Examples = new[]
     {
         "rl module install ./Re.Sample.ExternalModule",
@@ -694,6 +705,88 @@ internal sealed record ModuleTrustAcceptInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
+/// <summary>Plans an explicit per-module, per-profile unsandboxed execution grant. The plan binds
+/// the exact module identity, digests, signer evidence, platform, profile, current placement policy
+/// and grant state; nothing is written until <c>grant --plan-hash ... --yes</c>.</summary>
+[Payload(typeof(ModuleUnsandboxedPlanView))]
+[Command("re.modules/module.unsandboxed.plan", Summary = "Plan an unsandboxed execution grant",
+    Execution = CommandExecution.ReadOnly,
+    Description =
+        "Read the installed module package data-only and print a deterministic unsandboxed grant "
+        + "plan: module id/version, descriptor/tree/package digests, signer evidence, host platform "
+        + "RID, profile scope, current modules.placement policy, grant state and current placement, "
+        + "risks, plan id/hash and CanApply. force-guest produces a non-applicable plan; host "
+        + "release/bundled modules are not eligible. Use 'rl module unsandboxed grant <id> "
+        + "--plan-hash <hash> --yes' to apply the reviewed plan.",
+    Examples = new[]
+    {
+        "rl module unsandboxed plan example-game",
+        "rl --json module unsandboxed plan example-game",
+    })]
+internal sealed class ModuleUnsandboxedPlanCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleUnsandboxedPlanInput>(
+        service, "module.unsandboxed.plan");
+
+/// <summary>Input for <see cref="ModuleUnsandboxedPlanCommand"/>.</summary>
+internal sealed record ModuleUnsandboxedPlanInput(
+    [property: Argument("id", help: "Installed module id to plan.")] string Id);
+
+/// <summary>Grants unsandboxed in-process execution after double confirmation with the exact
+/// reviewed plan hash and --yes. The grant binds the exact package identity and profile scope; it
+/// never bypasses trust, revocation, ABI, platform or admission checks.</summary>
+[Payload(typeof(ModuleUnsandboxedMutationView))]
+[Command("re.modules/module.unsandboxed.grant", Summary = "Grant explicit unsandboxed execution",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Write a durable per-module, per-profile unsandboxed grant after re-planning under the "
+        + "mutation lock. Requires the exact --plan-hash printed by 'rl module unsandboxed plan' "
+        + "and --yes. A stale plan, mismatched module identity, malformed grant store or "
+        + "modules.placement=force-guest is refused with a typed error. A running daemon reloads "
+        + "after the command; a new grant is rolled back if that reload fails.",
+    Examples = new[]
+    {
+        "rl module unsandboxed grant example-game --plan-hash <hash> --yes",
+    })]
+internal sealed class ModuleUnsandboxedGrantCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleUnsandboxedGrantInput>(
+        service, "module.unsandboxed.grant");
+
+/// <summary>Input for <see cref="ModuleUnsandboxedGrantCommand"/>.</summary>
+internal sealed record ModuleUnsandboxedGrantInput(
+    [property: Argument("id", help: "Installed module id to grant.")] string Id,
+    [property: Option("--plan-hash", required: true, help:
+        "Exact plan hash printed by 'rl module unsandboxed plan'.")]
+    string PlanHash,
+    [property: Flag("--yes", help:
+        "Confirm granting in-process execution to this exact module identity.",
+        Effect = ParamEffect.Write)]
+    bool Yes = false);
+
+/// <summary>Revokes the active unsandboxed grant for a module id durably and publishes a tombstone;
+/// requires --yes and reloads a running daemon.</summary>
+[Payload(typeof(ModuleUnsandboxedMutationView))]
+[Command("re.modules/module.unsandboxed.revoke", Summary = "Revoke an unsandboxed execution grant",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Mark the active unsandboxed grant for a module id revoked, keeping an audited durable "
+        + "tombstone in the profile's product store. Requires --yes. A running daemon reloads to "
+        + "drop the in-process placement; the revocation stays durable even when the reload is "
+        + "deferred.",
+    Examples = new[]
+    {
+        "rl module unsandboxed revoke example-game --yes",
+    })]
+internal sealed class ModuleUnsandboxedRevokeCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleUnsandboxedRevokeInput>(
+        service, "module.unsandboxed.revoke");
+
+/// <summary>Input for <see cref="ModuleUnsandboxedRevokeCommand"/>.</summary>
+internal sealed record ModuleUnsandboxedRevokeInput(
+    [property: Argument("id", help: "Installed module id whose grant is revoked.")] string Id,
+    [property: Flag("--yes", help: "Confirm revoking the unsandboxed grant.",
+        Effect = ParamEffect.Write)]
+    bool Yes = false);
+
 /// <summary>Prunes rebuildable registry downloads without touching installed modules.</summary>
 [Payload(typeof(ModuleCachePruneView))]
 [Command("re.modules/module.cache.prune", Summary = "Prune cached module downloads",
@@ -801,6 +894,10 @@ internal sealed record ModuleListEntry(
 
     /// <summary>How the module executes: <c>in-process</c> or <c>isolated</c>.</summary>
     public string Execution { get; init; } = ModuleExecution.InProcess;
+
+    /// <summary>Current unsandboxed grant state for this module id when one is recorded, or null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UnsandboxedGrant { get; init; }
 }
 
 /// <summary>One module's observed process health, as <c>module list --health</c> reads it.</summary>
@@ -870,6 +967,10 @@ internal sealed record ModuleAuditEntry(
 
     /// <summary>How the module executes: <c>in-process</c> or <c>isolated</c>.</summary>
     public string Execution { get; init; } = ModuleExecution.InProcess;
+
+    /// <summary>Current unsandboxed grant state for this module id when one is recorded, or null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UnsandboxedGrant { get; init; }
 }
 
 /// <summary>The typed payload of <c>module audit</c>.</summary>

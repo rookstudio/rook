@@ -491,7 +491,8 @@ public sealed class AccountService(
                     source,
                     reference,
                     value.Name,
-                    result.ExpiryUtc));
+                    result.ExpiryUtc,
+                    value.Secret));
             }
             return new AccountSessionLease(
                 source,

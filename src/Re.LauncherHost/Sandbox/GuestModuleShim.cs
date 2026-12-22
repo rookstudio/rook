@@ -6,6 +6,7 @@ using Re.Contracts.Commands;
 using Re.Kernel.Contracts;
 using Re.Module.Sdk;
 using Re.Modules;
+using Re.Host;
 using Re.Product;
 using Re.Sandbox.Guest;
 using Re.Vocab.Core;
@@ -162,6 +163,211 @@ internal sealed class GuestModuleShim(
         foreach (var proxy in sortProxies)
             builder.AddContentSortProvider(proxy);
 
+        var launchExtensions = snapshot.LaunchExtensions
+            ?? throw new InvalidOperationException(
+                "The guest registration snapshot has no launch extension collection.");
+        if (launchExtensions.Count > GuestContributionLimits.MaxLaunchExtensions)
+        {
+            throw new InvalidOperationException(
+                "The guest registration snapshot declares too many launch extensions.");
+        }
+        var seenLaunchIndexes = new HashSet<int>();
+        var seenLaunchIds = new HashSet<string>(StringComparer.Ordinal);
+        var launchProxies = new List<GuestLaunchExtensionProxy>(launchExtensions.Count);
+        for (var index = 0; index < launchExtensions.Count; index++)
+        {
+            var extension = launchExtensions[index];
+            var descriptorError = extension is null
+                ? "launch extension descriptor is missing"
+                : GuestPluginExportValidation.ValidateLaunchExtensionSummary(extension);
+            if (extension is null
+                || extension.Index != index
+                || !seenLaunchIndexes.Add(extension.Index)
+                || descriptorError is not null
+                || !seenLaunchIds.Add(extension.Id))
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot contains an invalid launch extension descriptor"
+                    + (descriptorError is null ? "." : $": {descriptorError}"));
+            }
+            launchProxies.Add(new GuestLaunchExtensionProxy(_session, extension));
+        }
+        foreach (var proxy in launchProxies)
+            builder.AddLaunchExtension(proxy);
+
+        var shareGames = snapshot.ShareGames
+            ?? throw new InvalidOperationException(
+                "The guest registration snapshot has no share adapter collection.");
+        if (shareGames.Count > GuestContributionLimits.MaxShareGames)
+        {
+            throw new InvalidOperationException(
+                "The guest registration snapshot declares too many share adapters.");
+        }
+        var shareGameIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < shareGames.Count; index++)
+        {
+            var descriptor = shareGames[index];
+            if (descriptor is null || descriptor.Index != index)
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot contains an invalid share adapter descriptor.");
+            }
+            var descriptorError =
+                GuestContributionValidation.ValidateShareGameSummary(descriptor);
+            if (descriptorError is not null || !shareGameIds.Add(descriptor.GameId))
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot contains an invalid share adapter descriptor"
+                    + (descriptorError is null ? "." : $": {descriptorError}"));
+            }
+            GuestShareGameProxy proxy = descriptor.PayloadContract is { } payloadContract
+                ? new GuestShareGameWithPayloadContractProxy(
+                    _session,
+                    descriptor,
+                    payloadContract)
+                : new GuestShareGameProxy(_session, descriptor);
+            builder.AddShareGame(proxy);
+        }
+
+        var serverBrowsers = snapshot.ServerBrowsers
+            ?? throw new InvalidOperationException(
+                "The guest registration snapshot has no server browser collection.");
+        if (serverBrowsers.Count > GuestContributionLimits.MaxServerBrowsers)
+        {
+            throw new InvalidOperationException(
+                "The guest registration snapshot declares too many server browsers.");
+        }
+        var browserRegistry = serverBrowsers.Count == 0
+            ? null
+            : builder.Services.Find<ServerBrowserRegistry>()
+                ?? throw new InvalidOperationException(
+                    "The host module service bag has no server browser registry for guest browsers.");
+        var serverBrowserIds = new HashSet<string>(StringComparer.Ordinal);
+        var attachmentHandles =
+            new Dictionary<(string Kind, string Id), IPluginAttachment>();
+        for (var index = 0; index < serverBrowsers.Count; index++)
+        {
+            var descriptor = serverBrowsers[index];
+            if (descriptor is null || descriptor.Index != index)
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot contains an invalid server browser descriptor.");
+            }
+            var descriptorError =
+                GuestContributionValidation.ValidateServerBrowserSummary(descriptor);
+            if (descriptorError is not null || !serverBrowserIds.Add(descriptor.GameId))
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot contains an invalid server browser "
+                    + "descriptor"
+                    + (descriptorError is null ? "." : $": {descriptorError}"));
+            }
+            GuestServerBrowserProxy proxy = descriptor.SupportsJoin
+                ? new GuestServerBrowserJoinProxy(_session, descriptor)
+                : new GuestServerBrowserProxy(_session, descriptor);
+            attachmentHandles[(GuestAttachmentKinds.ServerBrowser, descriptor.GameId)] =
+                browserRegistry!.AddWithOwner(proxy);
+        }
+
+        var netplayGames = snapshot.NetplayGames
+            ?? throw new InvalidOperationException(
+                "The guest registration snapshot has no netplay adapter collection.");
+        if (netplayGames.Count > GuestContributionLimits.MaxNetplayGames)
+        {
+            throw new InvalidOperationException(
+                "The guest registration snapshot declares too many netplay adapters.");
+        }
+        var netplayRegistry = netplayGames.Count == 0
+            ? null
+            : builder.Services.Find<NetplayGameRegistry>()
+                ?? throw new InvalidOperationException(
+                    "The host module service bag has no netplay registry for guest adapters.");
+        var netplayGameIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < netplayGames.Count; index++)
+        {
+            var descriptor = netplayGames[index];
+            if (descriptor is null || descriptor.Index != index)
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot contains an invalid netplay adapter descriptor.");
+            }
+            var descriptorError =
+                GuestContributionValidation.ValidateNetplayGameSummary(descriptor);
+            if (descriptorError is not null || !netplayGameIds.Add(descriptor.GameId))
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot contains an invalid netplay adapter "
+                    + "descriptor"
+                    + (descriptorError is null ? "." : $": {descriptorError}"));
+            }
+            attachmentHandles[(GuestAttachmentKinds.NetplayGame, descriptor.GameId)] =
+                netplayRegistry!.RegisterWithOwner(
+                    new GuestNetplayGameProxy(_session, descriptor));
+        }
+
+        var attachments = snapshot.Attachments
+            ?? throw new InvalidOperationException(
+                "The guest registration snapshot has no attachment collection.");
+        if (attachments.Count > GuestContributionLimits.MaxAttachments)
+        {
+            throw new InvalidOperationException(
+                "The guest registration snapshot declares too many plugin attachments.");
+        }
+        var attachmentIndexes = new HashSet<int>();
+        for (var index = 0; index < attachments.Count; index++)
+        {
+            var descriptor = attachments[index];
+            if (descriptor is null
+                || descriptor.Index != index
+                || !attachmentIndexes.Add(descriptor.Index))
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot contains an invalid attachment descriptor.");
+            }
+            var descriptorError =
+                GuestContributionValidation.ValidateAttachmentSummary(descriptor);
+            if (descriptorError is not null || !pluginIds.Contains(descriptor.PluginId))
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot contains an invalid attachment descriptor"
+                    + (descriptorError is null ? "." : $": {descriptorError}"));
+            }
+            var targetsExist = descriptor.Kind switch
+            {
+                GuestAttachmentKinds.ShareGame =>
+                    shareGameIds.Contains(descriptor.TargetId!),
+                GuestAttachmentKinds.ServerBrowser =>
+                    serverBrowserIds.Contains(descriptor.TargetId!),
+                GuestAttachmentKinds.NetplayGame =>
+                    netplayGameIds.Contains(descriptor.TargetId!),
+                GuestAttachmentKinds.Custom => descriptor.TargetId is null,
+                _ => false,
+            };
+            if (!targetsExist)
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot attachment targets an undeclared contribution.");
+            }
+
+            IPluginAttachment attachment;
+            if (descriptor.Kind is GuestAttachmentKinds.ServerBrowser
+                or GuestAttachmentKinds.NetplayGame)
+            {
+                if (!attachmentHandles.TryGetValue(
+                        (descriptor.Kind, descriptor.TargetId!),
+                        out attachment!))
+                {
+                    throw new InvalidOperationException(
+                        "The guest registration snapshot attachment targets an unregistered contribution.");
+                }
+            }
+            else
+            {
+                attachment = new GuestAttachmentProxy(_session, descriptor);
+            }
+            builder.Attach(new PluginId(descriptor.PluginId), attachment);
+        }
+
         var dynamicRegistry = builder.Services.Find<DynamicCommandSourceRegistry>()
             ?? throw new InvalidOperationException(
                 "The host module service bag has no dynamic command source registry.");
@@ -260,6 +466,32 @@ internal sealed class GuestGameStatusProviderProxy(
     }
 }
 
+/// <summary>Host proxy for one guest launch extension. Its id comes from the registration
+/// snapshot; each extend and prepare phase dispatches a fresh confined worker invocation.</summary>
+internal sealed class GuestLaunchExtensionProxy(
+    GuestModuleSession session,
+    GuestLaunchExtensionSummary descriptor) : ILaunchExtension
+{
+    private readonly GuestModuleSession _session =
+        session ?? throw new ArgumentNullException(nameof(session));
+    private readonly GuestLaunchExtensionSummary _descriptor =
+        descriptor ?? throw new ArgumentNullException(nameof(descriptor));
+
+    public string Id => _descriptor.Id;
+
+    public Task<LaunchDescription> ExtendAsync(
+        LaunchExtensionContext context,
+        LaunchDescription description,
+        CancellationToken ct = default) =>
+        _session.ExtendLaunchExtensionAsync(_descriptor.Index, context, description, ct);
+
+    public Task PrepareAsync(
+        LaunchExtensionContext context,
+        LaunchDescription approved,
+        CancellationToken ct = default) =>
+        _session.PrepareLaunchExtensionAsync(_descriptor.Index, context, approved, ct);
+}
+
 /// <summary>Host proxy for one guest content-sort provider. Metadata comes from the registration
 /// snapshot; each <see cref="PlanAsync"/> dispatches a fresh worker invocation.</summary>
 internal sealed class GuestContentSortProviderProxy(
@@ -319,7 +551,43 @@ internal sealed class GuestPluginProxy(
         ArgumentNullException.ThrowIfNull(builder);
         if (GuestPluginExportValidation.ValidatePluginSnapshot(_descriptor) is { } error)
             throw new InvalidOperationException(
-                $"Guest plugin '{_descriptor.Id}' has invalid vocabulary or export metadata: {error}");
+                $"Guest plugin '{_descriptor.Id}' has invalid vocabulary, contract or export metadata: {error}");
+
+        if (builder is PluginBuilder pluginBuilder && pluginBuilder.Host is { } host)
+            _session.BindHost(host);
+
+        foreach (var point in _descriptor.ContractPoints)
+        {
+            var contract = new ExtensionPointContract(
+                new ExtensionPointId(point.Point),
+                point.ContractId,
+                point.Version,
+                point.Digest);
+            builder.DefineExtensionPoint(
+                new ExtensionPointContractDeclaration(contract, point.Operations),
+                point.Policy);
+        }
+        foreach (var contribution in _descriptor.ContractContributions)
+        {
+            var pointId = new ExtensionPointId(contribution.Point);
+            var sourcePlugin = _descriptor.Id;
+            var contributionKey = contribution.Key;
+            ExtensionOperationHandler handler = (operation, request, ct) =>
+                _session.InvokeExtensionOperationAsync(
+                    sourcePlugin,
+                    pointId,
+                    contributionKey,
+                    operation,
+                    request,
+                    ct);
+            builder.Contribute(
+                pointId,
+                new ExtensionContractContribution(contribution.Descriptor, handler),
+                new ContributionMeta(contribution.Priority, contribution.Description)
+                {
+                    Id = contributionKey,
+                });
+        }
 
         foreach (var contribution in _descriptor.SubjectKinds)
         {

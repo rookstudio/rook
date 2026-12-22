@@ -682,6 +682,21 @@ public static class LauncherModuleLoader
                             continue;
                         }
 
+                        if (!reservedOfficial
+                            && guestHost is not null
+                            && match.Reason == ReleaseInventoryReason.OutsideReleaseRoot
+                            && TryReadGrantAdmittedDirectory(
+                                directory,
+                                authority,
+                                officialAddonAuthority,
+                                guestHost,
+                                out var grantManifest))
+                        {
+                            manifests.Add(grantManifest);
+                            externalGuestDirectories.Add(Path.GetFullPath(directory));
+                            continue;
+                        }
+
                         if (match.IsReleaseMember)
                         {
                             match = new ModuleReleaseInventoryMatch(
@@ -778,6 +793,21 @@ public static class LauncherModuleLoader
                         && reserve.Entry is not null)
                     {
                         RecordOfficialAddonRefusal(result, directory, reserve, addError: true);
+                        continue;
+                    }
+                    if (officialAddonAuthority.IsReservedOfficialId(manifest.Id))
+                    {
+                        RecordOfficialAddonRefusal(
+                            result,
+                            directory,
+                            new OfficialAddonMatch(
+                                OfficialAddonAdmissionStatus.Reserved,
+                                OfficialAddonAdmissionReason.ReservedId,
+                                officialAddonAuthority.FindEntry(manifest.Id),
+                                null,
+                                $"Module '{manifest.Id}' is reserved by the verified official add-on "
+                                + "inventory or its enrolled official namespace; refused."),
+                            addError: true);
                         continue;
                     }
                     manifests.Add(manifest);
@@ -1125,7 +1155,7 @@ public static class LauncherModuleLoader
         // reachable as a sibling dependency: its bytes were never trusted, and a per-module
         // resolver would otherwise load them for an admitted module that names the same assembly.
         StartupTrace.Mark("loader: order/paths");
-        var admitted = new List<(ModuleManifest Manifest, string Path, ModuleTrustCheck Trust, ModuleAbiCheck Abi, bool Persistent, bool Guest)>();
+        var admitted = new List<(ModuleManifest Manifest, string Path, ModuleTrustCheck Trust, ModuleAbiCheck Abi, bool Persistent, bool Guest, IReadOnlyList<ModulePackageComponent> Components, bool HostComponentsAllowed)>();
         var admissionStarted = StartupTrace.IsEnabled ? Stopwatch.GetTimestamp() : 0;
         var cacheHits = 0;
         var cacheFills = 0;
@@ -1328,17 +1358,60 @@ public static class LauncherModuleLoader
                 continue;
             }
 
+            var snapshotDirectory = Path.GetDirectoryName(snapshotPath)!;
+            if (!ModulePackageComponents.ValidateDirectory(
+                    snapshotDirectory,
+                    manifest,
+                    out var components,
+                    out var componentsError))
+            {
+                result.Errors.Add(
+                    $"Module '{manifest.Id}' package components invalid: {componentsError}");
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
+                continue;
+            }
+
             var externalGuest = externalGuestDirectories.Contains(
                 Path.GetFullPath(manifest.Directory));
+            var hostRelease = authority is not null
+                && admittedHostEntries.ContainsKey(manifest.Id);
+            var officialAddon = officialAddonAuthority is not null
+                && admittedAddonEntries.ContainsKey(manifest.Id);
+            // Admission role comes only from verified authority above. The host placement seam
+            // receives it explicitly so policy cannot reinterpret a manifest claim as authority.
+            var placementRole = hostRelease
+                ? ModulePlacementRole.HostRelease
+                : officialAddon
+                    ? ModulePlacementRole.OfficialAddon
+                    : externalGuest
+                        ? ModulePlacementRole.ExternalGuest
+                        : manifest.IsRegistryOnly
+                            ? ModulePlacementRole.PublisherRegistry
+                            : ModulePlacementRole.Bundled;
+            var hasGrants = File.Exists(
+                Path.Combine(snapshotDirectory, ModuleSandboxGrantsFile.FileName));
             var guest = false;
+            var placementGrantAuthorized = false;
             if (guestHost is not null)
             {
                 try
                 {
-                    guest = guestHost.ShouldRunAsGuest(
+                    var placement = guestHost.DecidePlacement(
                         manifest,
+                        placementRole,
+                        snapshotDirectory,
                         snapshotTrust,
-                        Path.GetDirectoryName(snapshotPath)!);
+                        allowAuthorityFreeRegistryModules);
+                    if (placement.IsRefused)
+                    {
+                        result.Errors.Add(
+                            placement.Error
+                            ?? $"Module '{manifest.Id}' was refused by host placement policy.");
+                        LauncherModuleSet.TryDeleteDirectory(snapshot);
+                        continue;
+                    }
+                    guest = placement.IsGuest;
+                    placementGrantAuthorized = placement.IsGrantAuthorized;
                 }
                 catch (Exception exception) when (exception is not OutOfMemoryException)
                 {
@@ -1349,26 +1422,69 @@ public static class LauncherModuleLoader
                     continue;
                 }
             }
-            var hostRelease = authority is not null
-                && admittedHostEntries.ContainsKey(manifest.Id);
-            var officialAddon = officialAddonAuthority is not null
-                && admittedAddonEntries.ContainsKey(manifest.Id);
+            else if (hasGrants
+                && placementRole is ModulePlacementRole.OfficialAddon
+                    or ModulePlacementRole.ExternalGuest
+                    or ModulePlacementRole.PublisherRegistry)
+            {
+                // Without a composed guest host there is no policy seam to place a grants-bearing
+                // non-release package; refuse rather than falling back to in-process loading.
+                result.Errors.Add(
+                    $"Module '{manifest.Id}' requires guest placement because it declares "
+                    + $"{ModuleSandboxGrantsFile.FileName}, but no guest host is composed; "
+                    + "the module is refused.");
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
+                continue;
+            }
             if ((externalGuest
                     || (manifest.IsRegistryOnly
                         && !hostRelease
                         && !officialAddon
                         && !allowAuthorityFreeRegistryModules))
-                && !guest)
+                && !guest
+                && !placementGrantAuthorized)
             {
                 result.Errors.Add(
                     $"Module '{manifest.Id}' is a registry package without accepted guest "
-                    + "placement; registry modules must run sandboxed and are never loaded in-process.");
+                    + "placement; registry modules must run sandboxed or hold a valid unsandboxed "
+                    + "grant and are never loaded in-process.");
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
+                continue;
+            }
+            var hostComponentsAllowed = components.Count == 0
+                || (guestHost is not null
+                    ? guestHost.AllowsHostComponents(
+                        manifest,
+                        placementRole,
+                        snapshotDirectory,
+                        placementGrantAuthorized,
+                        allowAuthorityFreeRegistryModules)
+                    : placementRole is ModulePlacementRole.HostRelease
+                        or ModulePlacementRole.Bundled
+                        or ModulePlacementRole.OfficialAddon);
+            if (components.Count > 0
+                && !hostComponentsAllowed
+                && placementRole is ModulePlacementRole.ExternalGuest
+                    or ModulePlacementRole.PublisherRegistry)
+            {
+                result.Errors.Add(
+                    $"Module '{manifest.Id}' declares host-trusted package components but has "
+                    + "no accepted per-module unsandboxed grant; refusing admission rather than "
+                    + "loading its component assemblies in-process.");
                 LauncherModuleSet.TryDeleteDirectory(snapshot);
                 continue;
             }
             if (!persistent)
                 result.RecordSnapshot(snapshot);
-            admitted.Add((manifest, snapshotPath, snapshotTrust, abi, persistent, guest));
+            admitted.Add((
+                manifest,
+                snapshotPath,
+                snapshotTrust,
+                abi,
+                persistent,
+                guest,
+                components,
+                hostComponentsAllowed));
         }
         if (StartupTrace.IsEnabled)
         {
@@ -1415,7 +1531,12 @@ public static class LauncherModuleLoader
         }
 
         StartupTrace.Mark("loader: context");
-        var context = new ModuleLoadContext([.. inProcessAdmitted.Select(item => item.Path)]);
+        var loadContextPaths = admitted
+            .SelectMany(admission => new[] { admission.Path }
+                .Concat(admission.Components.Select(component =>
+                    Path.Combine(Path.GetDirectoryName(admission.Path)!, component.Assembly))))
+            .ToArray();
+        var context = new ModuleLoadContext(loadContextPaths);
         if (admitted.Count > 0)
             result.AttachContext(context);
         else
@@ -1520,6 +1641,90 @@ public static class LauncherModuleLoader
                     continue;
                 }
 
+                var componentModules = new List<(ModulePackageComponent Descriptor, ILauncherModule Module)>();
+                if (admission.Components.Count > 0 && !admission.HostComponentsAllowed)
+                {
+                    foreach (var component in admission.Components)
+                    {
+                        result.Warnings.Add(
+                            $"Module '{manifest.Id}' host-trusted component '{component.Id}' is not "
+                            + "loaded because host placement policy does not permit in-process "
+                            + "components.");
+                    }
+                }
+                else
+                {
+                    foreach (var component in admission.Components)
+                    {
+                        var componentPath = ModulePackageInspector.ResolveAssemblyPath(
+                            Path.GetDirectoryName(path)!,
+                            component.Assembly);
+                        if (componentPath is null || !File.Exists(componentPath))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' component '{component.Id}' assembly "
+                                + $"'{component.Assembly}' is missing from its verified snapshot.");
+                            continue;
+                        }
+                        try
+                        {
+                            var componentAssembly = context.LoadFromAssemblyPath(componentPath);
+                            var componentContract =
+                                componentAssembly.GetCustomAttribute<LauncherModuleContractAttribute>();
+                            if (componentContract is null
+                                || componentContract.Version != ModuleContract.Version)
+                            {
+                                result.Errors.Add(
+                                    $"Module '{manifest.Id}' component '{component.Id}' speaks "
+                                    + $"contract {componentContract?.Version.ToString() ?? "none"}; "
+                                    + $"this host speaks {ModuleContract.Version}.");
+                                continue;
+                            }
+                            if (componentAssembly.GetType(component.Entry, throwOnError: false)
+                                    is not { } componentEntry
+                                || !typeof(ILauncherModule).IsAssignableFrom(componentEntry)
+                                || Activator.CreateInstance(componentEntry)
+                                    is not ILauncherModule componentModule)
+                            {
+                                result.Errors.Add(
+                                    $"Module '{manifest.Id}' component '{component.Id}' entry "
+                                    + $"'{component.Entry}' is not a constructible "
+                                    + $"{nameof(ILauncherModule)}.");
+                                continue;
+                            }
+                            if (!string.Equals(component.Id, componentModule.Id, StringComparison.Ordinal))
+                            {
+                                result.Errors.Add(
+                                    $"Module '{manifest.Id}' component '{component.Id}' declares "
+                                    + $"identity '{componentModule.Id}'; the declaration and "
+                                    + "component must agree.");
+                                continue;
+                            }
+                            if (componentModule.Groups is not { Count: 0 })
+                            {
+                                result.Errors.Add(
+                                    $"Module '{manifest.Id}' component '{component.Id}' declares "
+                                    + "command groups; components cannot declare command groups.");
+                                continue;
+                            }
+                            componentModules.Add((component, componentModule));
+                        }
+                        catch (Exception exception) when (exception is not OutOfMemoryException)
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' component '{component.Id}' could not be "
+                                + $"loaded: {exception.Message}");
+                        }
+                    }
+                    if (result.Errors.Count > 0
+                        && componentModules.Count != admission.Components.Count)
+                    {
+                        // A broken component declaration must not silently turn into a partially
+                        // initialized package; the parent module is refused for this generation.
+                        continue;
+                    }
+                }
+
                 var origin = new ModuleOrigin(
                     manifest.Id,
                     manifest.Version,
@@ -1555,6 +1760,48 @@ public static class LauncherModuleLoader
                     try
                     {
                         module.Configure(builder);
+                        foreach (var (component, componentModule) in componentModules)
+                        {
+                            var pluginsBefore = builder.Plugins.Count;
+                            var gamesBefore = builder.Games.Count;
+                            var doctorBefore = builder.DoctorProbes.Count;
+                            var accountBefore = builder.AccountProviders.Count;
+                            var shareBefore = builder.ShareGames.Count;
+                            var sortBefore = builder.ContentSortProviders.Count;
+                            var launchBefore = builder.LaunchExtensions.Count;
+                            var storeBefore = builder.StoreIntegrations.Count;
+                            var attachmentsBefore = builder.Attachments.Count;
+                            var daemonBefore = builder.DaemonHandlers.Count;
+                            var ownersBefore = builder.GameOwners.Count;
+                            try
+                            {
+                                componentModule.Configure(builder);
+                            }
+                            catch (Exception exception) when (exception is not OperationCanceledException)
+                            {
+                                throw new InvalidOperationException(
+                                    $"component '{component.Id}' registration failed: "
+                                    + exception.Message,
+                                    exception);
+                            }
+                            if (builder.Plugins.Count < pluginsBefore
+                                || builder.Games.Count != gamesBefore
+                                || builder.DoctorProbes.Count != doctorBefore
+                                || builder.AccountProviders.Count < accountBefore
+                                || builder.ShareGames.Count != shareBefore
+                                || builder.ContentSortProviders.Count != sortBefore
+                                || builder.LaunchExtensions.Count != launchBefore
+                                || builder.StoreIntegrations.Count != storeBefore
+                                || builder.Attachments.Count != attachmentsBefore
+                                || builder.DaemonHandlers.Count != daemonBefore
+                                || builder.GameOwners.Count != ownersBefore)
+                            {
+                                throw new InvalidOperationException(
+                                    $"component '{component.Id}' may only add plugins and "
+                                    + "account providers; it cannot register games or other "
+                                    + "providers.");
+                            }
+                        }
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
@@ -2180,6 +2427,42 @@ public static class LauncherModuleLoader
             {
                 return false;
             }
+            manifest = parsed;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Admits a user-writable third-party directory outside the release root only when
+    /// the host reports an active grant matching its package identity, the id is not reserved by
+    /// the host release or official add-on authority, and the directory is not a symlink. All
+    /// trust, revocation, ABI, dependency and snapshot checks still run afterwards.</summary>
+    private static bool TryReadGrantAdmittedDirectory(
+        string directory,
+        ModuleReleaseAuthority authority,
+        OfficialAddonAuthority? officialAddonAuthority,
+        IModuleGuestHost guestHost,
+        out ModuleManifest manifest)
+    {
+        manifest = new ModuleManifest();
+        try
+        {
+            if (new DirectoryInfo(directory).LinkTarget is not null)
+                return false;
+            if (!ModuleManifestReader.TryRead(directory, out var parsed, out _))
+                return false;
+            if (authority.IsReservedId(parsed.Id)
+                || officialAddonAuthority?.IsReservedOfficialId(parsed.Id) == true)
+            {
+                return false;
+            }
+            if (!guestHost.AllowsGrantCandidate(parsed, directory))
+                return false;
             manifest = parsed;
             return true;
         }
@@ -3497,6 +3780,7 @@ public static class LauncherModuleLoader
     private sealed class ModuleLoadContext : AssemblyLoadContext
     {
         private readonly AssemblyDependencyResolver[] _resolvers;
+        private readonly string[] _probeDirectories;
         private readonly Dictionary<string, Assembly> _loadedModules = new(StringComparer.Ordinal);
 
         public ModuleLoadContext(IReadOnlyList<string> modulePaths)
@@ -3506,6 +3790,12 @@ public static class LauncherModuleLoader
                 .Where(path => File.Exists(path))
                 .Select(path => new AssemblyDependencyResolver(Path.GetFullPath(path)))
                 .ToArray();
+            _probeDirectories = modulePaths
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Select(path => Path.GetDirectoryName(Path.GetFullPath(path)))
+                .Where(directory => !string.IsNullOrWhiteSpace(directory))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray()!;
         }
 
         protected override Assembly? Load(AssemblyName assemblyName)
@@ -3539,6 +3829,16 @@ public static class LauncherModuleLoader
                     _loadedModules[name] = assembly;
                     return assembly;
                 }
+            }
+
+            foreach (var directory in _probeDirectories)
+            {
+                var candidate = Path.Combine(directory, name + ".dll");
+                if (!File.Exists(candidate))
+                    continue;
+                var assembly = LoadFromAssemblyPath(candidate);
+                _loadedModules[name] = assembly;
+                return assembly;
             }
 
             return null;

@@ -192,10 +192,11 @@ public sealed class SandboxGrantPlannerTests
     [Theory]
     [InlineData("""
         "origins":[{"name":"api","host":"example.com","optional":true}],
-        "credentials":[{"name":"token","origins":["api"],"usage":"http"}]
+        "credentials":[{"name":"token","origins":["api"],"usage":"launch"}]
         """)]
     [InlineData("""
-        "launchables":[{"name":"tool","target":"tool"}]
+        "origins":[{"name":"api","host":"example.com"}],
+        "credentials":[{"name":"token","origins":["api"],"usage":"tool"}]
         """)]
     [InlineData("""
         "endpoints":[{"name":"library","access":"read"}]
@@ -238,13 +239,204 @@ public sealed class SandboxGrantPlannerTests
     }
 
     [Fact]
+    public void SupportedLaunchableGrantsAreAcceptedWithoutOSPaths()
+    {
+        using var fixture = new SandboxFixture();
+        var result = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "launchables":[
+                  {"name":"game","target":"game"},
+                  {"name":"tool","target":"tool"},
+                  {"name":"store","target":"store-app"},
+                  {"name":"steam","target":"external-uri","schemes":["steam","discord"]}
+                ]
+                """),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: SandboxTestSupport.AvailableSnapshot());
+
+        Assert.True(result.IsAllowed);
+        Assert.NotNull(result.Plan);
+        Assert.Empty(result.Refusals);
+    }
+
+    [Fact]
+    public void MalformedLaunchableGrantsAreRefused()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+
+        var missingSchemes = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            new ModuleSandboxGrants([], [], [], [], [],
+                [new SandboxLaunchableGrant("steam", "external-uri")], [], []),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: snapshot);
+        AssertRefusedUnsupported(missingSchemes);
+
+        var blockedScheme = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            new ModuleSandboxGrants([], [], [], [], [],
+                [new SandboxLaunchableGrant("bad", "external-uri", ["file"])], [], []),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: snapshot);
+        AssertRefusedUnsupported(blockedScheme);
+
+        var invalidTarget = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            new ModuleSandboxGrants([], [], [], [], [],
+                [new SandboxLaunchableGrant("bad", "url", null)], [], []),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: snapshot);
+        AssertRefusedUnsupported(invalidTarget);
+
+        var unexpectedSchemes = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            new ModuleSandboxGrants([], [], [], [], [],
+                [new SandboxLaunchableGrant("store", "store-app", ["steam"])], [], []),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: snapshot);
+        AssertRefusedUnsupported(unexpectedSchemes);
+    }
+
+    [Fact]
+    public void HttpCredentialGrantsAreAcceptedAndCeilingCanDenyThem()
+    {
+        using var fixture = new SandboxFixture();
+        var grants = Parse("""
+            "origins":[{"name":"api","host":"example.com"}],
+            "credentials":[
+              {"name":"token","origins":["api"],"usage":"http","header":"Authorization","prefix":"Bearer ","setting":"RL_EXAMPLE_TOKEN"}
+            ]
+            """);
+
+        var allowed = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: SandboxTestSupport.AvailableSnapshot());
+        Assert.True(allowed.IsAllowed);
+        Assert.NotNull(allowed.Plan);
+
+        var denied = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            new SandboxGrantCeiling
+            {
+                AllowedCredentialNames = new HashSet<string>(StringComparer.Ordinal) { "other" },
+            },
+            SandboxTestSupport.AvailableSnapshot());
+        AssertDenied(denied);
+
+        var optionalGrants = Parse("""
+            "origins":[{"name":"api","host":"example.com"}],
+            "credentials":[
+              {"name":"token","origins":["api"],"usage":"http","header":"Authorization","setting":"RL_EXAMPLE_TOKEN","optional":true}
+            ]
+            """);
+        var skipped = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            optionalGrants,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            new SandboxGrantCeiling
+            {
+                AllowedCredentialNames = new HashSet<string>(StringComparer.Ordinal) { "other" },
+            },
+            SandboxTestSupport.AvailableSnapshot());
+        Assert.True(skipped.IsAllowed);
+    }
+
+    [Fact]
+    public void MalformedHttpCredentialGrantsAreRefused()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+
+        var unknownOrigin = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            new ModuleSandboxGrants([], [], [],
+                [new SandboxOriginGrant("api", "example.com")],
+                [new SandboxCredentialGrant(
+                    "token", ["ghost"], "http", Header: "Authorization", Setting: "RL_API_TOKEN")],
+                [], [], []),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: snapshot);
+        AssertRefusedUnsupported(unknownOrigin);
+
+        var missingOrigin = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            new ModuleSandboxGrants([], [], [],
+                [new SandboxOriginGrant("api", "example.com")],
+                [new SandboxCredentialGrant(
+                    "token", ["missing"], "http", Header: "Authorization", Setting: "RL_API_TOKEN")],
+                [], [], []),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: snapshot);
+        AssertRefusedUnsupported(missingOrigin);
+
+        var missingHeader = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            new ModuleSandboxGrants([], [], [],
+                [new SandboxOriginGrant("api", "example.com")],
+                [new SandboxCredentialGrant("token", ["api"], "http", Setting: "RL_API_TOKEN")],
+                [], [], []),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: snapshot);
+        AssertRefusedUnsupported(missingHeader);
+
+        var missingSetting = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            new ModuleSandboxGrants([], [], [],
+                [new SandboxOriginGrant("api", "example.com")],
+                [new SandboxCredentialGrant("token", ["api"], "http", Header: "Authorization")],
+                [], [], []),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: snapshot);
+        AssertRefusedUnsupported(missingSetting);
+
+        var launchBinding = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            new ModuleSandboxGrants([], [], [],
+                [new SandboxOriginGrant("api", "example.com")],
+                [new SandboxCredentialGrant(
+                    "token", ["api"], "launch", Header: "Authorization", Setting: "RL_API_TOKEN")],
+                [], [], []),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: snapshot);
+        AssertRefusedUnsupported(launchBinding);
+    }
+
+    private static void AssertRefusedUnsupported(SandboxPlanResult result)
+    {
+        Assert.False(result.IsAllowed);
+        Assert.Null(result.Plan);
+        Assert.Contains(result.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.GrantUnsupported &&
+            refusal.Code == SandboxRefusals.GrantUnsupported);
+    }
+
+    [Fact]
     public void OptionalUnsupportedGrantsAreSkipped()
     {
         using var fixture = new SandboxFixture();
         var grants = Parse("""
             "roots":[{"name":"stage","role":"library","access":"stage","optional":true}],
             "origins":[{"name":"api","host":"example.com","optional":true}],
-            "credentials":[{"name":"token","origins":["api"],"usage":"http","optional":true}],
+            "credentials":[{"name":"token","origins":["api"],"usage":"launch","optional":true}],
             "launchables":[{"name":"tool","target":"tool","optional":true}],
             "endpoints":[{"name":"library","access":"read","optional":true}],
             "exports":[{"name":"data","kind":"data","maxBytes":4096,"optional":true}]

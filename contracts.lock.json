@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 30,
+      "version": 33,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "3dfc210b1c116b63a3acda41c7f81b89d06ebe5c79f1627e43a4b642025fbe0f",
+      "sha256": "444109bb51f482f3876ca14253de83490a0a2722481efed4fee0d790c0fb2698",
       "lastDecision": {
         "date": "2026-12-21",
-        "reason": "Add optional ProcessSessionSpec.StandardInput for confined host helper launch",
+        "reason": "Add HTTP credential binding fields to sandbox credential grants",
         "adr": "",
-        "version": 30
+        "version": 33
       }
     }
   }

@@ -127,15 +127,108 @@ its profile snapshot and reports `unknown` until one exists.
 
 ### Guest modules, grants and process consent
 
-Bundled release members and exact approved official add-ons without guest grants run in-process.
-A registry module carrying `sandbox.grants.json` is placed in the Linux x86-64 guest runtime when
-the helper/profile controls are available and the declaration is approved for the profile. On
-unqualified platforms (Windows and macOS), when a required Linux control is missing, or when
-approval is absent, placement fails closed (`sandbox.unavailable` or
-`sandbox.grant-consent-required`); the module is refused and never loaded in-process. A registry
-module without accepted guest placement or approved official add-on authority is refused. Game
-modules not yet guest-migrated (`minecraft`, `terraria`, `rimworld`, `hytale`, `drg`, `drg-mint`)
-continue under existing official-add-on/in-process rules.
+Host placement policy is set by `modules.placement` (`RL_MODULE_PLACEMENT`): `official-guest`
+(default: official modules with grants -> guest, official without grants -> in-process; an
+explicit per-module unsandboxed grant overrides guest placement for that exact identity),
+`official-in-process` (official -> trusted in-process even with grants; a valid unsandboxed grant
+also authorizes an eligible publisher/third-party registry module in-process) or `force-guest` (all
+official and publisher-registry modules must run guest; packages without grants are refused with no
+in-process fallback; unsandboxed grants are ignored). Publisher/third-party registry modules are
+guest-only by default, with an explicit per-module unsandboxed grant as the sole exception outside
+`force-guest`; protected release members stay in-process and are not grant-eligible; guest placement
+is Linux x86-64 only. `sandbox.grants.json` is a signed capability declaration for guest execution,
+not a module-selected mode and not an authority grant; official packages are accepted with or
+without it. A grants-bearing module is placed in the Linux x86-64 guest runtime when policy selects
+the guest, the helper/profile controls are available and the declaration is approved for the
+profile. On platforms without a guest runtime (Windows and macOS), `official-guest` resolves
+admitted official add-ons in-process, while publisher/third-party modules require a valid
+per-module unsandboxed grant or are refused with `module.placement.guest-unavailable`;
+`force-guest` refuses grants-bearing modules with no in-process fallback. On Linux, a missing
+control or absent approval fails closed (`sandbox.unavailable` or
+`sandbox.grant-consent-required`), and a guest dispatch failure never falls back in-process. Policy
+is host-owned; no module or guest toggles placement, and changes apply on startup or the next
+generation, never per invocation. `rl settings set modules.placement <value>`
+stores the policy (the `RL_MODULE_PLACEMENT` environment override wins over the stored value); see
+also `rl settings get modules.placement`. Official packages without grants are accepted in
+transition in-process only and are not `force-guest` eligible. Sunrise, SS14, the HoYo family
+(Genshin, Honkai, HSR, ZZZ), RimWorld, Terraria, Minecraft, Hytale and DRG are guest-migrated;
+all new/migrated official games must ship signed grants and pass guest acceptance, with CI covering
+both placements. DRG's required `drg-codec` pak codec is a host-trusted component inside the
+single `drg` package (`components.json`), invoked through generic contract lanes with
+`ExtensionOperationScope`; `force-guest` refuses/skips it, so DRG pak operations fail closed there
+while the main guest module still loads. `drg-mint` is a separate optional package contributing
+through `drg/integration@2`; it is not part of the `drg` package or source.
+Persistent setup roots need explicit settings: RimWorld uses `RL_RIMWORLD_DIR`,
+`RL_RIMWORLD_CONFIG`; Terraria uses `RL_TERRARIA_DATA`; Minecraft uses `RL_PRISM_INSTANCES` for
+Prism discovery; Hytale uses `RL_HYTALE_ROOT`, `RL_HYTALE_GAME_DIR`, `RL_HYTALE_USER_DATA`; HoYo
+family `RL_GENSHIN_DIR`, `RL_HONKAI_DIR`, `RL_HSR_DIR`, `RL_ZZZ_DIR`, `RL_HOYOPLAY_DIR`; DRG uses
+`RL_DRG_DIR`; Steam handoff roots use `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT`. In-process official code
+remains trusted and can technically bypass API conventions; the guest placement is the enforced
+boundary.
+
+### Per-module unsandboxed opt-in (dangerous)
+
+A per-module, per-profile grant is the explicit dangerous exception that runs one module
+in-process instead of in the guest. The backend, CLI and typed API are implemented; desktop UI
+wiring is not yet implemented. An in-process module has the launcher user's full filesystem,
+network and process rights; a signature is admission control, not a sandbox, and declared
+`sandbox.grants.json` grants are not enforced for in-process execution.
+
+```bash
+rl module unsandboxed plan example-game
+rl module unsandboxed grant example-game --plan-hash <hash> --yes
+rl module unsandboxed revoke example-game --yes
+```
+
+- `plan` is read-only and prints a deterministic plan id/hash, exact module identity/version,
+  descriptor/tree/package digests, signer evidence, platform RID, profile scope, placement policy,
+  current placement/grant state, risks, warnings and `CanApply`.
+- `grant` requires the exact `--plan-hash` from the reviewed plan and `--yes` (double
+  confirmation). The plan is re-checked under the mutation lock; a stale plan, `force-guest`,
+  protected host/bundled module, malformed grant store, failed trust/revocation/package check or
+  already-active grant is refused with a typed error. A running daemon reloads after the command;
+  the new grant is rolled back if that reload fails.
+- `revoke` requires `--yes` and keeps an audited durable tombstone even when the daemon reload is
+  deferred. The grant binds the exact module id/version, canonical descriptor digest, tree digest,
+  package/assembly digest, verification/signer evidence, platform RID and profile; any update or
+  identity change invalidates it. `force-guest` ignores every grant and fails closed; a malformed
+  grant-store row fails closed and refuses overwrite; there is no automatic fallback on guest
+  failure. `rl module list`, `rl module show` and `rl module audit` include grant state and
+  warnings.
+- Typed API equivalents are `IModulesApi.PlanModuleUnsandboxedGrantAsync`,
+  `GrantModuleUnsandboxedAsync`, `PlanModuleUnsandboxedRevokeAsync` and
+  `RevokeModuleUnsandboxedAsync`; mutations require a matching `ConsentGrant` that explicitly
+  grants both `Write` and `Execute`.
+
+### Guest seams and supported contributions
+
+Launch requests carry optional bounded `Arguments`. `IExternalHandoff` hands declared `store-app`
+and `external-uri` targets to the host (one-shot per-dispatch process consent, declared
+`launchables` grants, no PATH search). `ISelectedFileAccess` stages one selected host file or
+exports one guest file to an exact selected destination (2 GiB bound, no links/special files);
+for guest dispatch, file/directory inputs grant exact-path read consent and output parameters need
+`ParamEffect.Write` or `ParamEffect.Delete` for write consent; CLI paths must be fully qualified.
+Directory import staging remains `IImportStaging`. `sandbox.grants.json` credential grants with
+`usage: http` require `header` and a secret-looking host `setting` declared in the module manifest
+(optional printable-ASCII `prefix`); the host resolves the `RELIB_*`/`RL_*` deployment value and
+injects the header per request/redirect hop only for granted origins, never exposes it to the
+guest, refuses a guest-supplied header with the same name, and fails closed on missing required,
+invalid, ambiguous or overlapping bindings (`optional: true` skips a missing value). `usage: launch`
+and `usage: tool` credential grants remain unsupported (required ones refused, optional ones
+skipped). Account-derived launch secrets use the host-proxied `IAccountLaunchWorkflow` seam: the
+guest supplies a bounded account id, declared capability, bounded parameters and material-name to
+placeholder map; the host requires a selected/authorized account and manifest-declared capability,
+acquires the material host-side, injects `LaunchSecretMaterial` placeholders at the process
+boundary, returns only explicitly non-secret visible facts and disposes the lease; direct guest
+broker material/token calls remain refused. Supported guest contributions are game/status
+providers, doctor probes, content-sort, share, netplay, server-browser (including join), launch
+extensions, plugin attachments, vocabulary and fixed plugin exports. Module-defined contract
+extension points use the generic bounded-JSON contract lane (`IExtensionContractRuntime`); legacy
+CLR extension points are in-process only and guest registration rejects them with
+`guest.legacy-extension-point`. There is no ContractGen v2 generated schema validation for the
+contract lane, large share payloads over the 64 KiB worker envelope fail closed, and host share
+apply that needs process consent (for example Workshop downloads) has a dispatch-consent gap.
+Unsupported families remain account providers, store integrations and daemon handlers.
 
 Inspect a module's declaration without loading its assembly (passive, read-only):
 
@@ -146,13 +239,19 @@ rl module grants --schema --output sandbox.grants.schema.json
 ```
 
 `rl module grants` reports the declared grant count and noun-scoped summary lines; it does not
-approve, apply or change grants. Every non-empty declaration is bound to a fingerprint of the
-verified package snapshot, declared grants and resolved read-only/read-write/host storage roots. An
-interactive session prompts for that exact fingerprint and stores the approval under the profile's
-data directory (`$XDG_DATA_HOME/rook/sandbox/grant-approvals.json` on Linux, mode `0600`). A
-non-interactive or daemon run fails with `sandbox.grant-consent-required` until the same fingerprint
-was approved; declining prompts fails with `sandbox.grant-denied`. Any package, grant, access mode
-or resolved-root change requires a new approval.
+approve, apply or change grants. For `credentials`, a `usage: http` grant prints as
+`credential <name> -> http via <origins>` and requires `header`, `setting` (a secret-looking host
+deployment setting declared in `module.json`'s `settings`) and optional `prefix`; `usage: launch`
+and `usage: tool` remain accepted declaration values without an injection path. The secret value is
+supplied to the host as an `RL_*`/`RELIB_*` deployment setting, never placed in the declaration or
+granted to the guest. Every non-empty declaration is bound to a fingerprint of the verified package
+snapshot, declared grants and resolved read-only/read-write/host storage roots; credential
+declarations are included in the verified snapshot/declaration evidence. An interactive session
+prompts for that exact fingerprint and stores the approval under the profile's data directory
+(`$XDG_DATA_HOME/rook/sandbox/grant-approvals.json` on Linux, mode `0600`). A non-interactive or
+daemon run fails with `sandbox.grant-consent-required` until the same fingerprint was approved;
+declining prompts fails with `sandbox.grant-denied`. Any package, grant, access mode or resolved-root
+change requires a new approval.
 
 There is no dedicated `rl module grant approve|revoke` command in this release. To revoke an
 approval or force re-approval, remove the module's entry from `grant-approvals.json` (or delete the
@@ -176,15 +275,19 @@ The release image carries `native/rook-sandbox`, `sandbox/worker/Re.Sandbox.Work
 Guest path, launch and process authority is derived host-side per dispatch from the command
 declaration and the values the host CLI parsed. A flag or option marked `ParamEffect.Process`
 (for example a game module's `--allow-launch`) must be present and non-empty; directory or file
-input controls grant read consent only for the exact selected path. A guest cannot create, widen
-or reuse this consent. Guest `process-session.start` requires that consent, checks the executable
-and working directory stay inside granted roots without symlink traversal, and runs through the
-native helper in command mode under the same namespaces, private mount root, Landlock, seccomp,
-cgroup and rlimit confinement, with a restricted command allowlist (no network sockets, no
-`kill(2)`, no namespaces/mount, no W^X; local AF_UNIX socketpairs are permitted for the runtime;
-declared writable roots may execute in command mode). Some JVM or tool features may fail under that
-allowlist. Host `LaunchWorkflow` remains the only approved game
-launch path; an approved game process runs as the launcher user and is trusted at that level.
+input controls grant read consent only for the exact selected path, and grant write consent only
+when the parameter's effect includes `ParamEffect.Write` or `ParamEffect.Delete`. Consent matching
+is exact after normalization and never widens to a parent, child or prefix. A guest cannot create,
+widen or reuse this consent. Selected-file CLI paths must be fully qualified; a relative CLI path
+is not covered by guest consent even if a module normalizes it inside the guest. Guest
+`process-session.start` requires that consent, checks the executable and working directory stay
+inside granted roots without symlink traversal, and runs through the native helper in command mode
+under the same namespaces, private mount root, Landlock, seccomp, cgroup and rlimit confinement,
+with a restricted command allowlist (no network sockets, no `kill(2)`, no namespaces/mount, no
+W^X; local AF_UNIX socketpairs are permitted for the runtime; declared writable roots may execute
+in command mode). Some JVM or tool features may fail under that allowlist. Host `LaunchWorkflow`
+remains the only approved game launch path; an approved game process runs as the launcher user and
+is trusted at that level.
 
 `state` and `cache` grants are bounded per declaration (1 GiB maximum each) and map to the module's
 host-owned state/cache directories. Budgets are checked before and after each guest dispatch only;
@@ -192,9 +295,8 @@ there is no in-flight filesystem or cgroup quota, so concurrent writes can overr
 check. When a module migrates from legacy in-process state and only `<data>/<id>` exists, that
 directory is preserved as the state root, but old SQLite records are not migrated into the guest
 store and may need user re-creation or import. The guest store provides atomic `IStore` and
-`IStoreAtomic` semantics. Unsupported guest contributions (account providers, share games, launch
-extensions, store integrations, attachments and daemon handlers) are recorded and remain
-unavailable.
+`IStoreAtomic` semantics. Unsupported guest contributions (account providers, store integrations
+and daemon handlers) are recorded and remain unavailable; see the supported matrix above.
 
 The same CLI is the authoring surface; no source checkout is required:
 

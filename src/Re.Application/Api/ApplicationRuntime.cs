@@ -63,6 +63,11 @@ public sealed record ApplicationApiDependencies
     /// <c>api.capability-unavailable</c>.</summary>
     public IModuleMutationSource? ModuleMutations { get; set; }
 
+    /// <summary>Planned per-module, per-profile unsandboxed grant and revocation source over the
+    /// durable host-owned grant store and generation reload. Missing fails closed with
+    /// <c>api.capability-unavailable</c>; desktop can consume this later.</summary>
+    public IModuleUnsandboxedGrantSource? UnsandboxedGrants { get; set; }
+
     /// <summary>Host-owned bounded application-install trigger source backing
     /// <see cref="IModulesApi.QueryApplicationInstallTriggersAsync"/>. Missing fails closed with
     /// <c>api.capability-unavailable</c>; the host generation wires a lazy cached detector and the

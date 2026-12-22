@@ -9,7 +9,7 @@ namespace Re.Host;
 /// <summary>The extension-point broker: registers plugins, resolves contributions against
 /// per-point policy and trust, and activates plugins. Re.Host is internal to the platform —
 /// plugins never reference it.</summary>
-public sealed partial class PluginHost
+public sealed partial class PluginHost : IExtensionContractRuntime
 {
     private readonly ComponentStore _store;
     private readonly IEvents _events;
@@ -18,6 +18,7 @@ public sealed partial class PluginHost
     private readonly IConflictDemand? _conflictDemand;
     private readonly ILogger _logger;
     private readonly IPrompt _prompt;
+    private readonly IExtensionContractRuntime? _contractRuntime;
     private readonly List<RegisteredPlugin> _plugins = new();
     private readonly Dictionary<PluginId, RegisteredPlugin> _pluginsById = new();
     private readonly Dictionary<ExtensionPointId, ExtensionPointState> _extensionPoints = new();
@@ -60,7 +61,8 @@ public sealed partial class PluginHost
     /// blocks on a question. A null <c>prompt</c> installs the rejecting headless fallback.</summary>
     public PluginHost(
         IStore store, IEvents events, IJobs jobs, ISecretVault secrets,
-        IConflictDemand? conflictDemand = null, ILogger? logger = null, IPrompt? prompt = null)
+        IConflictDemand? conflictDemand = null, ILogger? logger = null, IPrompt? prompt = null,
+        IExtensionContractRuntime? extensionContracts = null)
     {
         _store = new ComponentStore(store);
         _events = events;
@@ -69,6 +71,7 @@ public sealed partial class PluginHost
         _conflictDemand = conflictDemand;
         _logger = logger ?? NullLogger.Instance;
         _prompt = prompt ?? UnavailablePrompt.Instance;
+        _contractRuntime = extensionContracts;
         _dispatcher = new CommandDispatcher(this);
     }
 
@@ -610,10 +613,61 @@ public sealed partial class PluginHost
             return NoopDisposable.Instance;
         }
 
+        string? contributionId = null;
+        var effectiveMeta = meta ?? new ContributionMeta();
+        if (state.IsContract)
+        {
+            var contractContribution = contribution as ExtensionContractContribution;
+            if (!ExtensionContractValidation.TryValidateContribution(
+                    contractContribution,
+                    effectiveMeta,
+                    source,
+                    out contributionId,
+                    out var reasonCode,
+                    out var reason))
+            {
+                RefuseRuntime(state, Status(
+                    source,
+                    id,
+                    ContributionVerdict.Misconfigured,
+                    reason,
+                    reasonCode));
+                return NoopDisposable.Instance;
+            }
+            if (state.Pending.Any(existing =>
+                    string.Equals(existing.ContributionId, contributionId, StringComparison.Ordinal))
+                || state.DynamicEntries.Any(entry =>
+                    string.Equals(entry.ContributionId, contributionId, StringComparison.Ordinal)))
+            {
+                RefuseRuntime(state, Status(
+                    source,
+                    id,
+                    ContributionVerdict.Misconfigured,
+                    $"contract contribution '{contributionId}' is declared more than once",
+                    "contract-duplicate",
+                    contributionId));
+                return NoopDisposable.Instance;
+            }
+            if (state.Pending.Count + state.DynamicEntries.Count
+                >= ExtensionContractRules.MaxContributionsPerPoint)
+            {
+                RefuseRuntime(state, Status(
+                    source,
+                    id,
+                    ContributionVerdict.Misconfigured,
+                    $"contract point '{id.Value}' accepts at most "
+                    + $"{ExtensionContractRules.MaxContributionsPerPoint} contributions",
+                    "contract-limit",
+                    contributionId));
+                return NoopDisposable.Instance;
+            }
+        }
+
         var entry = new ContributionEntry
         {
-            Boxed = Box(state.ContributionType, contribution!, source, meta ?? new ContributionMeta()),
+            Boxed = Box(state.ContributionType, contribution!, source, effectiveMeta),
             Source = source,
+            ContributionId = contributionId,
         };
         state.DynamicEntries.Add(entry);
         return new RevokeHandle(state, entry);
@@ -733,7 +787,7 @@ public sealed partial class PluginHost
 
         foreach (var plugin in _plugins)
         {
-            var builder = new PluginBuilder(plugin.Id);
+            var builder = new PluginBuilder(plugin.Id) { Host = this };
             plugin.Builder = builder;
             plugin.Container = null;
             plugin.State = PluginState.Resolved;
@@ -822,8 +876,21 @@ public sealed partial class PluginHost
         {
             if (failed.Contains(plugin.Id))
                 continue;
-            foreach (var (id, _, _) in plugin.Builder.DeclaredExtensionPoints)
+            var pluginFailed = false;
+            foreach (var (id, _, contributionType) in plugin.Builder.DeclaredExtensionPoints)
             {
+                if (contributionType == typeof(ExtensionContractContribution))
+                {
+                    FailResolution(
+                        plugin,
+                        new ExtensionPointId("re.extension-point"),
+                        $"extension point '{id.Value}' targets contract contributions but was "
+                        + "declared without contract metadata; use the contract extension-point "
+                        + "declaration overload");
+                    failed.Add(plugin.Id);
+                    pluginFailed = true;
+                    break;
+                }
                 if (pointOwners.TryGetValue(id, out var owner))
                 {
                     FailResolution(
@@ -831,6 +898,47 @@ public sealed partial class PluginHost
                         new ExtensionPointId("re.extension-point"),
                         $"extension point '{id.Value}' is already declared by '{owner.Value}'");
                     failed.Add(plugin.Id);
+                    pluginFailed = true;
+                    break;
+                }
+                pointOwners[id] = plugin.Id;
+            }
+            if (pluginFailed)
+                continue;
+
+            if (plugin.Builder.DeclaredContractExtensionPoints.Count
+                > ExtensionContractRules.MaxPointsPerPlugin)
+            {
+                FailResolution(
+                    plugin,
+                    new ExtensionPointId("re.extension-point"),
+                    $"plugin declares more than {ExtensionContractRules.MaxPointsPerPlugin} "
+                    + "contract extension points");
+                failed.Add(plugin.Id);
+                continue;
+            }
+
+            foreach (var (declaration, policy) in plugin.Builder.DeclaredContractExtensionPoints)
+            {
+                if (!ValidateContractDeclaration(declaration, policy, out var reason))
+                {
+                    FailResolution(
+                        plugin,
+                        new ExtensionPointId("re.extension-point"),
+                        reason);
+                    failed.Add(plugin.Id);
+                    pluginFailed = true;
+                    break;
+                }
+                var id = declaration.Contract.Point;
+                if (pointOwners.TryGetValue(id, out var owner))
+                {
+                    FailResolution(
+                        plugin,
+                        new ExtensionPointId("re.extension-point"),
+                        $"extension point '{id.Value}' is already declared by '{owner.Value}'");
+                    failed.Add(plugin.Id);
+                    pluginFailed = true;
                     break;
                 }
                 pointOwners[id] = plugin.Id;
@@ -874,6 +982,21 @@ public sealed partial class PluginHost
                         Policy = policy,
                         DeclaredBy = plugin.Id,
                     };
+            foreach (var (declaration, policy) in plugin.Builder.DeclaredContractExtensionPoints)
+            {
+                var id = declaration.Contract.Point;
+                if (_extensionPoints.ContainsKey(id))
+                    continue;
+                _extensionPoints[id] = new ExtensionPointState
+                {
+                    Id = id,
+                    ContributionType = typeof(ExtensionContractContribution),
+                    Policy = policy,
+                    DeclaredBy = plugin.Id,
+                    Contract = declaration.Contract,
+                    Operations = declaration.Operations.ToArray(),
+                };
+            }
         }
 
         // An id nobody declared surfaces as UnknownToHost, never an exception; Pending is kept
@@ -882,8 +1005,23 @@ public sealed partial class PluginHost
         {
             if (failed.Contains(plugin.Id))
                 continue;
+            var contractContributions = 0;
             foreach (var (id, contributionType, pending) in plugin.Builder.StaticContributions)
             {
+                if (contributionType == typeof(ExtensionContractContribution)
+                    && ++contractContributions > ExtensionContractRules.MaxContributionsPerPlugin)
+                {
+                    var limit = Status(
+                        plugin.Id,
+                        id,
+                        ContributionVerdict.Misconfigured,
+                        $"plugin declares more than "
+                        + $"{ExtensionContractRules.MaxContributionsPerPlugin} contract contributions",
+                        "contract-limit");
+                    _diagnostics[plugin.Id].Add(limit);
+                    _dirtyPoints.Add(id);
+                    continue;
+                }
                 if (!_extensionPoints.TryGetValue(id, out var state))
                 {
                     _diagnostics[plugin.Id].Add(Status(plugin.Id, id,
@@ -902,6 +1040,61 @@ public sealed partial class PluginHost
                     state.StaticVerdicts.Add(mismatch);
                     _diagnostics[plugin.Id].Add(mismatch);
                     _dirtyPoints.Add(id);
+                    continue;
+                }
+
+                if (state.IsContract)
+                {
+                    if (pending.Factory is not null)
+                    {
+                        RefuseStaticContract(
+                            state,
+                            plugin.Id,
+                            id,
+                            "contract contributions must be static descriptors; a lazy factory "
+                            + "cannot be validated before activation",
+                            "contract-lazy");
+                        continue;
+                    }
+                    var contribution = pending.Value as ExtensionContractContribution;
+                    if (!ExtensionContractValidation.TryValidateContribution(
+                            contribution,
+                            pending.Meta,
+                            pending.Source,
+                            out var contributionId,
+                            out var reasonCode,
+                            out var reason))
+                    {
+                        RefuseStaticContract(state, plugin.Id, id, reason, reasonCode);
+                        continue;
+                    }
+                    if (state.Pending.Any(existing =>
+                            string.Equals(existing.ContributionId, contributionId, StringComparison.Ordinal))
+                        || state.DynamicEntries.Any(entry =>
+                            string.Equals(entry.ContributionId, contributionId, StringComparison.Ordinal)))
+                    {
+                        RefuseStaticContract(
+                            state,
+                            plugin.Id,
+                            id,
+                            $"contract contribution '{contributionId}' is declared more than once",
+                            "contract-duplicate");
+                        continue;
+                    }
+                    if (state.Pending.Count >= ExtensionContractRules.MaxContributionsPerPoint)
+                    {
+                        RefuseStaticContract(
+                            state,
+                            plugin.Id,
+                            id,
+                            $"contract point '{id.Value}' accepts at most "
+                            + $"{ExtensionContractRules.MaxContributionsPerPoint} contributions",
+                            "contract-limit");
+                        continue;
+                    }
+                    pending.ContributionId = contributionId;
+                    pending.Order = ++_order;
+                    state.Pending.Add(pending);
                     continue;
                 }
 
@@ -1105,7 +1298,8 @@ public sealed partial class PluginHost
                 _diagnostics[pending.Source].Add(Status(
                     pending.Source, state.Id, ContributionVerdict.DeniedByTrust,
                     $"trust {sourcePlugin.Trust} is below the point's minimum {state.Policy.MinimumTrust}",
-                    "trust"));
+                    "trust",
+                    pending.ContributionId));
                 continue;
             }
 
@@ -1125,7 +1319,8 @@ public sealed partial class PluginHost
             honored = sequence;
             foreach (var pending in honored)
                 _diagnostics[pending.Source].Add(Status(
-                    pending.Source, state.Id, ContributionVerdict.Honored, null, "honored"));
+                    pending.Source, state.Id, ContributionVerdict.Honored, null, "honored",
+                    pending.ContributionId));
         }
         else
         {
@@ -1134,7 +1329,8 @@ public sealed partial class PluginHost
                 honored = sequence;
                 foreach (var pending in honored)
                     _diagnostics[pending.Source].Add(Status(
-                    pending.Source, state.Id, ContributionVerdict.Honored, null, "honored"));
+                        pending.Source, state.Id, ContributionVerdict.Honored, null, "honored",
+                        pending.ContributionId));
             }
             else
             {
@@ -1142,12 +1338,14 @@ public sealed partial class PluginHost
                 {
                     honored = new List<PendingContribution> { sequence[0] };
                     _diagnostics[sequence[0].Source].Add(Status(
-                        sequence[0].Source, state.Id, ContributionVerdict.Honored, null, "honored"));
+                        sequence[0].Source, state.Id, ContributionVerdict.Honored, null, "honored",
+                        sequence[0].ContributionId));
                     foreach (var pending in sequence.Skip(1))
                         _diagnostics[pending.Source].Add(Status(
                             pending.Source, state.Id, ContributionVerdict.Superseded,
                             "superseded by a higher-priority winner on a single slot",
-                            "superseded"));
+                            "superseded",
+                            pending.ContributionId));
                 }
                 else if (state.Policy.Conflict == OnConflict.AskUser && _conflictDemand is not null)
                 {
@@ -1166,12 +1364,14 @@ public sealed partial class PluginHost
                         honored = new List<PendingContribution> { picked };
                         _diagnostics[picked.Source].Add(Status(
                             picked.Source, state.Id, ContributionVerdict.Honored,
-                            "the user chose this contribution for the single slot", "user-chosen"));
+                            "the user chose this contribution for the single slot", "user-chosen",
+                            picked.ContributionId));
                         foreach (var pending in sequence.Where(p => p != picked))
                             _diagnostics[pending.Source].Add(Status(
                                 pending.Source, state.Id, ContributionVerdict.Superseded,
                                 $"superseded: the user chose {picked.Source.Value} for this slot",
-                                "superseded"));
+                                "superseded",
+                                pending.ContributionId));
                     }
                     else
                     {
@@ -1180,7 +1380,8 @@ public sealed partial class PluginHost
                             _diagnostics[pending.Source].Add(Status(
                                 pending.Source, state.Id, ContributionVerdict.Conflicted,
                                 "the choice question went unanswered, so the slot yields nothing",
-                                "unanswered"));
+                                "unanswered",
+                                pending.ContributionId));
                     }
                 }
                 else
@@ -1191,7 +1392,8 @@ public sealed partial class PluginHost
                     foreach (var pending in sequence)
                         _diagnostics[pending.Source].Add(Status(
                             pending.Source, state.Id, ContributionVerdict.Conflicted,
-                            "several contributions compete for a single slot", "conflict"));
+                            "several contributions compete for a single slot", "conflict",
+                            pending.ContributionId));
                 }
             }
         }
@@ -1207,6 +1409,7 @@ public sealed partial class PluginHost
             {
                 Boxed = Box(state.ContributionType, value!, pending.Source, pending.Meta),
                 Source = pending.Source,
+                ContributionId = pending.ContributionId,
             });
         }
 
@@ -1229,14 +1432,15 @@ public sealed partial class PluginHost
         ExtensionPointId point,
         ContributionVerdict verdict,
         string? reason,
-        string reasonCode)
+        string reasonCode,
+        string? stableContributionId = null)
     {
         var origin = _pluginsById.TryGetValue(source, out var sourcePlugin) ? sourcePlugin.Origin : null;
         return new ContributionStatus(point, source, verdict, reason)
         {
             ModuleId = origin?.ModuleId,
             ModuleVersion = origin?.ManifestVersion,
-            ContributionId = string.Create(
+            ContributionId = stableContributionId ?? string.Create(
                 System.Globalization.CultureInfo.InvariantCulture,
                 $"c{Interlocked.Increment(ref _contributionSequence):x}"),
             ReasonCode = reasonCode,

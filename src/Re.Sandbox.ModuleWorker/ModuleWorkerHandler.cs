@@ -16,8 +16,17 @@ namespace Re.Sandbox.ModuleWorker;
 /// <c>{"kind":"game-capability","request":{...}}</c>,
 /// <c>{"kind":"status-provider-list","request":{"providerIndex":0}}</c>,
 /// <c>{"kind":"doctor","request":{"probeIndex":0}}</c>,
-/// <c>{"kind":"content-sort-provider-plan","request":{"providerIndex":0,"request":{...}}}</c> and
-/// <c>{"kind":"plugin-export","request":{"pluginId":"...","capability":"...","method":"...","subject":{...}}}</c>.
+/// <c>{"kind":"content-sort-provider-plan","request":{"providerIndex":0,"request":{...}}}</c>,
+/// <c>{"kind":"launch-extension","request":{"index":0,"method":"extend|prepare","context":{...},"description":{...}}}</c>,
+/// <c>{"kind":"plugin-export","request":{"pluginId":"...","capability":"...","method":"...","subject":{...}}}</c>,
+/// <c>{"kind":"share-list-targets","request":{"index":0,"gameId":"..."}}</c> (with siblings
+/// <c>share-capture</c>, <c>share-preview</c>, <c>share-apply</c>, <c>share-fingerprint</c>),
+/// <c>{"kind":"server-browser-list","request":{"index":0,"gameId":"...","query":{...}}}</c>,
+/// <c>{"kind":"server-browser-resolve-join","request":{"index":0,"gameId":"...","request":{...}}}</c>,
+/// <c>{"kind":"netplay-discover-host","request":{"index":0,"gameId":"..."}}</c>,
+/// <c>{"kind":"netplay-launch-join","request":{"index":0,"gameId":"...","instance":"...","host":"...","port":25565}}</c>,
+/// <c>{"kind":"attachment-suspend","request":{"index":0,"pluginId":"..."}}</c> and its
+/// <c>attachment-resume</c> sibling.
 /// All terminal results are <see cref="GuestHostReplyCodec"/> envelopes and failures stay
 /// bounded so the channel never crashes on malformed or oversized guest input.</summary>
 internal static class ModuleWorkerHandler
@@ -178,6 +187,20 @@ internal static class ModuleWorkerHandler
                             sortRequest.GetRawText(),
                             ct)
                         .ConfigureAwait(false);
+                case "launch-extension":
+                    if (!specElement.TryGetProperty("request", out var launchExtensionRequest)
+                        || launchExtensionRequest.ValueKind != JsonValueKind.Object)
+                    {
+                        return ErrorReply(
+                            "request.invalid",
+                            "Launch extension invocation requires a 'request' object.");
+                    }
+
+                    return await InvokeLaunchExtensionAsync(
+                            runtime,
+                            launchExtensionRequest.GetRawText(),
+                            ct)
+                        .ConfigureAwait(false);
                 case "plugin-export":
                     if (!specElement.TryGetProperty("request", out var exportRequest)
                         || exportRequest.ValueKind != JsonValueKind.Object)
@@ -190,6 +213,45 @@ internal static class ModuleWorkerHandler
                     return await InvokePluginExportAsync(
                             runtime,
                             exportRequest.GetRawText(),
+                            ct)
+                        .ConfigureAwait(false);
+                case "extension-operation":
+                    if (!specElement.TryGetProperty("request", out var extensionRequest)
+                        || extensionRequest.ValueKind != JsonValueKind.Object)
+                    {
+                        return ErrorReply(
+                            "request.invalid",
+                            "Extension operation invocation requires a 'request' object.");
+                    }
+
+                    return await InvokeExtensionOperationAsync(
+                            runtime,
+                            extensionRequest.GetRawText(),
+                            ct)
+                        .ConfigureAwait(false);
+                case "share-list-targets":
+                case "share-capture":
+                case "share-preview":
+                case "share-apply":
+                case "share-fingerprint":
+                case "server-browser-list":
+                case "server-browser-resolve-join":
+                case "netplay-discover-host":
+                case "netplay-launch-join":
+                case "attachment-suspend":
+                case "attachment-resume":
+                    if (!specElement.TryGetProperty("request", out var contributionRequest)
+                        || contributionRequest.ValueKind != JsonValueKind.Object)
+                    {
+                        return ErrorReply(
+                            "request.invalid",
+                            "Contribution invocation requires a 'request' object.");
+                    }
+
+                    return await InvokeContributionAsync(
+                            runtime,
+                            kindElement.GetString()!,
+                            contributionRequest.GetRawText(),
                             ct)
                         .ConfigureAwait(false);
                 default:
@@ -402,6 +464,26 @@ internal static class ModuleWorkerHandler
         }
     }
 
+    private static async ValueTask<string> InvokeLaunchExtensionAsync(
+        GuestModuleRuntime runtime,
+        string requestJson,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await runtime.InvokeLaunchExtensionJsonAsync(requestJson, ct)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("launch-extension.failed", exception.Message);
+        }
+    }
+
     private static async ValueTask<string> InvokePluginExportAsync(
         GuestModuleRuntime runtime,
         string requestJson,
@@ -420,6 +502,92 @@ internal static class ModuleWorkerHandler
             return ErrorReply("plugin-export.failed", exception.Message);
         }
     }
+
+    private static async ValueTask<string> InvokeExtensionOperationAsync(
+        GuestModuleRuntime runtime,
+        string requestJson,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await runtime.InvokeExtensionOperationJsonAsync(requestJson, ct)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("extension.failed", exception.Message);
+        }
+    }
+
+    private static async ValueTask<string> InvokeContributionAsync(
+        GuestModuleRuntime runtime,
+        string kind,
+        string requestJson,
+        CancellationToken ct)
+    {
+        try
+        {
+            return kind switch
+            {
+                "share-list-targets" => await runtime
+                    .InvokeShareListTargetsJsonAsync(requestJson, ct)
+                    .ConfigureAwait(false),
+                "share-capture" => await runtime
+                    .InvokeShareCaptureJsonAsync(requestJson, ct)
+                    .ConfigureAwait(false),
+                "share-preview" => await runtime
+                    .InvokeSharePreviewJsonAsync(requestJson, ct)
+                    .ConfigureAwait(false),
+                "share-apply" => await runtime
+                    .InvokeShareApplyJsonAsync(requestJson, ct)
+                    .ConfigureAwait(false),
+                "share-fingerprint" => await runtime
+                    .InvokeShareFingerprintJsonAsync(requestJson, ct)
+                    .ConfigureAwait(false),
+                "server-browser-list" => await runtime
+                    .InvokeServerBrowserListJsonAsync(requestJson, ct)
+                    .ConfigureAwait(false),
+                "server-browser-resolve-join" => await runtime
+                    .InvokeServerBrowserResolveJoinJsonAsync(requestJson, ct)
+                    .ConfigureAwait(false),
+                "netplay-discover-host" => await runtime
+                    .InvokeNetplayDiscoverHostJsonAsync(requestJson, ct)
+                    .ConfigureAwait(false),
+                "netplay-launch-join" => await runtime
+                    .InvokeNetplayLaunchJoinJsonAsync(requestJson, ct)
+                    .ConfigureAwait(false),
+                "attachment-suspend" => await runtime
+                    .InvokeAttachmentSuspendJsonAsync(requestJson, ct)
+                    .ConfigureAwait(false),
+                "attachment-resume" => await runtime
+                    .InvokeAttachmentResumeJsonAsync(requestJson, ct)
+                    .ConfigureAwait(false),
+                _ => ErrorReply("request.invalid", "Invocation kind is not supported."),
+            };
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply(ContributionFailureCode(kind), exception.Message);
+        }
+    }
+
+    private static string ContributionFailureCode(string kind) => kind switch
+    {
+        "share-list-targets" or "share-capture" or "share-preview"
+            or "share-apply" or "share-fingerprint" => "share.failed",
+        "server-browser-list" => "servers.failed",
+        "server-browser-resolve-join" => "servers.join-refused",
+        "netplay-discover-host" or "netplay-launch-join" => "netplay.failed",
+        _ => "attachment.failed",
+    };
 
     private static async ValueTask<GuestHostCallReply> CallControlAsync(
         ISandboxHostCallClient client,

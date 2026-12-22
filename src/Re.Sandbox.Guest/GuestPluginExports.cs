@@ -4,6 +4,7 @@ using Re.Abi;
 using Re.Kernel.Contracts;
 using Re.Module.Sdk;
 using Re.Platform;
+using Re.Product;
 using Re.Vocab.Core;
 
 namespace Re.Sandbox.Guest;
@@ -48,6 +49,14 @@ public sealed record GuestSourceContribution(
     string Kind,
     string Prefix,
     string Purpose);
+
+/// <summary>Strict request for one guest launch extension invocation.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record GuestLaunchExtensionInvocation(
+    int Index,
+    string Method,
+    LaunchExtensionContext Context,
+    LaunchDescription Description);
 
 /// <summary>Strict request for one guest plugin export invocation.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -161,7 +170,7 @@ internal static class GuestPluginExportValidation
                 return $"plugin declares export token '{export}' more than once";
         }
 
-        return null;
+        return GuestExtensionPointValidation.ValidatePlugin(plugin);
     }
 
     internal static string? ValidateSubjectKind(GuestSubjectKindContribution? contribution)
@@ -215,6 +224,64 @@ internal static class GuestPluginExportValidation
             return $"{label} kind is invalid";
         if (!IsBoundedText(subject.Id, 512))
             return $"{label} id is invalid";
+        return null;
+    }
+
+    internal static string? ValidateLaunchExtensionSummary(GuestLaunchExtensionSummary? summary)
+    {
+        if (summary is null)
+            return "launch extension descriptor is missing";
+        if (summary.Index < 0 || summary.Index >= GuestContributionLimits.MaxLaunchExtensions)
+            return "launch extension descriptor index is out of range";
+        if (string.IsNullOrWhiteSpace(summary.Id)
+            || !IsBoundedText(summary.Id, GuestContributionLimits.MaxIdentityLength))
+        {
+            return "launch extension descriptor id is invalid";
+        }
+        return null;
+    }
+
+    internal static string? ValidateLaunchExtensionInvocation(
+        GuestLaunchExtensionInvocation? invocation)
+    {
+        if (invocation is null)
+            return "launch extension invocation is missing";
+        if (invocation.Index < 0)
+            return "launch extension index is invalid";
+        if (invocation.Method is not ("extend" or "prepare"))
+            return "launch extension method is not supported";
+        if (ValidateLaunchExtensionContext(invocation.Context) is { } contextError)
+            return contextError;
+        return ValidateLaunchDescription(invocation.Description);
+    }
+
+    internal static string? ValidateLaunchExtensionContext(LaunchExtensionContext? context)
+    {
+        if (context is null)
+            return "launch extension context is missing";
+        if (context.Target is null)
+            return "launch extension target is missing";
+        if (string.IsNullOrWhiteSpace(context.Target.Subject)
+            || !IsBoundedText(context.Target.Subject, MaxPathLength))
+        {
+            return "launch extension target subject is invalid";
+        }
+        if (context.Target.Kind is not null
+            && (string.IsNullOrWhiteSpace(context.Target.Kind)
+                || !IsBoundedText(context.Target.Kind, MaxKindLength)))
+        {
+            return "launch extension target kind is invalid";
+        }
+        if (ValidateEntityRef(context.Subject, "launch extension subject") is { } subjectError)
+            return subjectError;
+        if (ValidateLaunchRequest(context.Request) is { } requestError)
+            return "launch extension " + requestError;
+        if (context.GameId is not null
+            && (string.IsNullOrWhiteSpace(context.GameId)
+                || !IsBoundedText(context.GameId, GuestContributionLimits.MaxIdentityLength)))
+        {
+            return "launch extension game id is invalid";
+        }
         return null;
     }
 
@@ -302,6 +369,16 @@ internal static class GuestPluginExportValidation
             && !IsBoundedText(request.ServerAddress, 512))
         {
             return "launch server address is invalid";
+        }
+        if (request.Arguments is { } arguments)
+        {
+            if (arguments.Count > MaxArguments)
+                return "launch request arguments exceed the bound";
+            foreach (var argument in arguments)
+            {
+                if (!IsBoundedText(argument, MaxPathLength, allowEmpty: true))
+                    return "launch request arguments contain an invalid entry";
+            }
         }
         return null;
     }

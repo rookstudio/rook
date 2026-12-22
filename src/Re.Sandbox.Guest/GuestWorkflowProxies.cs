@@ -38,7 +38,7 @@ internal sealed class GuestLaunchWorkflow(GuestHostCaller caller) : ILaunchWorkf
         if (materials.Count > 0)
             return Task.FromException<ApplicationLaunchResult>(SecretMaterialsUnavailable());
         ValidateRequest(input);
-        return _caller.CallValueAsync<ApplicationLaunchResult>(
+        return _caller.CallStrictValueAsync<ApplicationLaunchResult>(
                 "launch.workflow.launch",
                 null,
                 new { request = input },
@@ -46,7 +46,7 @@ internal sealed class GuestLaunchWorkflow(GuestHostCaller caller) : ILaunchWorkf
             .AsTask();
     }
 
-    private static void ValidateRequest(ApplicationLaunchRequest input)
+    internal static void ValidateRequest(ApplicationLaunchRequest input)
     {
         if (input.Target is null)
             throw new ArgumentException("Launch target is required.", nameof(input));
@@ -74,10 +74,51 @@ internal sealed class GuestLaunchWorkflow(GuestHostCaller caller) : ILaunchWorkf
         {
             throw new ArgumentException("Launch server address is invalid.", nameof(input));
         }
+        if (input.Arguments is { } arguments)
+        {
+            if (arguments.Count > 256)
+                throw new ArgumentException("Too many launch arguments.", nameof(input));
+            foreach (var argument in arguments)
+            {
+                if (argument is null
+                    || argument.Length > 4096
+                    || GuestJson.HasControl(argument))
+                {
+                    throw new ArgumentException("A launch argument is invalid.", nameof(input));
+                }
+            }
+        }
     }
 
     private static NotSupportedException SecretMaterialsUnavailable() =>
         new("Launch secret materials require a host-owned material handle and cannot be sent by a guest module.");
+}
+
+/// <summary>Guest proxy for the host account-bound launch workflow. The guest supplies only the
+/// bounded account id, capability, parameters and material-name to placeholder map; the host
+/// authorizes the account and capability, acquires the material host-side, launches, disposes the
+/// lease and returns only explicitly non-secret visible facts.</summary>
+internal sealed class GuestAccountLaunchWorkflow(GuestHostCaller caller) : IAccountLaunchWorkflow
+{
+    private readonly GuestHostCaller _caller =
+        caller ?? throw new ArgumentNullException(nameof(caller));
+
+    public Task<AccountLaunchResult> LaunchAsync(
+        ApplicationLaunchRequest input,
+        AccountLaunchMaterialRequest materials,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(materials);
+        GuestLaunchWorkflow.ValidateRequest(input);
+        AccountLaunchMaterials.ValidateRequest(materials);
+        return _caller.CallStrictValueAsync<AccountLaunchResult>(
+                "launch.workflow.account-launch",
+                null,
+                new { request = input, materials },
+                ct)
+            .AsTask();
+    }
 }
 
 /// <summary>Guest proxy for the host reconciliation workflow. Kernel journaling and filesystem

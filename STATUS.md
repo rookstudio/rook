@@ -42,8 +42,10 @@ External module development is **experimental, not supported**:
 - There is no compatibility, migration or official-registry guarantee for third-party modules.
 - Bundled release members and approved official add-ons without guest grants run as trusted
   in-process code; registry modules carrying `sandbox.grants.json` run in the Linux x86-64 guest
-  runtime when its controls and per-profile grant approval are present, and guest placement on
-  unqualified platforms is refused rather than falling back in-process. Signatures are admission
+  runtime when its controls and per-profile grant approval are present. On platforms without a
+  guest runtime, `official-guest` resolves admitted official add-ons in-process while
+  publisher/third-party modules require a valid unsandboxed grant or refuse with
+  `module.placement.guest-unavailable`. Signatures are admission
   control, not isolation; residual guest limits are in [`docs/known-gaps.md`](docs/known-gaps.md).
   See [`docs/security.md`](docs/security.md).
 

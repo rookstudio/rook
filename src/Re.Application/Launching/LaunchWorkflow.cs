@@ -146,6 +146,9 @@ public sealed class LaunchWorkflow : ILaunchWorkflow
         IReadOnlyList<LaunchSecretMaterial> materials,
         CancellationToken ct = default) => LaunchCoreAsync(input, materials, ct);
 
+    private const int MaxLaunchArguments = 256;
+    private const int MaxLaunchArgumentLength = 4096;
+
     private async Task<ApplicationLaunchResult> LaunchCoreAsync(
         ApplicationLaunchRequest input,
         IReadOnlyList<LaunchSecretMaterial> materials,
@@ -153,6 +156,10 @@ public sealed class LaunchWorkflow : ILaunchWorkflow
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(materials);
+        if (LaunchArgumentsProblem(input.Arguments) is { } argumentsProblem)
+        {
+            return Refused(new LaunchRefusal("launch.invalid-request", argumentsProblem));
+        }
         var resolution = Resolve(input.Target);
         if (resolution.Refusal is { } resolutionRefusal)
             return Refused(resolutionRefusal);
@@ -162,7 +169,8 @@ public sealed class LaunchWorkflow : ILaunchWorkflow
             input.Executable,
             input.Offline,
             input.ServerAddress,
-            input.ServerPort);
+            input.ServerPort,
+            input.Arguments);
         LaunchDescription described;
         try
         {
@@ -250,7 +258,8 @@ public sealed class LaunchWorkflow : ILaunchWorkflow
             .Select(material => material.Placeholder));
         if (secretPlaceholders.Any(placeholder => !string.IsNullOrEmpty(placeholder) &&
             (Contains(input.ServerAddress, placeholder) || Contains(input.Identity?.Id, placeholder)
-                || Contains(input.Target.Subject, placeholder) || Contains(input.Executable, placeholder))))
+                || Contains(input.Target.Subject, placeholder) || Contains(input.Executable, placeholder)
+                || ContainsAny(input.Arguments, placeholder))))
         {
             return Refused(route, new LaunchRefusal("launch.placeholder-in-input",
                 "A launch selection contains a reserved secret placeholder."));
@@ -1292,6 +1301,28 @@ public sealed class LaunchWorkflow : ILaunchWorkflow
 
     private static bool Contains(string? input, string placeholder) =>
         input?.Contains(placeholder, StringComparison.Ordinal) == true;
+
+    private static bool ContainsAny(IReadOnlyList<string>? inputs, string placeholder) =>
+        inputs is not null && inputs.Any(input => Contains(input, placeholder));
+
+    private static string? LaunchArgumentsProblem(IReadOnlyList<string>? arguments)
+    {
+        if (arguments is null)
+            return null;
+        if (arguments.Count > MaxLaunchArguments)
+            return $"The launch request carries more than {MaxLaunchArguments} argument overrides.";
+        foreach (var argument in arguments)
+        {
+            if (argument is null || argument.Length > MaxLaunchArgumentLength)
+                return $"A launch argument override is missing or longer than {MaxLaunchArgumentLength} characters.";
+            foreach (var character in argument)
+            {
+                if (character == '\0' || char.IsControl(character))
+                    return "A launch argument override contains a control character.";
+            }
+        }
+        return null;
+    }
 
     private static LaunchDescription Snapshot(LaunchDescription description) => description with
     {

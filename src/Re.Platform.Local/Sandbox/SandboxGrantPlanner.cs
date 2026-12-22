@@ -15,7 +15,12 @@ internal sealed record SandboxGrantCeiling(
     bool AllowState = false,
     bool AllowCache = false,
     bool AllowWrite = false,
-    bool AllowStage = false);
+    bool AllowStage = false)
+{
+    /// <summary>Optional credential grant name allowlist; null adds no ceiling. Optional denied
+    /// credentials are skipped, required ones are refused.</summary>
+    public IReadOnlySet<string>? AllowedCredentialNames { get; init; }
+}
 
 /// <summary>Production planner seam that turns a module's validated noun-scoped declaration into
 /// the host launch request's read-only roots and host-owned writable state/cache roots. State and
@@ -166,6 +171,29 @@ internal static class SandboxGrantPlanner
 
         foreach (var grant in grants.Credentials)
         {
+            if (ceiling?.AllowedCredentialNames is { } names && !names.Contains(grant.Name))
+            {
+                if (grant.Optional)
+                    continue;
+                AddDenied($"credential grant '{grant.Name}' is denied by the sandbox grant ceiling");
+                continue;
+            }
+
+            var credentialProblem = CredentialProblem(grant, grants.Origins);
+            if (credentialProblem is not null)
+            {
+                AddUnsupported($"credential grant '{grant.Name}' {credentialProblem}");
+                continue;
+            }
+
+            if (string.Equals(grant.Usage, "http", StringComparison.Ordinal))
+            {
+                // HTTP credential bindings add no OS path to the launch plan. The host resolves
+                // the declared setting from its own configuration and injects the value only at
+                // send time for matching origins; the bearer value never enters the guest.
+                continue;
+            }
+
             if (grant.Optional)
                 continue;
             AddUnsupported($"credential grant '{grant.Name}' is not supported by profile '{profile.Id}'");
@@ -182,9 +210,16 @@ internal static class SandboxGrantPlanner
                 continue;
             }
 
-            if (grant.Optional)
-                continue;
-            AddUnsupported($"launchable grant '{grant.Name}' is not supported by profile '{profile.Id}'");
+            if (LaunchableProblem(grant) is { } launchableProblem)
+            {
+                // A malformed declaration is refused even when marked optional: validation is
+                // about the declaration shape, not feature availability.
+                AddUnsupported($"launchable grant '{grant.Name}' {launchableProblem}");
+            }
+
+            // Valid launchable grants add no OS path to the Linux launch plan. The host enforces
+            // them on every external handoff call against the module's declared grants, so a
+            // non-optional launchable that passed the ceiling remains allowed here.
         }
 
         foreach (var grant in grants.Endpoints)
@@ -262,6 +297,145 @@ internal static class SandboxGrantPlanner
 
         void AddUnsupported(string detail) =>
             refusals.Add(new SandboxRefusal(SandboxRefusalReason.GrantUnsupported, detail));
+    }
+
+    private static readonly HashSet<string> SupportedLaunchableTargets = new(StringComparer.Ordinal)
+    {
+        "game", "tool", "store-app", "external-uri",
+    };
+
+    private static readonly HashSet<string> BlockedLaunchableSchemes = new(StringComparer.Ordinal)
+    {
+        "file", "http", "https", "javascript", "data", "smb", "ftp", "ws", "wss", "mailto",
+    };
+
+    private static string? CredentialProblem(
+        SandboxCredentialGrant grant,
+        IReadOnlyList<SandboxOriginGrant> origins)
+    {
+        if (string.IsNullOrWhiteSpace(grant.Name))
+            return "has no declared name";
+        if (grant.Origins is null || grant.Origins.Count is < 1 or > 8)
+            return "must declare 1 to 8 origins";
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var origin in grant.Origins)
+        {
+            if (string.IsNullOrWhiteSpace(origin) || !seen.Add(origin))
+                return "contains an empty or repeated origin name";
+            if (!origins.Any(candidate =>
+                    string.Equals(candidate.Name, origin, StringComparison.Ordinal)))
+            {
+                return "references an unknown origin";
+            }
+        }
+
+        if (string.Equals(grant.Usage, "http", StringComparison.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(grant.Header)
+                || grant.Header.Length > 128
+                || !IsCredentialHeaderToken(grant.Header))
+            {
+                return "with usage 'http' must declare a valid header";
+            }
+            if (string.IsNullOrWhiteSpace(grant.Setting)
+                || grant.Setting.Length > 128
+                || grant.Setting.Any(character => char.IsControl(character)
+                    || char.IsWhiteSpace(character)))
+            {
+                return "with usage 'http' must declare a valid host setting";
+            }
+            if (grant.Prefix is { Length: > 128 }
+                || grant.Prefix is not null
+                    && grant.Prefix.Any(character => character is < ' ' or > '~'))
+            {
+                return "with usage 'http' has an invalid header prefix";
+            }
+            return null;
+        }
+
+        if (grant.Header is not null || grant.Prefix is not null || grant.Setting is not null)
+            return $"with usage '{grant.Usage}' cannot declare an HTTP credential binding";
+        if (!string.Equals(grant.Usage, "launch", StringComparison.Ordinal)
+            && !string.Equals(grant.Usage, "tool", StringComparison.Ordinal))
+        {
+            return $"has an unsupported usage '{grant.Usage}'";
+        }
+        return null;
+    }
+
+    private static bool IsCredentialHeaderToken(string header)
+    {
+        if (header.StartsWith("Content-", StringComparison.OrdinalIgnoreCase))
+            return false;
+        foreach (var forbidden in CredentialForbiddenHeaders)
+        {
+            if (string.Equals(header, forbidden, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        foreach (var character in header)
+        {
+            if (char.IsAsciiLetterOrDigit(character)
+                || character is '!' or '#' or '$' or '%' or '&' or '\'' or '*' or '+'
+                    or '-' or '.' or '^' or '_' or '`' or '|' or '~')
+            {
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static readonly string[] CredentialForbiddenHeaders =
+    [
+        "Host", "Connection", "Content-Length", "Transfer-Encoding", "Upgrade", "Trailer",
+        "TE", "Expect", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization",
+        "Proxy-Connection", "Accept-Encoding",
+    ];
+
+    private static string? LaunchableProblem(SandboxLaunchableGrant grant)
+    {
+        if (string.IsNullOrWhiteSpace(grant.Name))
+            return "has no declared name";
+        if (string.IsNullOrWhiteSpace(grant.Target)
+            || !SupportedLaunchableTargets.Contains(grant.Target))
+        {
+            return "has an unsupported target";
+        }
+        if (!string.Equals(grant.Target, "external-uri", StringComparison.Ordinal))
+        {
+            return grant.Schemes is { Count: > 0 }
+                ? "declares schemes for a non-external-uri target"
+                : null;
+        }
+        if (grant.Schemes is null || grant.Schemes.Count is < 1 or > 8)
+            return "must declare 1 to 8 schemes for target 'external-uri'";
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var scheme in grant.Schemes)
+        {
+            if (!IsValidLaunchableScheme(scheme))
+                return "contains a blocked or invalid scheme";
+            if (!seen.Add(scheme))
+                return "repeats a scheme";
+        }
+        return null;
+    }
+
+    private static bool IsValidLaunchableScheme(string? scheme)
+    {
+        if (string.IsNullOrEmpty(scheme) || scheme.Length is < 1 or > 32)
+            return false;
+        if (scheme[0] is < 'a' or > 'z')
+            return false;
+        foreach (var character in scheme)
+        {
+            if (!((character is >= 'a' and <= 'z')
+                || (character is >= '0' and <= '9')
+                || character is '+' or '.' or '-'))
+            {
+                return false;
+            }
+        }
+        return !BlockedLaunchableSchemes.Contains(scheme);
     }
 
     private static bool IsRootDeniedByCeiling(

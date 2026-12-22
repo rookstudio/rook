@@ -22,6 +22,8 @@ type Re.Application.Api.ApplicationApi
   method System.Threading.Tasks.Task<Re.Product.Api.ModuleDetail> GetModuleAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ModuleInstallPlanView> PlanModuleInstallAsync(Re.Product.Api.ModuleInstallRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ModuleRegistryPage> QueryModuleRegistryAsync(Re.Product.Api.ModuleRegistryQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ModuleUnsandboxedPlanView> PlanModuleUnsandboxedGrantAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ModuleUnsandboxedPlanView> PlanModuleUnsandboxedRevokeAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ModulesPage> QueryModulesAsync(Re.Product.Api.ModulesQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountLoginOutcome>> StartLoginAsync(Re.Product.Api.AccountLoginCommand, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountRefreshOutcome>> RefreshAccountAsync(System.String, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
@@ -30,6 +32,8 @@ type Re.Application.Api.ApplicationApi
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ContentUpdateCheckOutcome>> CheckContentUpdateAsync(Re.Product.Api.ContentUpdateCheckCommand, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.LaunchOutcome>> LaunchAsync(Re.Product.Api.LaunchCommand, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ModuleInstallOutcome>> InstallModuleAsync(Re.Product.Api.ModuleInstallRequest, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ModuleUnsandboxedOutcome>> GrantModuleUnsandboxedAsync(System.String, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ModuleUnsandboxedOutcome>> RevokeModuleUnsandboxedAsync(System.String, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentDeploymentIngestResult>> IngestDeploymentAsync(Re.Product.Api.DeploymentIngestCommand, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentDeploymentResult>> ApplyDeploymentAsync(Re.Product.Api.DeploymentApplyCommand, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentDeploymentResult>> PurgeDeploymentAsync(Re.Product.Api.DeploymentPurgeCommand, System.String, System.Threading.CancellationToken)
@@ -92,6 +96,7 @@ type Re.Application.Api.ApplicationApiDependencies
   property Re.Product.ILocalIdentities LocalIdentities
   property Re.Product.IModuleCatalogSource Modules
   property Re.Product.IModuleMutationSource ModuleMutations
+  property Re.Product.IModuleUnsandboxedGrantSource UnsandboxedGrants
   property Re.Product.IPlayStats Stats
   property Re.Product.ISettingsService Settings
   property System.Action<System.Exception> ExternalStateProbeError
@@ -501,8 +506,45 @@ type Re.Application.Inspection.PresentationTarget
 type Re.Application.Inspection.PresentationWorkflow
   ctor(Re.Host.PluginHost)
   method System.Threading.Tasks.Task<Re.Application.Inspection.PresentationDescription> DescribeAsync(Re.Application.Inspection.PresentationTarget, System.Threading.CancellationToken)
+type Re.Application.Launching.AccountLaunchMaterialLease
+  method System.Threading.Tasks.ValueTask DisposeAsync()
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> VisibleValues
+  property System.Collections.Generic.IReadOnlyList<Re.Application.Launching.LaunchSecretMaterial> Materials
+  property System.Nullable<System.DateTimeOffset> ExpiresUtc
+type Re.Application.Launching.AccountLaunchMaterialRequest
+  ctor(System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.Application.Launching.AccountLaunchMaterialRequest <Clone>$()
+  method System.Boolean Equals(Re.Application.Launching.AccountLaunchMaterialRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Launching.AccountLaunchMaterialRequest, Re.Application.Launching.AccountLaunchMaterialRequest)
+  method System.Boolean op_Inequality(Re.Application.Launching.AccountLaunchMaterialRequest, Re.Application.Launching.AccountLaunchMaterialRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Parameters
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Placeholders
+  property System.String AccountId
+  property System.String Capability
+type Re.Application.Launching.AccountLaunchMaterials
+  method System.Threading.Tasks.Task<Re.Application.Launching.AccountLaunchMaterialLease> AcquireAsync(Re.Accounts.IAccountSessionBroker, Re.Accounts.Account, Re.Application.Launching.AccountLaunchMaterialRequest, System.Threading.CancellationToken)
+  method System.Void ValidateRequest(Re.Application.Launching.AccountLaunchMaterialRequest)
+type Re.Application.Launching.AccountLaunchResult
+  ctor(Re.Application.Launching.ApplicationLaunchResult, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.Application.Launching.AccountLaunchResult <Clone>$()
+  method System.Boolean Equals(Re.Application.Launching.AccountLaunchResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Launching.AccountLaunchResult, Re.Application.Launching.AccountLaunchResult)
+  method System.Boolean op_Inequality(Re.Application.Launching.AccountLaunchResult, Re.Application.Launching.AccountLaunchResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Application.Launching.ApplicationLaunchResult, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property Re.Application.Launching.ApplicationLaunchResult Launch
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> VisibleValues
+type Re.Application.Launching.AccountLaunchWorkflow
+  ctor(Re.Accounts.IAccountDirectory, Re.Accounts.IAccountSessionBroker, Re.Application.Launching.ILaunchWorkflow)
+  method System.Threading.Tasks.Task<Re.Application.Launching.AccountLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.AccountLaunchMaterialRequest, System.Threading.CancellationToken)
 type Re.Application.Launching.ApplicationLaunchRequest
-  ctor(Re.Application.Launching.LaunchTarget, Re.Vocab.Core.LaunchIdentity, System.String, System.Boolean, System.Boolean, System.String, System.Nullable<System.UInt16>, System.Boolean)
+  ctor(Re.Application.Launching.LaunchTarget, Re.Vocab.Core.LaunchIdentity, System.String, System.Boolean, System.Boolean, System.String, System.Nullable<System.UInt16>, System.Boolean, System.Collections.Generic.IReadOnlyList<System.String>)
   method Re.Application.Launching.ApplicationLaunchRequest <Clone>$()
   method System.Boolean Equals(Re.Application.Launching.ApplicationLaunchRequest)
   method System.Boolean Equals(System.Object)
@@ -510,12 +552,13 @@ type Re.Application.Launching.ApplicationLaunchRequest
   method System.Boolean op_Inequality(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.ApplicationLaunchRequest)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref Re.Application.Launching.LaunchTarget, ref Re.Vocab.Core.LaunchIdentity, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Nullable<System.UInt16>, ref System.Boolean)
+  method System.Void Deconstruct(ref Re.Application.Launching.LaunchTarget, ref Re.Vocab.Core.LaunchIdentity, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Nullable<System.UInt16>, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<System.String>)
   property Re.Application.Launching.LaunchTarget Target
   property Re.Vocab.Core.LaunchIdentity Identity
   property System.Boolean AllowLaunch
   property System.Boolean Detach
   property System.Boolean Offline
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
   property System.Nullable<System.UInt16> ServerPort
   property System.String Executable
   property System.String ServerAddress
@@ -549,6 +592,8 @@ type Re.Application.Launching.ApplicationLaunchResult
 type Re.Application.Launching.ContentDeploymentRecoveryGate
   ctor(Re.Product.IGameStatusRegistry)
   method System.Threading.Tasks.Task<Re.Product.LaunchGateDecision> PrepareLaunchAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.Application.Launching.IAccountLaunchWorkflow
+  method System.Threading.Tasks.Task<Re.Application.Launching.AccountLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.AccountLaunchMaterialRequest, System.Threading.CancellationToken)
 type Re.Application.Launching.ILaunchWorkflow
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.LaunchSecretMaterial, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Collections.Generic.IReadOnlyList<Re.Application.Launching.LaunchSecretMaterial>, System.Threading.CancellationToken)

@@ -302,6 +302,14 @@ internal sealed class DaemonCallDispatcher
             case PlanModuleInstallCall planInstall:
                 return Reply(new ModuleInstallPlanReply(
                     await api.PlanModuleInstallAsync(planInstall.Request, ct).ConfigureAwait(false)));
+            case PlanModuleUnsandboxedGrantCall planGrant:
+                return Reply(new ModuleUnsandboxedPlanReply(
+                    await api.PlanModuleUnsandboxedGrantAsync(planGrant.ModuleId, ct)
+                        .ConfigureAwait(false)));
+            case PlanModuleUnsandboxedRevokeCall planRevoke:
+                return Reply(new ModuleUnsandboxedPlanReply(
+                    await api.PlanModuleUnsandboxedRevokeAsync(planRevoke.ModuleId, ct)
+                        .ConfigureAwait(false)));
 
             // ---- Operation starts: client-supplied idempotency key, typed handle ----
             case SelectTargetCall start:
@@ -383,6 +391,16 @@ internal sealed class DaemonCallDispatcher
                 return await StartedAsync(
                     api.InstallModuleAsync(
                         start.Request, start.Consent, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case GrantModuleUnsandboxedCall start:
+                return await StartedAsync(
+                    api.GrantModuleUnsandboxedAsync(
+                        start.ModuleId, start.Consent, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case RevokeModuleUnsandboxedCall start:
+                return await StartedAsync(
+                    api.RevokeModuleUnsandboxedAsync(
+                        start.ModuleId, start.Consent, start.IdempotencyKey, ct), ct)
                     .ConfigureAwait(false);
 
             default:

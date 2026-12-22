@@ -19,9 +19,10 @@ public static class ApplicationApiVersion
     /// typed diagnostics surface (<see cref="IDiagnosticsApi"/>); minor 2 adds the typed module
     /// install plan and operation surface over signed registry and verified official-addon
     /// inventory authorities; minor 3 adds the bounded application-install trigger snapshot query
-    /// over the host's lazy cached presence detector. All additions are wire-compatible with
-    /// earlier minor readers.</summary>
-    public const int Minor = 3;
+    /// over the host's lazy cached presence detector; minor 4 adds the planned per-module,
+    /// per-profile unsandboxed grant/revocation surface with exact plan id/hash and Write+Execute
+    /// consent. All additions are wire-compatible with earlier minor readers.</summary>
+    public const int Minor = 4;
 
     /// <summary>The stable contract id a daemon handshake carries.</summary>
     public const string Contract = "re.application";

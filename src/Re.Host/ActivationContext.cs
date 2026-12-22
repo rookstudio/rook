@@ -46,6 +46,8 @@ internal sealed class ActivationContext : IActivationContext
     public IExtensionPoint<TContribution> ExtensionPoint<TContribution>(ExtensionPointId id)
         => _host.ExtensionPoint<TContribution>(id);
 
+    public IExtensionContractRuntime ExtensionContracts => _host.ExtensionContracts;
+
     public bool TryExtensionPoint<TContribution>(
         ExtensionPointId id, [NotNullWhen(true)] out IExtensionPoint<TContribution>? point)
         => _host.TryExtensionPoint(id, out point);

@@ -84,7 +84,14 @@ public sealed record ModulePackageVerification(
     IReadOnlyList<string> Dependencies,
     ModuleVerification Verification,
     string Sha256,
-    string TrustMode);
+    string TrustMode)
+{
+    /// <summary>The configured key id whose signature matched, or null when unsigned/digest-only.</summary>
+    public string? SignerId { get; init; }
+
+    /// <summary>The matching key's SubjectPublicKeyInfo SHA-256, or null when unsigned/digest-only.</summary>
+    public string? SignerSha256 { get; init; }
+}
 
 /// <summary>Reads installed manifests and verifies their declared digest/signature without loading
 /// module assemblies. This is the safe audit path: the startup loader's own load must run before
@@ -471,7 +478,11 @@ public static class ModuleTrustAudit
             dependencies,
             trust.Verification,
             sha256,
-            trustMode);
+            trustMode)
+        {
+            SignerId = trust.SignerId,
+            SignerSha256 = trust.SignerSha256,
+        };
 
         static ModulePackageVerification Failure(
             IEnumerable<string> errors,

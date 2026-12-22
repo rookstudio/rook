@@ -202,6 +202,13 @@ internal sealed class OfficialAddonAuthority
 
     internal bool IsApprovedId(string id) => Inventory.FindEntry(id) is not null;
 
+    /// <summary>True when an id belongs to the verified official add-on inventory or its enrolled
+    /// official namespace; such an id must never be admitted by an unsandboxed grant.</summary>
+    internal bool IsReservedOfficialId(string id) =>
+        Inventory.FindEntry(id) is not null
+        || OfficialDomains.Any(domain => domain.Namespaces.Any(@namespace =>
+            OfficialAddonRules.IsWithinNamespace(id, @namespace)));
+
     internal IReadOnlyList<(OfficialAddonInstallRecord Record, string Directory)> DiscoverActiveDirectories(
         out IReadOnlyList<string> errors) =>
         OfficialAddonStore.ActiveDirectories(_userRoot, out errors);

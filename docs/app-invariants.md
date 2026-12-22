@@ -27,8 +27,9 @@ renumbering of 9 and 10.
 Invariant 6 is the enforced half of a narrower claim: contributed prompts and questions go through
 the kernel's `QuestionChannel`, and `SurfaceContractTests` proves that path. The host does not stop
 an in-process plugin from calling `Console.WriteLine` or reading `Environment` directly; that
-remains trusted code, while registry modules carrying `sandbox.grants.json` are placed in the Linux
-x86-64 guest runtime when qualified. See [`security.md`](security.md).
+remains trusted code, while modules with signed `sandbox.grants.json` are placed in the Linux
+x86-64 guest runtime when host placement policy selects the guest and it is qualified. See
+[`security.md`](security.md).
 
 ## Structural rules
 
@@ -38,9 +39,16 @@ x86-64 guest runtime when qualified. See [`security.md`](security.md).
   come from `rook-modules`.
 - **Direction.** `rook-core` never references `rook`. `rook` may reference core contracts.
 - **Module admission and placement are separate.** Signatures and manifests control admission, not
-  process isolation. Bundled release members and approved official add-ons without guest grants run
-  in-process as trusted code; registry modules carrying `sandbox.grants.json` run in the Linux
-  x86-64 guest runtime and are refused on unqualified platforms. The boundary and its limits are
+  process isolation. Every game module — official and third-party — uses one authoring and
+  integration model, and the same code must pass guest-runtime registration and acceptance.
+  Official status changes admission, trust and placement only, never the module API surface; host
+  policy `modules.placement` (`RL_MODULE_PLACEMENT`) selects `official-guest` (default),
+  `official-in-process` or `force-guest`. Publisher/third-party registry modules are guest-only by
+  default; protected release members stay in-process; guest placement is Linux x86-64 only. On
+  platforms without a guest runtime, `official-guest` resolves admitted official add-ons
+  in-process while publisher/third-party modules require a valid per-module unsandboxed grant or
+  refuse with `module.placement.guest-unavailable`. `sandbox.grants.json` is a signed capability
+  declaration for guest execution, not a module-selected mode. The boundary and its limits are
   restated in [`security.md`](security.md).
 - **Declarations, not UI branches.** Commands, forms, game workspaces and payloads are generated
   from module declarations. A new game must not require a desktop page or a core command group.

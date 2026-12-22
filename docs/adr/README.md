@@ -15,6 +15,7 @@ linked specifications; ADRs record choices, not status.
 | [0006](0006-host-owned-authority-and-broker.md) | Host-owned authority, broker, approval tickets and shared revocation ordering |
 | [0007](0007-linux-first-platform-qualification.md) | Qualify Linux x86-64 first and report unavailable profiles honestly |
 | [0008](0008-data-only-mutation-and-legacy-execution.md) | Package mutation is data-only; legacy isolated execution is not a sandbox |
+| [0009](0009-unified-game-module-contract.md) | One game-module model for official and third-party modules; signed grants declare guest capability and host placement policy selects placement |
 
 Specifications: [Module isolation](../module-sandbox.md), [Guest protocol](../sandbox-protocol.md),
 [Platform profiles](../sandbox-platforms.md), [Performance](../sandbox-performance.md),

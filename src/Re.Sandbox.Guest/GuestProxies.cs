@@ -107,6 +107,60 @@ internal sealed class GuestExternalPlaySessions(GuestHostCaller caller) : IExter
 /// <summary>DTO for the <c>external-play.stop</c> host reply value.</summary>
 internal sealed record GuestExternalPlayStopResult(bool Stopped);
 
+/// <summary>Host-proxied external handoff: <c>external.handoff</c> with a bounded request and a
+/// strict <see cref="ExternalHandoffResult"/> reply. The host decides which declared launchable
+/// grants and process consent authorize the target.</summary>
+internal sealed class GuestExternalHandoff(GuestHostCaller caller) : IExternalHandoff
+{
+    public async Task<ExternalHandoffResult> HandoffAsync(
+        ExternalHandoffRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Validate(request);
+        return await caller.CallStrictValueAsync<ExternalHandoffResult>(
+            "external.handoff", null, request, ct).ConfigureAwait(false);
+    }
+
+    private static void Validate(ExternalHandoffRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Target)
+            || request.Target.Length > 4096
+            || GuestJson.HasControl(request.Target))
+        {
+            throw new ArgumentException("External handoff target is invalid.", nameof(request));
+        }
+        if (request.Name is { } name
+            && (string.IsNullOrWhiteSpace(name)
+                || name.Length > 48
+                || GuestJson.HasControl(name)))
+        {
+            throw new ArgumentException("External handoff name is invalid.", nameof(request));
+        }
+        if (request.Scheme is { } scheme
+            && (scheme.Length == 0
+                || scheme.Length > 32
+                || GuestJson.HasControl(scheme)))
+        {
+            throw new ArgumentException("External handoff scheme is invalid.", nameof(request));
+        }
+        if (request.Arguments is { } arguments)
+        {
+            if (arguments.Count > 256)
+                throw new ArgumentException("Too many external handoff arguments.", nameof(request));
+            foreach (var argument in arguments)
+            {
+                if (argument is null
+                    || argument.Length > 4096
+                    || GuestJson.HasControl(argument))
+                {
+                    throw new ArgumentException("An external handoff argument is invalid.", nameof(request));
+                }
+            }
+        }
+    }
+}
+
 /// <summary>Host-proxied process query. The synchronous interface blocks a thread-pool thread on
 /// the bounded host call; there is no in-process process inspection fallback.</summary>
 internal sealed class GuestProcessQuery(GuestHostCaller caller) : IProcessQuery

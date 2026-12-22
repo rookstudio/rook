@@ -75,6 +75,8 @@ internal static class DaemonCallFrameReader
             "query-module-registry",
             "query-application-install-triggers",
             "plan-module-install",
+            "plan-module-unsandboxed-grant",
+            "plan-module-unsandboxed-revoke",
             // Operation starts.
             "select-target",
             "create-target",
@@ -95,6 +97,8 @@ internal static class DaemonCallFrameReader
             "refresh-account",
             "remove-account",
             "install-module",
+            "grant-module-unsandboxed",
+            "revoke-module-unsandboxed",
             // Outcome read and stream opens.
             "get-operation-outcome",
             "watch-operation",

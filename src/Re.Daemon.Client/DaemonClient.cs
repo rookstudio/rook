@@ -833,6 +833,54 @@ public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsy
     }
 
     /// <inheritdoc />
+    public async Task<ModuleUnsandboxedPlanView> PlanModuleUnsandboxedGrantAsync(
+        string moduleId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        var reply = await CallAsync<ModuleUnsandboxedPlanReply>(
+            new PlanModuleUnsandboxedGrantCall(moduleId), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Plan;
+    }
+
+    /// <inheritdoc />
+    public Task<OperationHandle<ModuleUnsandboxedOutcome>> GrantModuleUnsandboxedAsync(
+        string moduleId,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        ArgumentNullException.ThrowIfNull(consent);
+        return StartOperationAsync<ModuleUnsandboxedOutcome>(
+            key => new GrantModuleUnsandboxedCall(moduleId, consent, key), idempotencyKey, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<ModuleUnsandboxedPlanView> PlanModuleUnsandboxedRevokeAsync(
+        string moduleId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        var reply = await CallAsync<ModuleUnsandboxedPlanReply>(
+            new PlanModuleUnsandboxedRevokeCall(moduleId), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Plan;
+    }
+
+    /// <inheritdoc />
+    public Task<OperationHandle<ModuleUnsandboxedOutcome>> RevokeModuleUnsandboxedAsync(
+        string moduleId,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        ArgumentNullException.ThrowIfNull(consent);
+        return StartOperationAsync<ModuleUnsandboxedOutcome>(
+            key => new RevokeModuleUnsandboxedCall(moduleId, consent, key), idempotencyKey, ct);
+    }
+
+    /// <inheritdoc />
     public async IAsyncEnumerable<StateEvent> WatchStateAsync(
         StateCursor cursor,
         StateQuery? filter = null,

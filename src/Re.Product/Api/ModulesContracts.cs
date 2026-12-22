@@ -233,6 +233,36 @@ public static class ModuleErrorCodes
 
     /// <summary>The module install failed before any durable change was committed.</summary>
     public const string InstallFailed = "module.install-failed";
+
+    /// <summary>The unsandboxed grant store row is malformed or unreadable and fails closed.</summary>
+    public const string UnsandboxedStoreInvalid = "module.unsandboxed.store-invalid";
+
+    /// <summary>modules.placement=force-guest ignores every unsandboxed grant and fails closed.</summary>
+    public const string UnsandboxedForceGuest = "module.unsandboxed.force-guest";
+
+    /// <summary>The module role cannot use an unsandboxed grant (for example host release/bundled).</summary>
+    public const string UnsandboxedUnsupported = "module.unsandboxed.unsupported";
+
+    /// <summary>The reviewed unsandboxed plan changed before mutation; re-plan and retry.</summary>
+    public const string UnsandboxedStale = "module.unsandboxed.stale";
+
+    /// <summary>The exact module identity already holds an active unsandboxed grant.</summary>
+    public const string UnsandboxedAlreadyGranted = "module.unsandboxed.already-granted";
+
+    /// <summary>No active unsandboxed grant exists for the module id.</summary>
+    public const string UnsandboxedNoGrant = "module.unsandboxed.no-grant";
+
+    /// <summary>The module package identity could not be inspected or bound to a grant.</summary>
+    public const string UnsandboxedPackageInvalid = "module.unsandboxed.package-invalid";
+
+    /// <summary>The unsandboxed plan was refused for a typed reason.</summary>
+    public const string UnsandboxedRefused = "module.unsandboxed.refused";
+
+    /// <summary>The grant/revocation was durable but the daemon generation reload failed.</summary>
+    public const string UnsandboxedReloadFailed = "module.unsandboxed.reload-failed";
+
+    /// <summary>The CLI mutation was not explicitly confirmed by the operator.</summary>
+    public const string UnsandboxedConfirmRequired = "module.unsandboxed.confirm-required";
 }
 
 /// <summary>Typed request to install one module from the configured signed registry. Only the
@@ -284,6 +314,58 @@ public sealed record ModuleInstallOutcome(
     IReadOnlyList<ApiDiagnostic> ReloadDiagnostics,
     IReadOnlyList<string> Warnings);
 
+/// <summary>Read-only preflight of an unsandboxed execution grant or revocation. The plan binds
+/// the exact module identity, digests, signer evidence, host platform, profile scope, current
+/// placement policy and grant-store state; the caller must return the exact plan id/hash and all
+/// required effects before anything is written.</summary>
+public sealed record ModuleUnsandboxedPlanView(
+    string PlanId,
+    string PlanHash,
+    bool CanApply,
+    IReadOnlyList<Effect> Effects,
+    IReadOnlyList<EffectKind> RequiredGrants,
+    IReadOnlyList<ApiDiagnostic> Diagnostics,
+    string Action,
+    string ModuleId,
+    string Version,
+    string CanonicalDescriptorDigest,
+    string TreeDigest,
+    string PackageSha256,
+    string Assembly,
+    string Verification,
+    string? SignerId,
+    string? SignerSha256,
+    string PlatformRid,
+    string ProfileScope,
+    string PlacementPolicy,
+    string Role,
+    string Placement,
+    string GrantState,
+    string? GrantId,
+    DateTimeOffset? GrantExpiresAt,
+    string? RefusalCode,
+    string? RefusalMessage,
+    IReadOnlyList<string> Risks,
+    IReadOnlyList<string> Warnings)
+    : EffectPlanView(PlanId, PlanHash, CanApply, Effects, RequiredGrants, Diagnostics);
+
+/// <summary>Typed terminal outcome of a planned unsandboxed grant or revocation. The durable
+/// grant/tombstone state is reported truthfully even when a daemon generation reload fails.</summary>
+public sealed record ModuleUnsandboxedOutcome(
+    string Action,
+    string ModuleId,
+    string Version,
+    bool Granted,
+    bool Revoked,
+    string? GrantId,
+    string State,
+    bool Changed,
+    bool Activated,
+    bool RestartRequired,
+    string CatalogGeneration,
+    IReadOnlyList<ApiDiagnostic> ReloadDiagnostics,
+    IReadOnlyList<string> Warnings);
+
 /// <summary>Installed module, audit, registry, typed install and application-install trigger
 /// surfaces added across application API minors 1–3. Implementations without module or trigger
 /// support inherit the fail-closed default methods so additive interface growth never invents
@@ -327,6 +409,44 @@ public interface IModulesApi
     /// installed-but-not-activated failure.</summary>
     Task<OperationHandle<ModuleInstallOutcome>> InstallModuleAsync(
         ModuleInstallRequest request,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default) =>
+        throw Unavailable();
+
+    /// <summary>Plans one per-module, per-profile unsandboxed execution grant. The plan binds the
+    /// exact module identity, digests, signer evidence, host platform RID, profile scope, current
+    /// placement policy and grant state; it requires Write and Execute consent effects. A missing,
+    /// malformed, mismatched or force-guest state returns a non-applicable plan with a typed
+    /// diagnostic rather than inventing an in-process fallback.</summary>
+    Task<ModuleUnsandboxedPlanView> PlanModuleUnsandboxedGrantAsync(
+        string moduleId,
+        CancellationToken ct = default) =>
+        throw Unavailable();
+
+    /// <summary>Starts one planned unsandboxed grant after validating a consent grant matching
+    /// the exact re-planned id/hash and both Write and Execute effects under the mutation lock.
+    /// Stale identity/state or force-guest refuses before any durable write; a reload failure rolls
+    /// the new grant back when practical.</summary>
+    Task<OperationHandle<ModuleUnsandboxedOutcome>> GrantModuleUnsandboxedAsync(
+        string moduleId,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default) =>
+        throw Unavailable();
+
+    /// <summary>Plans one durable revocation (tombstone) of the active unsandboxed grant for a
+    /// module id. The plan requires Write and Execute consent effects because a reload drops the
+    /// in-process placement.</summary>
+    Task<ModuleUnsandboxedPlanView> PlanModuleUnsandboxedRevokeAsync(
+        string moduleId,
+        CancellationToken ct = default) =>
+        throw Unavailable();
+
+    /// <summary>Starts one planned unsandboxed revocation after validating a matching consent
+    /// grant. The tombstone remains durable even when the generation reload is deferred.</summary>
+    Task<OperationHandle<ModuleUnsandboxedOutcome>> RevokeModuleUnsandboxedAsync(
+        string moduleId,
         ConsentGrant consent,
         string? idempotencyKey = null,
         CancellationToken ct = default) =>

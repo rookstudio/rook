@@ -607,7 +607,7 @@ internal static class DaemonCallClassification
         return call switch
         {
             // Mutations blocked until a catalog mismatch resync is acknowledged.
-            InstallModuleCall
+            InstallModuleCall or GrantModuleUnsandboxedCall or RevokeModuleUnsandboxedCall
                 or SelectTargetCall or CreateTargetCall or DeleteTargetCall
                 or CreateCheckpointCall or RestoreCheckpointCall or LaunchCall
                 or ApplyContentCall or ApplyDeploymentCall or IngestDeploymentCall
@@ -634,6 +634,7 @@ internal static class DaemonCallClassification
                 or QueryModulesCall or GetModuleCall or QueryModuleRegistryCall
                 or QueryApplicationInstallTriggersCall
                 or PlanModuleInstallCall
+                or PlanModuleUnsandboxedGrantCall or PlanModuleUnsandboxedRevokeCall
                 or QueryInstanceDiagnosticsCall or GetLastInstanceDiagnosticsCall
                 or ReadInstanceLogCall
                 or AcknowledgeResyncCall or StatusCall or StopCall or DrainCall

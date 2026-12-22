@@ -10,7 +10,7 @@ internal static class GuestImportStaging
 {
     internal const int MaxFiles = 1_000_000;
     internal const long MaxBytes = 2L * 1024 * 1024 * 1024;
-    private const int MaxPathLength = 4096;
+    internal const int MaxPathLength = 4096;
 
     internal static async Task<StagedImportDirectory> StageDirectoryAsync(
         string sourcePath,
@@ -271,7 +271,7 @@ internal static class GuestImportStaging
         return full;
     }
 
-    private static bool TryResolveNoSymlink(string path, out string full)
+    internal static bool TryResolveNoSymlink(string path, out string full)
     {
         full = string.Empty;
         if (string.IsNullOrWhiteSpace(path)
@@ -320,7 +320,7 @@ internal static class GuestImportStaging
         return true;
     }
 
-    private static bool IsContainedUnder(string root, string path)
+    internal static bool IsContainedUnder(string root, string path)
     {
         var relative = Path.GetRelativePath(root, path);
         return relative != ".."

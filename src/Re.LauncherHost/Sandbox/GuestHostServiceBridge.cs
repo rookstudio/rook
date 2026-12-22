@@ -125,6 +125,8 @@ internal sealed class GuestHostServiceBridge
     private AccountSessionFileProjection? _sessionFileProjection;
     private readonly object _accountSelectionGate = new();
     private readonly HashSet<string> _capabilitySelectedAccounts = new(StringComparer.Ordinal);
+    private readonly IReadOnlySet<string> _declaredCapabilities;
+    private readonly IReadOnlyList<GuestHttpCredentialBinding> _httpCredentials;
     private readonly Func<ProcessSessionSpec, ProcessSessionSpec?>? _confineProcessSession;
     private readonly string? _snapshotDirectory;
 
@@ -143,7 +145,9 @@ internal sealed class GuestHostServiceBridge
         TimeSpan? httpChunkTimeout = null,
         long maxHttpStreamingResponseBodyBytes = MaxHttpStreamingResponseBodyBytes,
         Func<ProcessSessionSpec, ProcessSessionSpec?>? confineProcessSession = null,
-        string? snapshotDirectory = null)
+        string? snapshotDirectory = null,
+        IReadOnlyCollection<string>? declaredCapabilities = null,
+        IReadOnlyList<GuestHttpCredentialBinding>? httpCredentials = null)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
@@ -177,6 +181,10 @@ internal sealed class GuestHostServiceBridge
             || moduleId.Any(char.IsControl)
             ? "unknown"
             : moduleId;
+        _declaredCapabilities = declaredCapabilities is null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : declaredCapabilities.ToHashSet(StringComparer.Ordinal);
+        _httpCredentials = httpCredentials is null ? [] : [.. httpCredentials.Where(item => item is not null)];
     }
 
     private static TimeSpan ValidateHttpTimeout(TimeSpan value, string parameterName)
@@ -246,6 +254,16 @@ internal sealed class GuestHostServiceBridge
                         ct)
                     .ConfigureAwait(false),
                 "import.stage-directory" => await ImportStageDirectoryAsync(
+                        request.Arguments,
+                        consent,
+                        ct)
+                    .ConfigureAwait(false),
+                "selected-file.stage-input" => await SelectedFileStageInputAsync(
+                        request.Arguments,
+                        consent,
+                        ct)
+                    .ConfigureAwait(false),
+                "selected-file.export-output" => await SelectedFileExportOutputAsync(
                         request.Arguments,
                         consent,
                         ct)
@@ -321,6 +339,16 @@ internal sealed class GuestHostServiceBridge
                     .ConfigureAwait(false),
                 "prompt.show" => await PromptShowAsync(request.Arguments, ct).ConfigureAwait(false),
                 "launch.workflow.launch" => await LaunchWorkflowAsync(
+                        request.Arguments,
+                        consent,
+                        ct)
+                    .ConfigureAwait(false),
+                "launch.workflow.account-launch" => await AccountLaunchWorkflowAsync(
+                        request.Arguments,
+                        consent,
+                        ct)
+                    .ConfigureAwait(false),
+                "external.handoff" => await ExternalHandoffAsync(
                         request.Arguments,
                         consent,
                         ct)
@@ -565,6 +593,7 @@ internal sealed class GuestHostServiceBridge
         var stripSensitiveHeaders = false;
         for (var hop = 0; ; hop++)
         {
+            var activeCredentials = ResolveHttpCredentialBindings(uri);
             using var request = new HttpRequestMessage(new HttpMethod(method), uri);
             if (body is not null)
                 request.Content = new ByteArrayContent(body);
@@ -590,6 +619,13 @@ internal sealed class GuestHostServiceBridge
                 {
                     continue;
                 }
+                if (activeCredentials.Any(binding =>
+                        string.Equals(binding.Header, validHeader.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw Refuse(
+                        "host.grant-denied",
+                        "A guest-supplied header conflicts with a host credential binding.");
+                }
                 if (request.Content is not null
                     && request.Content.Headers.TryAddWithoutValidation(validHeader.Name, values))
                 {
@@ -601,6 +637,17 @@ internal sealed class GuestHostServiceBridge
                     throw Refuse(
                         "host.invalid-request",
                         $"HTTP request header '{validHeader.Name}' is invalid.");
+                }
+            }
+
+            foreach (var binding in activeCredentials)
+            {
+                var value = string.Concat(binding.Prefix ?? string.Empty, binding.Value);
+                if (!request.Headers.TryAddWithoutValidation(binding.Header, value))
+                {
+                    throw Refuse(
+                        "host.operation-failed",
+                        "The host credential binding could not be applied to the HTTP request.");
                 }
             }
 
@@ -1193,18 +1240,86 @@ internal sealed class GuestHostServiceBridge
             return false;
         foreach (var grant in _grants.Origins)
         {
-            if (!string.Equals(uri.Host, grant.Host, StringComparison.OrdinalIgnoreCase))
-                continue;
-            var port = uri.IsDefaultPort ? 443 : uri.Port;
-            if (port != grant.Port)
-                continue;
-            var path = uri.AbsolutePath;
-            if (!PathMatchesPrefix(path, grant.PathPrefix))
-                continue;
-            return true;
+            if (OriginMatches(grant, uri))
+                return true;
         }
 
         return false;
+    }
+
+    private static bool OriginMatches(SandboxOriginGrant grant, Uri uri)
+    {
+        if (uri.Scheme != Uri.UriSchemeHttps)
+            return false;
+        if (!string.Equals(uri.Host, grant.Host, StringComparison.OrdinalIgnoreCase))
+            return false;
+        var port = uri.IsDefaultPort ? 443 : uri.Port;
+        if (port != grant.Port)
+            return false;
+        return PathMatchesPrefix(uri.AbsolutePath, grant.PathPrefix);
+    }
+
+    private IReadOnlyList<GuestHttpCredentialBinding> ResolveHttpCredentialBindings(Uri uri)
+    {
+        var matchedOrigins = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var grant in _grants.Origins)
+        {
+            if (OriginMatches(grant, uri))
+                matchedOrigins.Add(grant.Name);
+        }
+        if (matchedOrigins.Count == 0)
+        {
+            throw Refuse(
+                "host.grant-denied",
+                "HTTP origin is not granted by sandbox.grants.json.");
+        }
+
+        var active = new List<GuestHttpCredentialBinding>();
+        foreach (var grant in _grants.Credentials)
+        {
+            if (!string.Equals(grant.Usage, "http", StringComparison.Ordinal))
+                continue;
+            if (!grant.Origins.Any(matchedOrigins.Contains))
+                continue;
+
+            var binding = _httpCredentials.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, grant.Name, StringComparison.Ordinal));
+            if (binding is null)
+            {
+                if (grant.Optional)
+                    continue;
+                throw Refuse(
+                    "host.grant-denied",
+                    $"HTTP credential grant '{grant.Name}' is unavailable.");
+            }
+            if (string.IsNullOrEmpty(binding.Value))
+            {
+                if (grant.Optional)
+                    continue;
+                throw Refuse(
+                    "host.grant-denied",
+                    $"HTTP credential grant '{grant.Name}' has no host secret.");
+            }
+            active.Add(binding);
+        }
+
+        for (var left = 0; left < active.Count; left++)
+        {
+            for (var right = left + 1; right < active.Count; right++)
+            {
+                if (string.Equals(
+                        active[left].Header,
+                        active[right].Header,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    throw Refuse(
+                        "host.grant-denied",
+                        "HTTP credential bindings are ambiguous for this request origin.");
+                }
+            }
+        }
+
+        return active;
     }
 
     private static bool PathMatchesPrefix(string path, string prefix)
@@ -1787,6 +1902,54 @@ internal sealed class GuestHostServiceBridge
         }
     }
 
+    private async Task<SandboxHostCallOutcome> SelectedFileStageInputAsync(
+        string arguments,
+        GuestDispatchConsent? consent,
+        CancellationToken ct)
+    {
+        var input = ReadStrictArguments<SelectedFileStageInput>(arguments);
+        try
+        {
+            var staged = await GuestSelectedFileAccess.StageInputAsync(
+                    input.SourcePath ?? string.Empty,
+                    input.DestinationRoot ?? string.Empty,
+                    ResolvedReadRoots(),
+                    ResolvedWritableRoots(),
+                    consent,
+                    ct)
+                .ConfigureAwait(false);
+            return Reply(staged);
+        }
+        catch (GuestHostRefusal refusal)
+        {
+            throw Refuse(refusal.Code, refusal.Message);
+        }
+    }
+
+    private async Task<SandboxHostCallOutcome> SelectedFileExportOutputAsync(
+        string arguments,
+        GuestDispatchConsent? consent,
+        CancellationToken ct)
+    {
+        var input = ReadStrictArguments<SelectedFileExportInput>(arguments);
+        try
+        {
+            var exported = await GuestSelectedFileAccess.ExportOutputAsync(
+                    input.SourcePath ?? string.Empty,
+                    input.DestinationPath ?? string.Empty,
+                    input.Replace,
+                    ResolvedWritableRoots(),
+                    consent,
+                    ct)
+                .ConfigureAwait(false);
+            return Reply(exported);
+        }
+        catch (GuestHostRefusal refusal)
+        {
+            throw Refuse(refusal.Code, refusal.Message);
+        }
+    }
+
     private IReadOnlyList<string> ResolvedReadRoots()
     {
         var roots = new List<string>();
@@ -2243,20 +2406,28 @@ internal sealed class GuestHostServiceBridge
         return OptionalReply(account);
     }
 
-    private async Task<Account> RequireAuthorizedAccountAsync(
+    private Task<Account> RequireAuthorizedAccountAsync(
         Account? supplied,
         CancellationToken ct)
     {
-        if (supplied is null
-            || string.IsNullOrWhiteSpace(supplied.Id)
-            || supplied.Id.Length > 512
-            || HasControl(supplied.Id))
+        if (supplied is null)
+            throw Refuse("host.invalid-request", "Account identity is invalid.");
+        return RequireAuthorizedAccountByIdAsync(supplied.Id, ct);
+    }
+
+    private async Task<Account> RequireAuthorizedAccountByIdAsync(
+        string? accountId,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(accountId)
+            || accountId.Length > 512
+            || HasControl(accountId))
         {
             throw Refuse("host.invalid-request", "Account identity is invalid.");
         }
 
         var directory = RequireService<IAccountDirectory>();
-        var account = await directory.GetAsync(supplied.Id, ct).ConfigureAwait(false);
+        var account = await directory.GetAsync(accountId, ct).ConfigureAwait(false);
         if (account is null)
             throw Refuse("host.grant-denied", "The account is not available to this guest.");
         var allowed = await AllowedAccountIdsAsync(ct).ConfigureAwait(false);
@@ -2685,6 +2856,11 @@ internal sealed class GuestHostServiceBridge
     public sealed record LaunchWorkflowInput(ApplicationLaunchRequest? Request);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record AccountLaunchWorkflowInput(
+        ApplicationLaunchRequest? Request,
+        AccountLaunchMaterialRequest? Materials);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record ReconciliationTargetInput(ReconciliationTarget? Target);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -2701,10 +2877,134 @@ internal sealed class GuestHostServiceBridge
         GuestDispatchConsent? consent,
         CancellationToken ct)
     {
-        var input = ReadArguments<LaunchWorkflowInput>(arguments);
+        var input = ReadStrictArguments<LaunchWorkflowInput>(arguments);
         var request = input.Request
             ?? throw Refuse("host.invalid-request", "Launch request is missing.");
+        ValidateLaunchRequest(request);
+        RequireLaunchConsent(request, consent);
+        var workflow = RequireService<ILaunchWorkflow>();
+        var result = await workflow.LaunchAsync(request, ct).ConfigureAwait(false);
+        return Reply(result);
+    }
+
+    private async Task<SandboxHostCallOutcome> AccountLaunchWorkflowAsync(
+        string arguments,
+        GuestDispatchConsent? consent,
+        CancellationToken ct)
+    {
+        var input = ReadStrictArguments<AccountLaunchWorkflowInput>(arguments);
+        var request = input.Request
+            ?? throw Refuse("host.invalid-request", "Launch request is missing.");
+        var materials = input.Materials
+            ?? throw Refuse("host.invalid-request", "Account material request is missing.");
+        ValidateLaunchRequest(request);
+        try
+        {
+            AccountLaunchMaterials.ValidateRequest(materials);
+        }
+        catch (ArgumentException exception)
+        {
+            throw Refuse("host.invalid-request", Bound(exception.Message));
+        }
+
+        if (!_declaredCapabilities.Contains(materials.Capability))
+        {
+            throw Refuse(
+                "host.grant-denied",
+                "The module manifest does not declare the requested account capability.");
+        }
+
+        var account = await RequireAuthorizedAccountByIdAsync(materials.AccountId, ct)
+            .ConfigureAwait(false);
+        var broker = RequireService<IAccountSessionBroker>();
+        if (!broker.Supports(account, materials.Capability))
+        {
+            throw Refuse(
+                "host.grant-denied",
+                "The account provider does not support the requested capability.");
+        }
+
+        RequireLaunchConsent(request, consent);
+        AccountLaunchMaterialLease? lease = null;
+        try
+        {
+            try
+            {
+                lease = await AccountLaunchMaterials
+                    .AcquireAsync(broker, account, materials, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (AccountProviderException exception)
+            {
+                throw Refuse(
+                    "host.operation-failed",
+                    $"Account material acquisition failed ({BoundToken(exception.Code)}).");
+            }
+            catch (ArgumentException exception)
+            {
+                throw Refuse("host.invalid-request", Bound(exception.Message));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                throw Refuse("host.operation-failed", "Account material acquisition failed.");
+            }
+
+            var workflow = RequireService<ILaunchWorkflow>();
+            ApplicationLaunchResult result;
+            try
+            {
+                result = await workflow.LaunchAsync(request, lease.Materials, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                throw Refuse("host.operation-failed", "The account-bound launch failed.");
+            }
+            return Reply(new AccountLaunchResult(result, lease.VisibleValues));
+        }
+        finally
+        {
+            if (lease is not null)
+                await lease.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private void ValidateLaunchRequest(ApplicationLaunchRequest request)
+    {
         EnsureLaunchTargetAllowed(request.Target);
+        if (request.Executable is { } executable
+            && (executable.Length > 4096 || HasControl(executable)))
+        {
+            throw Refuse("host.invalid-request", "Launch executable is invalid.");
+        }
+        if (request.Arguments is { } launchArguments)
+        {
+            if (launchArguments.Count > 256)
+                throw Refuse("host.invalid-request", "Launch request carries too many arguments.");
+            foreach (var argument in launchArguments)
+            {
+                if (argument is null
+                    || argument.Length > 4096
+                    || HasControl(argument))
+                {
+                    throw Refuse("host.invalid-request", "A launch argument is invalid.");
+                }
+            }
+        }
+    }
+
+    private void RequireLaunchConsent(
+        ApplicationLaunchRequest request,
+        GuestDispatchConsent? consent)
+    {
         if (request.AllowLaunch
             && (consent is null || !consent.TryConsumeLaunch()))
         {
@@ -2712,14 +3012,279 @@ internal sealed class GuestHostServiceBridge
                 "host.grant-denied",
                 "Guest modules cannot start host processes without host process consent; the host command must grant it.");
         }
-        if (request.Executable is { } executable
-            && (executable.Length > 4096 || HasControl(executable)))
+    }
+
+    private async Task<SandboxHostCallOutcome> ExternalHandoffAsync(
+        string arguments,
+        GuestDispatchConsent? consent,
+        CancellationToken ct)
+    {
+        var request = ReadStrictArguments<ExternalHandoffRequest>(arguments);
+        var validated = ValidateExternalHandoffRequest(request);
+        if (consent is null || !consent.TryConsumeExternalHandoff())
         {
-            throw Refuse("host.invalid-request", "Launch executable is invalid.");
+            throw Refuse(
+                "host.grant-denied",
+                "Guest modules cannot hand off store apps or external URIs without host process consent; the host command must grant it.");
         }
-        var workflow = RequireService<ILaunchWorkflow>();
-        var result = await workflow.LaunchAsync(request, ct).ConfigureAwait(false);
+
+        var handoff = RequireService<IExternalHandoff>();
+        var result = await handoff.HandoffAsync(validated, ct).ConfigureAwait(false);
         return Reply(result);
+    }
+
+    private ExternalHandoffRequest ValidateExternalHandoffRequest(ExternalHandoffRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (string.IsNullOrWhiteSpace(request.Target)
+            || request.Target.Length > 4096
+            || HasControl(request.Target))
+        {
+            throw Refuse("host.invalid-request", "External handoff target is missing or invalid.");
+        }
+        if (request.Name is not null)
+            RequireText(request.Name, "launchable name", 48);
+        if (request.Arguments is { } requestArguments)
+        {
+            if (requestArguments.Count > 256)
+            {
+                throw Refuse(
+                    "host.invalid-request",
+                    "External handoff request carries too many arguments.");
+            }
+            foreach (var argument in requestArguments)
+            {
+                if (argument is null
+                    || argument.Length > 4096
+                    || HasControl(argument))
+                {
+                    throw Refuse("host.invalid-request", "An external handoff argument is invalid.");
+                }
+            }
+        }
+        if (request.Scheme is { Length: > 0 } requestedScheme
+            && (!IsValidExternalScheme(requestedScheme)
+                || !string.Equals(
+                    requestedScheme,
+                    requestedScheme.ToLowerInvariant(),
+                    StringComparison.Ordinal)))
+        {
+            throw Refuse("host.invalid-request", "External handoff scheme is invalid.");
+        }
+        if (request.Scheme is { Length: 0 })
+            throw Refuse("host.invalid-request", "External handoff scheme is empty.");
+
+        if (LooksLikeExternalUri(request.Target, request.Scheme))
+            return ValidateExternalUriHandoff(request);
+
+        return ValidateStoreAppHandoff(request);
+    }
+
+    private ExternalHandoffRequest ValidateExternalUriHandoff(ExternalHandoffRequest request)
+    {
+        if (!Uri.TryCreate(request.Target, UriKind.Absolute, out var uri)
+            || !uri.IsAbsoluteUri)
+        {
+            throw Refuse("host.invalid-request", "External handoff URI is not absolute.");
+        }
+
+        var scheme = uri.Scheme.ToLowerInvariant();
+        if (!IsValidExternalScheme(scheme) || IsBlockedExternalScheme(scheme))
+        {
+            throw Refuse("host.invalid-request", "External handoff URI scheme is not supported.");
+        }
+        if (uri.IsFile
+            || uri.IsLoopback
+            || IsLocalhostOrIpLiteral(uri)
+            || !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            throw Refuse(
+                "host.invalid-request",
+                "External handoff URI must not target a local or IP address, file, or user info.");
+        }
+        if (request.Scheme is { Length: > 0 } requestedScheme
+            && !string.Equals(requestedScheme, scheme, StringComparison.OrdinalIgnoreCase))
+        {
+            throw Refuse(
+                "host.invalid-request",
+                "External handoff URI scheme does not match the requested scheme.");
+        }
+        if (request.Arguments is { Count: > 0 })
+        {
+            throw Refuse(
+                "host.invalid-request",
+                "A URI handoff does not accept arguments.");
+        }
+
+        var matched = _grants.Launchables.Any(grant =>
+            !string.IsNullOrWhiteSpace(grant.Name)
+            && string.Equals(grant.Target, ExternalHandoffTargets.ExternalUri, StringComparison.Ordinal)
+            && (request.Name is null
+                || string.Equals(grant.Name, request.Name, StringComparison.Ordinal))
+            && grant.Schemes is { Count: > 0 }
+            && grant.Schemes.All(IsValidExternalScheme)
+            && grant.Schemes.Contains(scheme, StringComparer.Ordinal));
+        if (!matched)
+        {
+            throw Refuse(
+                "host.grant-denied",
+                "The external URI scheme is not declared by this module's launchable grants.");
+        }
+
+        return request with { Scheme = scheme };
+    }
+
+    private ExternalHandoffRequest ValidateStoreAppHandoff(ExternalHandoffRequest request)
+    {
+        if (request.Scheme is not null)
+            throw Refuse("host.invalid-request", "A store-app handoff does not accept a URI scheme.");
+
+        var matched = false;
+        var normalizedTarget = request.Target;
+        if (Path.IsPathFullyQualified(request.Target))
+        {
+            if (HasDotPathSegment(request.Target)
+                || !TryResolveNoSymlink(request.Target, out var full)
+                || !File.Exists(full))
+            {
+                throw Refuse("host.invalid-request", "Store-app handoff executable path is invalid.");
+            }
+            if (IsUnderResolvedWritableRoot(full))
+            {
+                throw Refuse(
+                    "host.grant-denied",
+                    "Store-app handoff executable may not live in a guest-writable root.");
+            }
+            if (!IsUnderGrantedReadRoot(full))
+            {
+                throw Refuse(
+                    "host.grant-denied",
+                    "Store-app handoff executable must be inside a declared read-only root grant.");
+            }
+
+            normalizedTarget = full;
+            matched = _grants.Launchables.Any(grant =>
+                !string.IsNullOrWhiteSpace(grant.Name)
+                && string.Equals(grant.Target, ExternalHandoffTargets.StoreApp, StringComparison.Ordinal)
+                && (grant.Schemes is null || grant.Schemes.Count == 0)
+                && (request.Name is null
+                    || string.Equals(grant.Name, request.Name, StringComparison.Ordinal)));
+        }
+        else
+        {
+            // A bare executable name is only a declared launchable token; the host service may
+            // resolve it exclusively through a host-owned allowlist and never searches PATH.
+            if (!IsSimpleExternalToken(request.Target))
+            {
+                throw Refuse(
+                    "host.invalid-request",
+                    "Store-app handoff target must be an absolute executable path or declared name.");
+            }
+            if (request.Name is not null
+                && !string.Equals(request.Name, request.Target, StringComparison.Ordinal))
+            {
+                throw Refuse(
+                    "host.grant-denied",
+                    "Store-app handoff name does not match its declared launchable grant.");
+            }
+            matched = _grants.Launchables.Any(grant =>
+                !string.IsNullOrWhiteSpace(grant.Name)
+                && string.Equals(grant.Name, request.Target, StringComparison.Ordinal)
+                && string.Equals(grant.Target, ExternalHandoffTargets.StoreApp, StringComparison.Ordinal)
+                && (grant.Schemes is null || grant.Schemes.Count == 0));
+        }
+
+        if (!matched)
+        {
+            throw Refuse(
+                "host.grant-denied",
+                "The store-app handoff target is not declared by this module's launchable grants.");
+        }
+
+        return request with { Target = normalizedTarget };
+    }
+
+    private static bool LooksLikeExternalUri(string target, string? scheme)
+    {
+        if (scheme is { Length: > 0 })
+            return true;
+        if (Path.IsPathFullyQualified(target) || target.StartsWith('/') || target.StartsWith('\\'))
+            return false;
+        if (target.Length >= 3
+            && char.IsAsciiLetter(target[0])
+            && target[1] == ':'
+            && (target[2] == '/' || target[2] == '\\'))
+        {
+            return false;
+        }
+        return target.Contains("://", StringComparison.Ordinal)
+            || (target.Length >= 2 && char.IsAsciiLetter(target[0]) && target[1] == ':');
+    }
+
+    private static bool IsLocalhostOrIpLiteral(Uri uri)
+    {
+        var host = uri.Host;
+        if (string.IsNullOrEmpty(host))
+            return false;
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        var candidate = host.StartsWith('[') && host.EndsWith(']')
+            ? host[1..^1]
+            : host;
+        return System.Net.IPAddress.TryParse(candidate, out _);
+    }
+
+    private static bool IsBlockedExternalScheme(string scheme) =>
+        scheme is "file" or "http" or "https" or "javascript" or "data" or "smb" or "ftp"
+            or "ws" or "wss" or "mailto";
+
+    private static bool IsValidExternalScheme(string scheme)
+    {
+        if (scheme.Length is < 1 or > 32)
+            return false;
+        if (scheme[0] is < 'a' or > 'z')
+            return false;
+        foreach (var character in scheme)
+        {
+            if (!((character is >= 'a' and <= 'z')
+                || (character is >= '0' and <= '9')
+                || character is '+' or '.' or '-'))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool IsSimpleExternalToken(string value)
+    {
+        if (value.Length is < 1 or > 48)
+            return false;
+        if (value[0] is < 'a' or > 'z')
+            return false;
+        foreach (var character in value)
+        {
+            if (!((character is >= 'a' and <= 'z')
+                || (character is >= '0' and <= '9')
+                || character == '-'))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool HasDotPathSegment(string path)
+    {
+        foreach (var segment in path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (segment is "." or "..")
+                return true;
+        }
+        return false;
     }
 
     private async Task<SandboxHostCallOutcome> ReconciliationPlanAsync(
@@ -3178,6 +3743,15 @@ internal sealed class GuestHostServiceBridge
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record ImportStagingInput(string? SourcePath, string? DestinationRoot);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record SelectedFileStageInput(string? SourcePath, string? DestinationRoot);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record SelectedFileExportInput(
+        string? SourcePath,
+        string? DestinationPath,
+        bool Replace = false);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record AccountSessionSelectionInput(

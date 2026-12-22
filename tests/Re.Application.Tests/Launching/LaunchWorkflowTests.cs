@@ -80,6 +80,38 @@ public sealed class LaunchWorkflowTests
     }
 
     [Fact]
+    public async Task LaunchArgumentsReachDescribeAndStartAndInvalidBoundsAreRefused()
+    {
+        var runner = new RecordingLaunch();
+        var (workflow, _) = await CreateAsync(runner);
+        var arguments = new[] { "--windowed", "--name=hello world" };
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind),
+            AllowLaunch: true,
+            Arguments: arguments));
+
+        result.Succeeded.Should().BeTrue();
+        runner.DescribeRequest!.Arguments.Should().Equal(arguments);
+        runner.Request!.Arguments.Should().Equal(arguments);
+
+        var target = new LaunchTarget("subject", Kind);
+        foreach (var invalid in new ApplicationLaunchRequest[]
+                 {
+                     new(target, Arguments: Enumerable.Range(0, 257).Select(index => $"--{index}").ToArray()),
+                     new(target, Arguments: [new string('a', 4097)]),
+                     new(target, Arguments: ["bad\u0001arg"]),
+                     new(target, Arguments: [null!]),
+                 })
+        {
+            var refused = await workflow.LaunchAsync(invalid);
+            refused.Refusal.Should().NotBeNull();
+            refused.Refusal!.Code.Should().Be("launch.invalid-request");
+        }
+        runner.Starts.Should().Be(1);
+    }
+
+    [Fact]
     public async Task ApprovedLaunchRecordsThePlaySessionAtTheBoundary()
     {
         var store = new Re.Testing.InMemoryStore();
@@ -1208,6 +1240,7 @@ public sealed class LaunchWorkflowTests
         private static readonly string LaunchExecutable = Fixture(0);
 
         public int Starts { get; private set; }
+        public LaunchRequest? DescribeRequest { get; private set; }
         public LaunchRequest? Request { get; private set; }
         public LaunchDescription? Described { get; private set; }
         public LaunchDescription? Approved { get; private set; }
@@ -1227,6 +1260,7 @@ public sealed class LaunchWorkflowTests
             LaunchRequest request,
             CancellationToken ct)
         {
+            DescribeRequest = request;
             if (ReturnNullDescription)
                 return Task.FromResult<LaunchDescription>(null!);
             if (DescribedOverride is not null)

@@ -213,11 +213,101 @@
             "tool"
           ]
         },
+        "header": {
+          "$ref": "#/$defs/credentialHeader",
+          "description": "Host-bound HTTP request header name. Required exactly for usage http and refused for launch/tool."
+        },
+        "prefix": {
+          "$ref": "#/$defs/credentialPrefix",
+          "description": "Optional non-secret prefix inserted before the host-held HTTP credential value. Allowed only for usage http."
+        },
+        "setting": {
+          "$ref": "#/$defs/credentialSetting",
+          "description": "Host deployment setting that supplies the HTTP credential value. Required exactly for usage http and refused for launch/tool."
+        },
         "optional": {
           "type": "boolean",
           "default": false
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "usage"
+            ],
+            "properties": {
+              "usage": {
+                "const": "http"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "header",
+              "setting"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "header"
+                  ]
+                },
+                {
+                  "required": [
+                    "prefix"
+                  ]
+                },
+                {
+                  "required": [
+                    "setting"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "credentialHeader": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$",
+      "not": {
+        "enum": [
+          "Host",
+          "Connection",
+          "Content-Length",
+          "Transfer-Encoding",
+          "Upgrade",
+          "Trailer",
+          "TE",
+          "Expect",
+          "Keep-Alive",
+          "Proxy-Authenticate",
+          "Proxy-Authorization",
+          "Proxy-Connection",
+          "Accept-Encoding"
+        ]
+      },
+      "description": "HTTP token header name; transport/framing headers and Content-* headers are refused."
+    },
+    "credentialPrefix": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[\\x20-\\x7E]*$",
+      "description": "Optional printable ASCII prefix such as 'Bearer ' inserted before the host-held value."
+    },
+    "credentialSetting": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\s\\u0000-\\u001F\\u007F]+$",
+      "description": "Host deployment setting name from the module manifest's declared settings."
     },
     "launchableList": {
       "type": "array",

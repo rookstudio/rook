@@ -52,7 +52,7 @@ requires explicit descriptor data.
 | `permissions` | Declared permissions; admission metadata, not a sandbox. |
 | `settings` | Deployment setting names the module may read. |
 | `platforms` | Supported operating systems; empty means all. |
-| `capabilities` | Lowercase `domain:name` names; descriptive only. |
+| `capabilities` | Lowercase `domain:name` names; descriptive metadata, except the guest `IAccountLaunchWorkflow` seam requires the requested account capability to be declared here. |
 | `contributes` | Schema 5. Games a surface can show without loading the assembly, and `commandRoots` for lazy composition; bound by signature version 6. |
 | `sha256` | Entry assembly digest, 64 hexadecimal characters. |
 | `signature`, `signatureAlgorithm`, `signatureVersion` | Admission signature; signed manifests use exact signature version `6`. |

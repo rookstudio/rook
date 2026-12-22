@@ -20,7 +20,7 @@ type Re.Accounts.AccountRepository
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Accounts.Account>> ListAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Accounts.AccountBinding>> ListBindingsAsync(System.Threading.CancellationToken)
 type Re.Accounts.AccountSecretMaterial
-  ctor(Re.Abi.PluginId, Re.Abi.ISecretVault, Re.Abi.SecretRef, System.String, System.Nullable<System.DateTimeOffset>)
+  ctor(Re.Abi.PluginId, Re.Abi.ISecretVault, Re.Abi.SecretRef, System.String, System.Nullable<System.DateTimeOffset>, System.Boolean)
   method Re.Accounts.AccountSecretMaterial <Clone>$()
   method System.Boolean Equals(Re.Accounts.AccountSecretMaterial)
   method System.Boolean Equals(System.Object)
@@ -28,10 +28,11 @@ type Re.Accounts.AccountSecretMaterial
   method System.Boolean op_Inequality(Re.Accounts.AccountSecretMaterial, Re.Accounts.AccountSecretMaterial)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref Re.Abi.PluginId, ref Re.Abi.ISecretVault, ref Re.Abi.SecretRef, ref System.String, ref System.Nullable<System.DateTimeOffset>)
+  method System.Void Deconstruct(ref Re.Abi.PluginId, ref Re.Abi.ISecretVault, ref Re.Abi.SecretRef, ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.Boolean)
   property Re.Abi.ISecretVault Source
   property Re.Abi.PluginId Provider
   property Re.Abi.SecretRef Reference
+  property System.Boolean Secret
   property System.Nullable<System.DateTimeOffset> ExpiryUtc
   property System.String Name
 type Re.Accounts.AccountService
@@ -145,7 +146,7 @@ type Re.Accounts.AccountSessionResult
   property System.Collections.Generic.IReadOnlyList<Re.Accounts.AccountSessionValue> Values
   property System.Nullable<System.DateTimeOffset> ExpiryUtc
 type Re.Accounts.AccountSessionValue
-  ctor(System.String, System.String)
+  ctor(System.String, System.String, System.Boolean)
   method Re.Accounts.AccountSessionValue <Clone>$()
   method System.Boolean Equals(Re.Accounts.AccountSessionValue)
   method System.Boolean Equals(System.Object)
@@ -153,7 +154,8 @@ type Re.Accounts.AccountSessionValue
   method System.Boolean op_Inequality(Re.Accounts.AccountSessionValue, Re.Accounts.AccountSessionValue)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String)
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean Secret
   property System.String Name
   property System.String Value
 type Re.Accounts.IAccountDirectory

@@ -1,7 +1,7 @@
 # Accounts and provider modules
 
-Status: **implemented** for the offline, Microsoft and Ely.by boundary. This document records the
-provider-neutral account model, the capability contract and the module boundary.
+Status: **implemented** for the offline, Microsoft, Ely.by, Hytale and SS14 boundary. This document
+records the provider-neutral account model, the capability contract and the module boundary.
 
 Owner: rook · Read next: [module-sdk.md](module-sdk.md)
 
@@ -79,10 +79,14 @@ it alongside `IAccountDirectory` and `IAccountSessionBroker`.
 
 `AccountProviderRegistry` is seeded by the composition root; modules contribute providers through
 `IModuleConfiguration.AddAccountProvider`, and the loader applies accepted contributions after a
-successful load. `Re.Module.Accounts` always contributes the offline provider; Microsoft and Ely.by
-are separate startup modules. A refresh cannot invent a missing UUID or username, cannot rebind an
-account to a different provider profile, and a failed deletion of the superseded vault handle is
-retried by the next account refresh.
+successful load. `Re.Module.Accounts` always contributes the offline provider; Microsoft and
+Ely.by are separate startup modules (`accounts.microsoft`, `accounts.elyby` in `rook-modules`).
+Game-specific providers travel as host-trusted package components inside the game package:
+Hytale's `accounts.hytale` (`Re.Module.Accounts.Hytale` under `games/hytale/modules`) and SS14's
+`accounts.ss14` (`Re.Module.Accounts.SS14` under `games/ss14/modules`) are declared by those
+packages' `components.json`, not by separate add-on modules. A refresh cannot invent a missing UUID or username,
+cannot rebind an account to a different provider profile, and a failed deletion of the superseded
+vault handle is retried by the next account refresh.
 
 ### Capabilities
 
@@ -92,6 +96,8 @@ Capabilities are open strings. The shipping ones are:
 |---|---|---|
 | `minecraft:java-session` | Microsoft/Xbox | Sunrise and Minecraft's official licence gate |
 | `minecraft:game-session` | Microsoft/Xbox, Ely.by, future providers | Minecraft launch |
+| `hytale:game-session` | Hytale official provider (`accounts.hytale`) | Hytale launch |
+| `ss14:session` | SS14 official provider (`accounts.ss14`) | SS14 launch |
 | `steam:ticket` | future Steam provider | future Steam-backed game |
 
 `minecraft:java-session` is the official Mojang/Microsoft session capability: Sunrise asks for it
@@ -128,6 +134,44 @@ Providers validate missing material and return it with `AccountSessionResult`; t
 the exact names and uses the provider-supplied `user-type` verbatim instead of assuming a provider
 flavor. The token never enters product metadata, command arguments, logs or JSON.
 
+Every `AccountSessionValue` defaults to `Secret: true`. A provider may explicitly mark a value
+`Secret: false` only for safe public profile metadata (for example username or UUID) that a
+consumer may read as a visible fact; anything else remains a vault handle. `AccountSecretMaterial`
+carries the same flag so the host launch boundary can distinguish secret placeholders from visible
+facts.
+
+### Launch material binding
+
+`Re.Application.Launching.AccountLaunchMaterials` is the shared game-neutral adapter from one
+account material lease to a launch:
+
+- `AccountLaunchMaterialRequest(accountId, capability, parameters?, placeholders?)` names the
+  launcher-stable account, the capability that derives values, up to 16 bounded parameters, and a
+  material-name to distinct launch-placeholder map (up to 32 materials; placeholder <=128 chars,
+  no whitespace/control). Every secret material must have a placeholder; a requested placeholder
+  whose material is missing fails (`session-material-missing`), and a secret material without a
+  placeholder fails (`session-material-unmapped`). Non-secret materials never need a placeholder.
+- `AccountLaunchMaterialLease` owns the provider lease, exposes `Materials` (secret
+  `LaunchSecretMaterial` handles with placeholders), `VisibleValues` (only values the provider
+  marked `Secret: false`, bounded to 4096 chars with no control), and `ExpiresUtc`; disposing it
+  deletes every derived value, including on mapping failure.
+- `IAccountLaunchWorkflow.LaunchAsync(ApplicationLaunchRequest, AccountLaunchMaterialRequest, ct)`
+  resolves the account, checks broker capability support, acquires and maps the material, launches
+  with the placeholder handles, and returns `AccountLaunchResult(Launch, VisibleValues)`. The lease
+  is disposed after success, refusal, preview or exception. `AccountLaunchWorkflow` is the
+  in-process implementation; the composition root and test host provide `IAccountLaunchWorkflow`.
+
+In a guest module, the same seam is exposed through a host-call proxy
+(`launch.workflow.account-launch`) and is the only way to pass account-derived secrets into a
+launch. The guest supplies only the bounded account id, capability, parameters and material-name to
+placeholder map; the host requires the account to be selected/authorized for that guest, requires
+the capability to be declared in the module's manifest `capabilities`, checks broker support and
+one-shot launch dispatch consent, acquires the material host-side, injects secret
+`LaunchSecretMaterial` placeholders at the process boundary, returns only explicitly non-secret
+visible facts, and disposes the lease after every outcome. Direct guest
+`IAccountSessionBroker.AcquireAsync`, `AcquireMaterialAsync` and `ReadAccessTokenAsync` calls remain
+refused; the guest also cannot call the launch workflow with raw `LaunchSecretMaterial` instances.
+
 ### Selection
 
 Selection is per consumer:
@@ -152,6 +196,10 @@ src/Re.Accounts.Microsoft/        Microsoft/Xbox login and refresh
 modules/Re.Module.Accounts.Microsoft/
 src/Re.Accounts.ElyBy/            Ely.by login and refresh
 modules/Re.Module.Accounts.ElyBy/
+src/Re.Accounts.Hytale/           Hytale OAuth login and game-session material
+games/hytale/modules/Re.Module.Hytale.Accounts/   host-trusted Hytale package component
+src/Re.Accounts.SS14/             SS14 auth login and session material
+games/ss14/modules/Re.Module.SS14.Accounts/       host-trusted SS14 package component
 ```
 
 The `accounts` module, the online providers and all game modules are registry packages; the base
@@ -172,7 +220,13 @@ Minecraft consumes `IAccountDirectory` and `IAccountSessionBroker`; `Re.Module.M
 owns account commands or credential storage, and has no provider-specific branches. Both Microsoft
 and Ely.by implement `IAccountSessionProvider` for the generic `minecraft:game-session` material
 contract, while Microsoft also supplies the official `minecraft:java-session` capability. Sunrise
-does the same through `SunrisePlatformSessions`.
+does the same through `SunrisePlatformSessions`. The Hytale game module carries no account provider:
+its host-trusted `accounts.hytale` package component contributes `hytale:game-session` material,
+and Hytale launch requests it through host-owned `IAccountLaunchWorkflow` placeholders. SS14
+likewise carries `accounts.ss14` as a host-trusted package component; its launch uses
+`IAccountLaunchWorkflow` with capability `ss14:session` and the `access-token` placeholder, while
+guest sign-in/refresh refuse cleanly because account registration is host-owned and not exposed
+to guests.
 
 An alternative access provider is an installed module, not a branch in a game package. It
 contributes an `IAccountProvider`/`IAccountSessionProvider` advertising the game's session
@@ -255,27 +309,44 @@ The account core stores only the name. Each game derives its own local identity:
 ## Remaining boundaries
 
 - Account provider modules are not yet guest-migrated; when admitted under the signed official
-  add-on inventory they run as trusted in-process code. Registry modules carrying
-  `sandbox.grants.json` run in the Linux x86-64 guest runtime when controls and grant approval are
-  present, and guest placement on unqualified platforms fails closed rather than falling back
-  in-process. A running daemon hot-unloads a module generation; a one-shot process exits.
-  Permissions are advisory.
+  add-on inventory they run as trusted in-process code under host placement policy. Guest placement
+  is selected by host policy (`modules.placement`: `official-guest` default, `official-in-process`,
+  `force-guest`), not by `sandbox.grants.json` alone; `sandbox.grants.json` is a signed capability
+  declaration for guest execution, not a mode switch or authority grant. Publisher/third-party
+  registry modules are guest-only by default, with an explicit per-module unsandboxed grant as the
+  sole exception outside `force-guest` (CLI/API/backend; desktop UI pending; `force-guest` ignores
+  every grant and fails closed). Account providers remain an unsupported guest contribution family
+  (`accountProvider`), recorded and unavailable in the guest. On platforms without a guest runtime,
+  `official-guest` resolves admitted official add-ons in-process while publisher/third-party
+  modules require a valid unsandboxed grant or refuse with `module.placement.guest-unavailable`.
+  In-process official code remains
+  trusted and can technically bypass API conventions; the guest placement is the enforced boundary.
+  A running daemon hot-unloads a module generation; a one-shot process exits. Permissions are
+  advisory.
 - In a guest module, account session material stays host-side. The guest account directory and
   session broker expose capability queries (`Supports`, `GetHealth`, `GetSelectedForCapability`)
   and a host-owned session-file projection; `AcquireAsync`, `AcquireMaterialAsync` and
   `ReadAccessTokenAsync` fail in the guest seam, so raw token values never cross the host-call
-  channel. `IAccountSessionFileProjection.ReserveAsync` reserves a single-use host path,
-  `MaterializeAsync` asks the host broker to derive the requested named material and write a
-  private session file (owner-only permissions), and returns only the path and lease id; disposal
-  or lease expiry deletes the file host-side. Reservations are bound to the account id/provider
-  and capability, expire, and are validated against the guest's authorized account set. The host
-  session directory lives outside guest-accessible roots and is refused if it overlaps one.
+  channel. For launch secrets, `IAccountLaunchWorkflow` is the host-proxied seam: the module
+  supplies the bounded request and placeholder map (with its manifest declaring the requested
+  capability), and the host acquires, injects placeholders, returns only explicitly non-secret
+  visible facts and disposes the lease. `IAccountSessionFileProjection.ReserveAsync` reserves a
+  single-use host path, `MaterializeAsync` asks the host broker to derive the requested named
+  material and write a private session file (owner-only permissions), and returns only the path and
+  lease id; disposal or lease expiry deletes the file host-side. Reservations are bound to the
+  account id/provider and capability, expire, and are validated against the guest's authorized
+  account set. The host session directory lives outside guest-accessible roots and is refused if it
+  overlaps one.
 - Guest account selection is capability-scoped and host-authorized: `account.session.selected`
   authorizes the returned account for that guest session, a preferred consumer id must be owned by
   the guest module (an `eco:`-prefixed owned consumer is accepted), and `account.select` is refused
-  because selection changes are host-owned. In-process provider modules still use the full
-  `IAccountSessionBroker`; the host session-file projection is not a general information-flow
-  boundary.
+  because selection changes are host-owned. Account launch material accepts only an account selected
+  or capability-authorized for that guest and a capability declared in the module manifest
+  `capabilities`; missing selection, an undeclared capability, an unsupported provider capability,
+  invalid request bounds, or missing one-shot launch dispatch consent when `AllowLaunch` is
+  requested fail closed. In-process provider
+  modules still use the full `IAccountSessionBroker`; the host session-file projection and visible
+  launch facts are not a general information-flow boundary.
 - The account record carries a primary `profileId` in addition to `profiles`; providers publish
   the Minecraft profile under `profiles["minecraft:java"]`, and the game consumes the generic
   session material rather than a provider id.

@@ -67,7 +67,7 @@ public sealed class SandboxGrantsTests
                 {"name":"cdn","host":"cdn.example.com","port":8443,"pathPrefix":"/assets","optional":true},
                 {"name":"plain","host":"example.org"}
               ],
-              "credentials": [{"name":"token","origins":["api","cdn"],"usage":"http"}],
+              "credentials": [{"name":"token","origins":["api","cdn"],"usage":"http","header":"Authorization","prefix":"Bearer ","setting":"RL_FIXTURE_TOKEN"}],
               "launchables": [
                 {"name":"game","target":"game"},
                 {"name":"store","target":"external-uri","schemes":["steam","discord"],"optional":true}
@@ -95,6 +95,9 @@ public sealed class SandboxGrantsTests
         grants.Credentials[0].Origins.Should().Equal("api", "cdn");
         grants.Credentials[0].Usage.Should().Be("http");
         grants.Credentials[0].Optional.Should().BeFalse();
+        grants.Credentials[0].Header.Should().Be("Authorization");
+        grants.Credentials[0].Prefix.Should().Be("Bearer ");
+        grants.Credentials[0].Setting.Should().Be("RL_FIXTURE_TOKEN");
         grants.Launchables[0].Should().Be(new SandboxLaunchableGrant("game", "game"));
         grants.Launchables[1].Name.Should().Be("store");
         grants.Launchables[1].Target.Should().Be("external-uri");
@@ -205,7 +208,7 @@ public sealed class SandboxGrantsTests
             + "{\"name\":\"r7\",\"role\":\"instance\",\"access\":\"write\"}],"
             + "\"origins\":[{\"name\":\"api\",\"host\":\"example.com\"}],"
             + "\"credentials\":["
-            + "{\"name\":\"c1\",\"origins\":[\"api\"],\"usage\":\"http\"},"
+            + "{\"name\":\"c1\",\"origins\":[\"api\"],\"usage\":\"http\",\"header\":\"Authorization\",\"setting\":\"RL_FIXTURE_TOKEN\"},"
             + "{\"name\":\"c2\",\"origins\":[\"api\"],\"usage\":\"launch\"},"
             + "{\"name\":\"c3\",\"origins\":[\"api\"],\"usage\":\"tool\"}],"
             + "\"launchables\":["
@@ -373,12 +376,101 @@ public sealed class SandboxGrantsTests
     }
 
     [Fact]
+    public void HttpCredentialsRequireValidBindingFields()
+    {
+        const string origins = "\"origins\":[{\"name\":\"api\",\"host\":\"example.com\"}],";
+        Reject(Doc(origins
+            + "\"credentials\":[{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"http\"}]"))
+            .Should().Contain("missing required field 'header'");
+        Reject(Doc(origins
+            + "\"credentials\":[{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"http\",\"header\":\"Authorization\"}]"))
+            .Should().Contain("missing required field 'setting'");
+
+        var grants = Parse(Doc(origins
+            + "\"credentials\":[{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"http\",\"header\":\"X-Api-Key\",\"prefix\":\"Bearer \",\"setting\":\"RL_API_TOKEN\"}]"));
+        grants.Credentials.Should().ContainSingle();
+        grants.Credentials[0].Header.Should().Be("X-Api-Key");
+        grants.Credentials[0].Prefix.Should().Be("Bearer ");
+        grants.Credentials[0].Setting.Should().Be("RL_API_TOKEN");
+
+        var emptyPrefix = Parse(Doc(origins
+            + "\"credentials\":[{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"http\",\"header\":\"X-Api-Key\",\"prefix\":\"\",\"setting\":\"RL_API_TOKEN\"}]"));
+        emptyPrefix.Credentials[0].Prefix.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Host")]
+    [InlineData("Connection")]
+    [InlineData("Content-Type")]
+    [InlineData("Content-Length")]
+    [InlineData("Bad Header")]
+    [InlineData("Bad:Header")]
+    [InlineData("")]
+    [InlineData("X\tHeader")]
+    public void HttpCredentialHeaderMustBeATokenAndNotForbidden(string header)
+    {
+        var json = Doc(
+            "\"origins\":[{\"name\":\"api\",\"host\":\"example.com\"}],"
+            + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"http\",\"header\":{JsonSerializer.Serialize(header)},\"setting\":\"RL_API_TOKEN\"}}]");
+        Reject(json).Should().Contain("header");
+    }
+
+    [Theory]
+    [InlineData("bad setting")]
+    [InlineData("bad\u0001setting")]
+    [InlineData("")]
+    public void HttpCredentialSettingMustBeABoundedName(string setting)
+    {
+        var json = Doc(
+            "\"origins\":[{\"name\":\"api\",\"host\":\"example.com\"}],"
+            + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"http\",\"header\":\"X-Api-Key\",\"setting\":{JsonSerializer.Serialize(setting)}}}]");
+        Reject(json).Should().Contain("setting");
+    }
+
+    [Theory]
+    [InlineData("Bearer\r\nX-Evil: 1")]
+    [InlineData("bad\u0001prefix")]
+    [InlineData("bad\u007fprefix")]
+    public void HttpCredentialPrefixMustBePrintableAscii(string prefix)
+    {
+        var json = Doc(
+            "\"origins\":[{\"name\":\"api\",\"host\":\"example.com\"}],"
+            + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"http\",\"header\":\"X-Api-Key\",\"prefix\":{JsonSerializer.Serialize(prefix)},\"setting\":\"RL_API_TOKEN\"}}]");
+        Reject(json).Should().Contain("prefix");
+    }
+
+    [Theory]
+    [InlineData("launch")]
+    [InlineData("tool")]
+    public void NonHttpCredentialsForbidBindingFields(string usage)
+    {
+        const string origins = "\"origins\":[{\"name\":\"api\",\"host\":\"example.com\"}],";
+        foreach (var field in new[]
+        {
+            "\"header\":\"Authorization\"",
+            "\"prefix\":\"Bearer \"",
+            "\"setting\":\"RL_API_TOKEN\"",
+        })
+        {
+            Reject(Doc(origins
+                + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"{usage}\",{field}}}]"))
+                .Should().Contain("allowed only for usage 'http'");
+        }
+        Parse(Doc(origins
+            + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"{usage}\"}}]"))
+            .Credentials.Should().ContainSingle();
+    }
+
+    [Fact]
     public void CredentialCanReferenceOriginsDeclaredLaterAndRejectsOverEightOrigins()
     {
         var grants = Parse(Doc(
-            "\"credentials\":[{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"http\"}],"
+            "\"credentials\":[{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"http\",\"header\":\"X-Api-Key\",\"setting\":\"RL_API_KEY\"}],"
             + "\"origins\":[{\"name\":\"api\",\"host\":\"example.com\"}]"));
         grants.Credentials.Should().ContainSingle();
+        grants.Credentials[0].Header.Should().Be("X-Api-Key");
+        grants.Credentials[0].Prefix.Should().BeNull();
+        grants.Credentials[0].Setting.Should().Be("RL_API_KEY");
 
         var origins = string.Join(',', Enumerable.Range(0, 9)
             .Select(index => $"{{\"name\":\"o{index}\",\"host\":\"example.com\"}}"));
@@ -503,7 +595,7 @@ public sealed class SandboxGrantsTests
             ["cache"] = index => $"{{\"name\":\"g{index}\",\"maxBytes\":1}}",
             ["roots"] = index => $"{{\"name\":\"g{index}\",\"role\":\"game\",\"access\":\"read\"}}",
             ["origins"] = index => $"{{\"name\":\"g{index}\",\"host\":\"example.com\"}}",
-            ["credentials"] = index => $"{{\"name\":\"g{index}\",\"origins\":[\"api\"],\"usage\":\"http\"}}",
+            ["credentials"] = index => $"{{\"name\":\"g{index}\",\"origins\":[\"api\"],\"usage\":\"http\",\"header\":\"X-Api-Key\",\"setting\":\"RL_API_KEY\"}}",
             ["launchables"] = index => $"{{\"name\":\"g{index}\",\"target\":\"game\"}}",
             ["endpoints"] = index => $"{{\"name\":\"g{index}\",\"access\":\"read\"}}",
             ["exports"] = index => $"{{\"name\":\"g{index}\",\"kind\":\"root\"}}",

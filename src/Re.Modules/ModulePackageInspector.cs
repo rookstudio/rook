@@ -31,6 +31,10 @@ internal sealed record ModulePackageInspection(
     /// <summary>The validated noun-scoped sandbox declaration, or null when the module carries no
     /// <c>sandbox.grants.json</c> file.</summary>
     internal ModuleSandboxGrants? SandboxGrants { get; init; }
+
+    /// <summary>The validated optional package components declared in <c>components.json</c>.
+    /// Empty when the package carries no components or the declaration failed validation.</summary>
+    internal IReadOnlyList<ModulePackageComponent> Components { get; init; } = [];
 }
 
 /// <summary>Admission inspection for a candidate module package. It combines the existing
@@ -84,6 +88,18 @@ internal static class ModulePackageInspector
             sandboxGrants = null;
         }
 
+        IReadOnlyList<ModulePackageComponent> components = [];
+        if (!ModulePackageComponents.ValidateDirectory(
+                directory,
+                manifest,
+                out components,
+                out var componentError))
+        {
+            errors.Add(
+                $"Module '{manifest.Id}' package components invalid: {componentError}");
+            components = [];
+        }
+
         verification ??= StructuralVerification(
             directory,
             manifest,
@@ -110,6 +126,7 @@ internal static class ModulePackageInspector
                 dependencyErrors) with
             {
                 SandboxGrants = sandboxGrants,
+                Components = components,
             };
         }
 
@@ -158,6 +175,7 @@ internal static class ModulePackageInspector
             CanonicalDescriptorDigest = canonicalDescriptorDigest,
             Dependencies = dependencies,
             SandboxGrants = sandboxGrants,
+            Components = components,
         };
 
         static ModulePackageInspection Failure(
@@ -185,7 +203,7 @@ internal static class ModulePackageInspector
     /// <summary>Builds the same canonical v6 descriptor the packer signs, from the manifest
     /// declarations and the sealed file tree. No package code runs and the manifest itself is not
     /// part of the signed file list.</summary>
-    private static string ComputeCanonicalDescriptorDigest(
+    internal static string ComputeCanonicalDescriptorDigest(
         ModuleManifest manifest,
         ModuleFileTree tree,
         List<string> errors)

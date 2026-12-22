@@ -3,6 +3,7 @@ using Re.Abi;
 using Re.Accounts;
 using Re.Application.Launching;
 using Re.Application.Reconciliation;
+using Re.GameKit;
 using Re.Module.Sdk;
 using Re.Modules;
 using Re.Platform;
@@ -14,9 +15,10 @@ using Re.Sandbox.Guest;
 
 namespace Re.LauncherHost;
 
-/// <summary>Host-owned guest module cataloger and launcher-lifecycle bridge. It decides which
-/// admitted modules run in a sandbox worker, runs their registration worker synchronously during
-/// generation loading, resolves host-owned grant paths and produces the host shim module.</summary>
+/// <summary>Host-owned guest module cataloger and launcher-lifecycle bridge. It applies the
+/// composition's host-owned placement policy to the loader's verified admission role, runs guest
+/// registration synchronously during generation loading, resolves host-owned grant paths and
+/// produces the host shim module.</summary>
 internal sealed class GuestModuleHost : IModuleGuestHost
 {
     private readonly ISandboxModuleDispatcher _dispatcher;
@@ -24,6 +26,7 @@ internal sealed class GuestModuleHost : IModuleGuestHost
     private readonly ProductPaths _paths;
     private readonly IPrompt? _prompt;
     private readonly IGuestGrantConsent _grantConsent;
+    private readonly ModulePlacementPolicy _placementPolicy;
     private readonly IPlatformEnvironment _environment;
     private readonly IPlatformPaths _platformPaths;
     private readonly IHostInfo _hostInfo;
@@ -31,19 +34,36 @@ internal sealed class GuestModuleHost : IModuleGuestHost
     private readonly bool _machineReadable;
     private readonly bool _promptBridge;
     private readonly bool _isDaemon;
+    private readonly IModuleUnsandboxedGrantStore? _unsandboxedGrants;
+    private readonly string _profileScope;
+    private readonly TimeProvider _time;
+    private readonly Func<bool> _guestAvailable;
 
     internal GuestModuleHost(
         ISandboxModuleDispatcher dispatcher,
         ModuleServices services,
         ProductPaths paths,
         IPrompt? prompt = null,
-        IGuestGrantConsent? grantConsent = null)
+        IGuestGrantConsent? grantConsent = null,
+        ModulePlacementPolicy placementPolicy = ModulePlacementPolicy.OfficialGuest,
+        IModuleUnsandboxedGrantStore? unsandboxedGrants = null,
+        string? profileScope = null,
+        TimeProvider? time = null,
+        Func<bool>? guestAvailable = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _paths = paths ?? throw new ArgumentNullException(nameof(paths));
         _prompt = prompt;
         _grantConsent = grantConsent ?? new PromptSandboxGrantConsent(paths, prompt);
+        _placementPolicy = placementPolicy;
+        _unsandboxedGrants = unsandboxedGrants;
+        _profileScope = string.IsNullOrWhiteSpace(profileScope)
+            ? ModuleUnsandboxedGrantIdentity.ScopeFor(paths)
+            : profileScope;
+        _time = time ?? TimeProvider.System;
+        _guestAvailable = guestAvailable
+            ?? (() => ModuleGuestPlacementCapability.IsGuestRuntimeAvailable);
         _environment = services.Find<IPlatformEnvironment>() ?? new SystemPlatformEnvironment();
         _platformPaths = services.Find<IPlatformPaths>() ?? SystemPlatformPaths.FromEnvironment();
         _hostInfo = services.Find<IHostInfo>()
@@ -57,12 +77,115 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         _isDaemon = options.IsDaemon;
     }
 
-    public bool ShouldRunAsGuest(
+    public ModulePlacementDecision DecidePlacement(
         ModuleManifest manifest,
-        ModuleTrustCheck trust,
+        ModulePlacementRole role,
         string snapshotDirectory) =>
-        manifest.IsRegistryOnly
-        && File.Exists(Path.Combine(snapshotDirectory, ModuleSandboxGrantsFile.FileName));
+        DecidePlacement(manifest, role, snapshotDirectory, developmentAuthorityFree: false);
+
+    public ModulePlacementDecision DecidePlacement(
+        ModuleManifest manifest,
+        ModulePlacementRole role,
+        string snapshotDirectory,
+        bool developmentAuthorityFree) =>
+        DecidePlacement(
+            manifest,
+            role,
+            snapshotDirectory,
+            new ModuleTrustCheck(null, ModuleVerification.Unsigned),
+            developmentAuthorityFree);
+
+    public ModulePlacementDecision DecidePlacement(
+        ModuleManifest manifest,
+        ModulePlacementRole role,
+        string snapshotDirectory,
+        ModuleTrustCheck trust,
+        bool developmentAuthorityFree)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(snapshotDirectory);
+        ArgumentNullException.ThrowIfNull(trust);
+        var hasGrants = File.Exists(
+            Path.Combine(snapshotDirectory, ModuleSandboxGrantsFile.FileName));
+        var grantId = role is not (ModulePlacementRole.HostRelease or ModulePlacementRole.Bundled)
+            && _placementPolicy != ModulePlacementPolicy.ForceGuest
+            && _unsandboxedGrants is not null
+            ? FindMatchingGrant(manifest, snapshotDirectory, trust, includeTrust: true)
+            : null;
+        return ModulePlacementRules.Decide(
+            _placementPolicy,
+            role,
+            hasGrants,
+            manifest.Id,
+            hasValidUnsandboxedGrant: grantId is not null,
+            grantId: grantId,
+            developmentAuthorityFree: developmentAuthorityFree,
+            guestAvailable: _guestAvailable());
+    }
+
+    public bool AllowsHostComponents(
+        ModuleManifest manifest,
+        ModulePlacementRole role,
+        string snapshotDirectory,
+        bool placementGrantAuthorized,
+        bool developmentAuthorityFree)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(snapshotDirectory);
+        if (_placementPolicy == ModulePlacementPolicy.ForceGuest)
+        {
+            return role is ModulePlacementRole.HostRelease or ModulePlacementRole.Bundled;
+        }
+        return role is ModulePlacementRole.HostRelease
+                or ModulePlacementRole.Bundled
+                or ModulePlacementRole.OfficialAddon
+            || placementGrantAuthorized;
+    }
+
+    public bool AllowsGrantCandidate(ModuleManifest manifest, string directory)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(directory);
+        if (_placementPolicy == ModulePlacementPolicy.ForceGuest
+            || _unsandboxedGrants is null)
+        {
+            return false;
+        }
+        return FindMatchingGrant(
+            manifest,
+            directory,
+            new ModuleTrustCheck(null, ModuleVerification.Unsigned),
+            includeTrust: false) is not null;
+    }
+
+    private string? FindMatchingGrant(
+        ModuleManifest manifest,
+        string directory,
+        ModuleTrustCheck trust,
+        bool includeTrust)
+    {
+        if (_unsandboxedGrants is null
+            || !ModuleUnsandboxedGrantIdentity.TryCreate(
+                manifest,
+                directory,
+                trust,
+                out var identity,
+                out _)
+            || identity is null)
+        {
+            return null;
+        }
+        var scoped = identity with { ProfileScope = _profileScope };
+        var read = _unsandboxedGrants
+            .ReadAsync(_profileScope, CancellationToken.None)
+            .GetAwaiter()
+            .GetResult();
+        if (read.Error is not null || read.Record is null)
+            return null;
+        return read.Record
+            .FindActive(scoped, _time.GetUtcNow(), includeTrust)
+            ?.GrantId;
+    }
 
     public ILauncherModule CreateGuestModule(
         ModuleManifest manifest,
@@ -125,7 +248,7 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         var configuration = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var setting in declaredSettings)
         {
-            if (IsSecretSettingName(setting))
+            if (GuestHttpCredentialBindings.IsSecretSettingName(setting))
                 continue;
             if (_configuration.TryGetValue(setting, out var value)
                 && !string.IsNullOrWhiteSpace(value))
@@ -133,6 +256,8 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                 configuration[setting] = value.Trim();
             }
         }
+
+        var httpCredentials = GuestHttpCredentialBindings.Resolve(grants, declaredSet, _configuration);
 
         var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var grant in grants.Roots)
@@ -295,7 +420,10 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             moduleId: manifest.Id,
             resolvedWritableRoots: resolvedWritableRoots,
             writableRoots: [stateRoot, cacheRoot],
-            snapshotDirectory: moduleDirectory);
+            snapshotDirectory: moduleDirectory,
+            declaredCapabilities: (manifest.Capabilities ?? [])
+                .ToHashSet(StringComparer.Ordinal),
+            httpCredentials: httpCredentials);
         return new GuestModuleSession(
             manifest,
             bootstrap,
@@ -334,6 +462,8 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         var services = new List<string>();
         if (grants.State.Count > 0 || grants.Cache.Count > 0)
             services.Add("import-staging");
+        if (_services.Find<ISelectedFileAccess>() is not null)
+            services.Add("selected-file");
         if (_services.Find<IProcessQuery>() is not null)
             services.Add("process-query");
         if (_services.Find<IProcessSessions>() is not null)
@@ -354,6 +484,8 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             services.Add("content-update-gate");
         if (_services.Find<IExternalPlaySessions>() is not null)
             services.Add("external-play-sessions");
+        if (_services.Find<IExternalHandoff>() is not null)
+            services.Add("external-handoff");
         if (_services.Find<IAccountDirectory>() is not null)
             services.Add("account.directory");
         if (_services.Find<IAccountSessionBroker>() is not null)
@@ -365,6 +497,13 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             services.Add("java-runtime-probe");
         if (_services.Find<ILaunchWorkflow>() is not null)
             services.Add("launch-workflow");
+        if (_services.Find<IAccountLaunchWorkflow>() is not null
+            && _services.Find<IAccountDirectory>() is not null
+            && _services.Find<IAccountSessionBroker>() is not null
+            && _services.Find<ILaunchWorkflow>() is not null)
+        {
+            services.Add("account-launch-workflow");
+        }
         if (_services.Find<IReconciliationWorkflow>() is not null)
             services.Add("reconciliation-workflow");
         return services;
@@ -443,21 +582,6 @@ internal sealed class GuestModuleHost : IModuleGuestHost
     {
         var path = _environment.GetFolderPath(folder);
         return IsSafeAbsolutePath(path) ? Path.GetFullPath(path!) : null;
-    }
-
-    private static bool IsSecretSettingName(string name)
-    {
-        var upper = name.ToUpperInvariant();
-        if (upper.EndsWith("_PUBLIC_KEY", StringComparison.Ordinal))
-            return false;
-        return upper.EndsWith("_TOKEN", StringComparison.Ordinal)
-            || upper.EndsWith("_SECRET", StringComparison.Ordinal)
-            || upper.EndsWith("_PASSWORD", StringComparison.Ordinal)
-            || upper.EndsWith("_PASSWD", StringComparison.Ordinal)
-            || upper.EndsWith("_API_KEY", StringComparison.Ordinal)
-            || upper.EndsWith("_KEY", StringComparison.Ordinal)
-            || upper.Contains("_TOKEN_", StringComparison.Ordinal)
-            || upper.Contains("_SECRET_", StringComparison.Ordinal);
     }
 
     private static bool IsValidEnvironmentName(string key)

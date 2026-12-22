@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Application.Doctor;
 using Re.Contracts.Commands;
@@ -344,6 +345,9 @@ public static class GuestContributionLimits
     /// <summary>Maximum content-sort providers described in one registration snapshot.</summary>
     public const int MaxContentSortProviders = 16;
 
+    /// <summary>Maximum launch extensions described in one registration snapshot.</summary>
+    public const int MaxLaunchExtensions = 16;
+
     /// <summary>Maximum entries one content-sort request may carry.</summary>
     public const int MaxContentSortEntries = 256;
 
@@ -423,6 +427,87 @@ public static class GuestContributionLimits
 
     /// <summary>Maximum doctor finding detail value length.</summary>
     public const int MaxFindingDetailValueLength = 512;
+
+    /// <summary>Maximum share adapters described in one registration snapshot.</summary>
+    public const int MaxShareGames = 16;
+
+    /// <summary>Maximum server browsers described in one registration snapshot.</summary>
+    public const int MaxServerBrowsers = 16;
+
+    /// <summary>Maximum netplay adapters described in one registration snapshot.</summary>
+    public const int MaxNetplayGames = 16;
+
+    /// <summary>Maximum plugin attachments described in one registration snapshot.</summary>
+    public const int MaxAttachments = 32;
+
+    /// <summary>Maximum share payload contract accepted-gap length.</summary>
+    public const int MaxPayloadGapLength = 1024;
+
+    /// <summary>Maximum shared-profile target rows one list result may carry.</summary>
+    public const int MaxShareTargets = 256;
+
+    /// <summary>Maximum shared-profile attachments one capture or document may carry.</summary>
+    public const int MaxShareAttachments = 64;
+
+    /// <summary>Maximum shared-profile sources one capture or document may carry.</summary>
+    public const int MaxShareSources = 128;
+
+    /// <summary>Maximum shared-profile manifest entries one document may carry.</summary>
+    public const int MaxShareManifestEntries = 512;
+
+    /// <summary>Maximum preview steps, conflicts or warnings one preview may carry.</summary>
+    public const int MaxSharePreviewItems = 256;
+
+    /// <summary>Maximum per-file rows one preview may carry.</summary>
+    public const int MaxShareFiles = 512;
+
+    /// <summary>Maximum manifest entry ids one import selection may carry.</summary>
+    public const int MaxShareSelection = 512;
+
+    /// <summary>Maximum payload kind length.</summary>
+    public const int MaxSharePayloadKindLength = 128;
+
+    /// <summary>Maximum opaque payload JSON length in characters.</summary>
+    public const int MaxSharePayloadJsonLength = 32 * 1024;
+
+    /// <summary>Maximum free-text share field length.</summary>
+    public const int MaxShareTextLength = 4096;
+
+    /// <summary>Maximum source-prefix length.</summary>
+    public const int MaxShareSourcePrefixLength = 1024;
+
+    /// <summary>Maximum server rows one browser list result may carry.</summary>
+    public const int MaxServerBrowserServers = 512;
+
+    /// <summary>Maximum game-owned facts one server row may carry.</summary>
+    public const int MaxServerBrowserFacts = 32;
+
+    /// <summary>Maximum warnings one browser list result may carry.</summary>
+    public const int MaxServerBrowserWarnings = 64;
+
+    /// <summary>Maximum free-text server-browser field length.</summary>
+    public const int MaxServerBrowserTextLength = 1024;
+
+    /// <summary>Maximum server-browser query rows.</summary>
+    public const int MaxServerBrowserLimit = 1000;
+
+    /// <summary>Maximum netplay instance id length.</summary>
+    public const int MaxNetplayInstanceLength = 256;
+
+    /// <summary>Maximum netplay host length.</summary>
+    public const int MaxNetplayHostLength = 256;
+
+    /// <summary>Maximum netplay adapter version or error text length.</summary>
+    public const int MaxNetplayResultTextLength = 2048;
+
+    /// <summary>Maximum netplay next-command length.</summary>
+    public const int MaxNetplayNextLength = 1024;
+
+    /// <summary>Maximum attachment kind token length.</summary>
+    public const int MaxAttachmentKindLength = 32;
+
+    /// <summary>Maximum serialized inner request bytes for a contribution invocation.</summary>
+    public const int MaxContributionRequestBytes = 48 * 1024;
 }
 
 /// <summary>One dynamic status provider descriptor in the registration snapshot. The index is
@@ -455,8 +540,99 @@ public sealed record GuestContentSortProviderSummary(
     int Index,
     string GameId);
 
+/// <summary>One launch extension descriptor in the registration snapshot. The index is the
+/// worker-local extension ordinal used by the <c>launch-extension</c> invocation.</summary>
+public sealed record GuestLaunchExtensionSummary(
+    int Index,
+    string Id);
+
+/// <summary>The share payload contract metadata one guest adapter declares, or null when the
+/// adapter does not implement <c>IShareGamePayloadContract</c>.</summary>
+public sealed record GuestSharePayloadContractSummary(
+    bool NormalizedReferences,
+    string? AcceptedGap = null);
+
+/// <summary>One share adapter descriptor in the registration snapshot. The index is the
+/// worker-local adapter ordinal used by the <c>share-*</c> invocations.</summary>
+public sealed record GuestShareGameSummary(
+    int Index,
+    string GameId,
+    string DisplayName,
+    GuestSharePayloadContractSummary? PayloadContract = null);
+
+/// <summary>One server browser descriptor in the registration snapshot. The index is the
+/// worker-local browser ordinal used by the <c>server-browser-*</c> invocations.</summary>
+public sealed record GuestServerBrowserSummary(
+    int Index,
+    string GameId,
+    bool SupportsJoin);
+
+/// <summary>One netplay adapter descriptor in the registration snapshot. The index is the
+/// worker-local adapter ordinal used by the <c>netplay-*</c> invocations.</summary>
+public sealed record GuestNetplayGameSummary(
+    int Index,
+    string GameId);
+
+/// <summary>The closed attachment descriptor kinds recorded in the registration snapshot.</summary>
+public static class GuestAttachmentKinds
+{
+    /// <summary>The attachment is a <c>ProviderRegistration</c> for one guest share adapter.</summary>
+    public const string ShareGame = "shareGame";
+
+    /// <summary>The attachment is a <c>ProviderRegistration</c> for one guest server browser.</summary>
+    public const string ServerBrowser = "serverBrowser";
+
+    /// <summary>The attachment is a <c>ProviderRegistration</c> for one guest netplay adapter.</summary>
+    public const string NetplayGame = "netplayGame";
+
+    /// <summary>Any other guest <c>IPluginAttachment</c>; its lifecycle calls are dispatched to the
+    /// worker by ordinal.</summary>
+    public const string Custom = "custom";
+
+    /// <summary>True when <paramref name="kind"/> is one of the closed attachment kinds.</summary>
+    public static bool IsKnown(string? kind) => kind is
+        ShareGame or ServerBrowser or NetplayGame or Custom;
+
+    /// <summary>True when <paramref name="kind"/> names a contribution registry handle whose
+    /// owning provider id is carried in <c>TargetId</c>.</summary>
+    public static bool IsContribution(string? kind) => kind is
+        ShareGame or ServerBrowser or NetplayGame;
+}
+
+/// <summary>One plugin attachment descriptor in the registration snapshot. <see cref="Index"/> is
+/// the attachment ordinal in the module's registration order; <see cref="TargetId"/> names the
+/// contribution registry key for the contribution kinds and is null for <c>custom</c>.</summary>
+public sealed record GuestAttachmentSummary(
+    int Index,
+    string PluginId,
+    string Kind,
+    string? TargetId = null);
+
+/// <summary>One contract extension-point declaration made by a guest plugin. The host replays it
+/// onto its broker with the declared contract metadata, bounded operation list and policy.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GuestContractPointDeclaration(
+    string Point,
+    string ContractId,
+    int Version,
+    string? Digest,
+    IReadOnlyList<string> Operations,
+    ExtensionPointPolicy Policy);
+
+/// <summary>One static contract contribution made by a guest plugin: a stable local
+/// contribution key, bounded JSON descriptor and metadata. The operation handler stays in the
+/// worker and is addressed only by the host-owned contribution proxy.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GuestContractContribution(
+    string Point,
+    string Key,
+    string Descriptor,
+    int Priority = 0,
+    string? Description = null);
+
 /// <summary>One plugin and its active command declarations in the registration snapshot, plus
-/// the vocabulary contributions and host-proxied export capabilities it declared.</summary>
+/// the vocabulary contributions, contract extension points and host-proxied export capabilities
+/// it declared.</summary>
 public sealed record GuestPluginSnapshot(
     string Id,
     PluginState State,
@@ -474,6 +650,13 @@ public sealed record GuestPluginSnapshot(
     /// <summary>Stable export tokens from <see cref="GuestPluginExportNames"/> the plugin
     /// declared; the host exports matching brokered proxies for these capabilities.</summary>
     public IReadOnlyList<string> Exports { get; init; } = [];
+
+    /// <summary>Contract extension points this plugin declared for module-defined extensions.</summary>
+    public IReadOnlyList<GuestContractPointDeclaration> ContractPoints { get; init; } = [];
+
+    /// <summary>Static contract contributions this plugin declared, including extensions to
+    /// points declared by other modules.</summary>
+    public IReadOnlyList<GuestContractContribution> ContractContributions { get; init; } = [];
 }
 
 /// <summary>The guest module registration snapshot returned to the host.</summary>
@@ -493,6 +676,21 @@ public sealed record GuestRegistrationSnapshot(
 
     /// <summary>Bounded content-sort provider descriptors in registration order.</summary>
     public IReadOnlyList<GuestContentSortProviderSummary> ContentSortProviders { get; init; } = [];
+
+    /// <summary>Bounded launch extension descriptors in registration order.</summary>
+    public IReadOnlyList<GuestLaunchExtensionSummary> LaunchExtensions { get; init; } = [];
+
+    /// <summary>Bounded share adapter descriptors in registration order.</summary>
+    public IReadOnlyList<GuestShareGameSummary> ShareGames { get; init; } = [];
+
+    /// <summary>Bounded server browser descriptors in registration order.</summary>
+    public IReadOnlyList<GuestServerBrowserSummary> ServerBrowsers { get; init; } = [];
+
+    /// <summary>Bounded netplay adapter descriptors in registration order.</summary>
+    public IReadOnlyList<GuestNetplayGameSummary> NetplayGames { get; init; } = [];
+
+    /// <summary>Bounded plugin attachment descriptors in registration order.</summary>
+    public IReadOnlyList<GuestAttachmentSummary> Attachments { get; init; } = [];
 }
 
 /// <summary>Builds the bounded JSON representation of a command's output.</summary>

@@ -33,19 +33,26 @@ lifetime management and best-effort GC, not revocation.
 Registry modules carrying `sandbox.grants.json` are placed in the Linux x86-64 guest runtime
 (fresh confined worker through the native helper, private mount root, namespaces, Landlock,
 seccomp, delegated cgroup v2 limits and rlimits) when the host controls are available and the
-grant declaration is approved per profile. On unqualified platforms (including Windows and macOS)
-or when a required control is unavailable, guest placement is refused with `sandbox.unavailable`
-and never falls back to in-process loading. Registry modules without accepted placement are
-refused.
+grant declaration is approved per profile. On platforms without a guest runtime (currently
+Windows and macOS), `official-guest` resolves admitted official add-ons in-process even with
+grants; publisher/third-party registry modules require a valid per-module unsandboxed grant or
+refuse with `module.placement.guest-unavailable`; `force-guest` refuses grants-bearing modules with
+no in-process fallback. On Linux, a missing required control still refuses with
+`sandbox.unavailable` and never falls back to in-process loading. Registry modules without
+accepted placement are refused.
 
 The guest boundary has documented limits: no in-flight storage/filesystem quota (post-dispatch
 budget checks only; concurrent overrun is possible), a restricted process-helper syscall allowlist
 (no network, no `kill(2)`; some JVM features may fail), a 2 GiB guest HTTP streaming cap, guest
-contributions not yet supported (`accountProvider`, `shareGame`, `launchExtension`,
-`storeIntegration`, `attachment`, `daemonHandler`), and no migration of old in-process SQLite
-module state. Game modules not yet guest-migrated (`minecraft`, `terraria`, `rimworld`, `hytale`,
-`drg`, `drg-mint`) and approved official add-ons without grants continue under existing
-official-add-on/in-process rules. An approved game process is trusted as the user. The full model
+contributions not yet supported (`accountProvider`, `storeIntegration`, `daemonHandler`), and no
+migration of old in-process SQLite module state. The official game modules are guest-migrated;
+game-specific account providers (`accounts.hytale`, `accounts.ss14`) are host-trusted components
+inside the single `hytale` and `ss14` packages and are refused/skipped under `force-guest`; DRG's
+`drg-codec` is a host-trusted component inside the single `drg` package and is refused/skipped
+under `force-guest` while the main guest module still loads. `drg-mint` is an independent
+optional package: it is not part of `drg`, contributes through `drg/integration@2` without
+modifying DRG source, and follows the host placement policy for its own identity. An approved game
+process is trusted as the user. The full model
 and residual gaps are in [`rook/docs/security.md`](https://github.com/rookstudio/rook/blob/main/docs/security.md),
 [`rook/docs/known-gaps.md`](https://github.com/rookstudio/rook/blob/main/docs/known-gaps.md) and
 [`rook/docs/module-sandbox.md`](https://github.com/rookstudio/rook/blob/main/docs/module-sandbox.md).

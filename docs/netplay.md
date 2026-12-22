@@ -365,9 +365,19 @@ because a dotted string comparison puts `26.4-snapshot-10` before `26.4-snapshot
 
 ### 5.5 Session durability
 
-Modules are admission-controlled: bundled release members and approved official add-ons without
-guest grants run in-process, while registry modules carrying `sandbox.grants.json` run in the
-Linux x86-64 guest runtime and are refused on unqualified platforms. A background netplay sidecar
+Modules are admission-controlled and placed by host policy: `modules.placement`
+(`RL_MODULE_PLACEMENT`) selects `official-guest` (default: official with grants -> guest, official
+without grants -> in-process; an explicit per-module unsandboxed grant overrides guest placement
+for that exact identity), `official-in-process` or `force-guest`; publisher/third-party registry
+modules are guest-only by default with an explicit per-module unsandboxed grant as the sole
+exception outside `force-guest`, protected release members stay in-process and are not
+grant-eligible; on platforms without a guest runtime, official add-ons resolve in-process while
+publisher/third-party modules require an unsandboxed grant. `sandbox.grants.json` is
+a signed capability declaration for guest execution, not a module-selected mode or authority grant.
+In-process official code remains trusted; the guest placement is the enforced boundary. Guest
+netplay adapters are forwarded through a host proxy (`GuestNetplayGameProxy`); discovery and join
+launch each dispatch a fresh confined worker, and join launch supplies host-created one-shot
+dispatch consent. The guest adapter never receives the host execution context. A background netplay sidecar
 is owned by the durable `IProcessSessions` ledger, not by the daemon command child that started it.
 The child omits
 `ROOK_NET_PARENT_PID`, so the sidecar survives the CLI, the desktop and a daemon restart. The

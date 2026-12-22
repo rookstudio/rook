@@ -49,7 +49,7 @@ internal sealed record ModuleInstallReloadObservation(
 /// <see cref="ModuleManagementOperations"/> staging/transaction/commit path and triggers the
 /// daemon generation reload after durable commit. It never accepts paths or arbitrary URLs and
 /// refuses to activate third-party executable packages in-process.</summary>
-internal sealed class GenerationModuleMutationSource : IModuleMutationSource
+internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IModuleUnsandboxedGrantSource
 {
     private readonly HostRuntime _runtime;
     private readonly ModuleDeployment _deployment;
@@ -364,6 +364,356 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource
             _mutationGate.Release();
         }
     }
+
+    /// <inheritdoc />
+    public async Task<ModuleUnsandboxedObservation> PlanGrantAsync(
+        string moduleId, CancellationToken ct = default)
+    {
+        var id = (moduleId ?? string.Empty).Trim();
+        if (id.Length == 0)
+            throw InvalidRequest("'moduleId' is required.");
+        if (!ModuleManagementOperations.IsSafeModuleId(id))
+            throw InvalidRequest($"Module id '{id}' is not a safe module identifier.");
+        var management = new ModuleManagementOperations(
+            _deployment,
+            _services,
+            releaseAuthority: _runtime.ReleaseAuthority);
+        var planned = await management.BuildUnsandboxedPlanCoreAsync(id, false, ct)
+            .ConfigureAwait(false);
+        return ToUnsandboxedObservation(planned.Plan);
+    }
+
+    /// <inheritdoc />
+    public async Task<ModuleUnsandboxedExecution> GrantAsync(
+        string moduleId,
+        ModuleUnsandboxedObservation observation,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+        await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            var management = new ModuleManagementOperations(
+                _deployment,
+                _services,
+                releaseAuthority: _runtime.ReleaseAuthority);
+            var replanned = (await management.BuildUnsandboxedPlanCoreAsync(
+                    moduleId, false, ct).ConfigureAwait(false)).Plan;
+            if (!string.Equals(replanned.Fingerprint, observation.Fingerprint, StringComparison.Ordinal))
+            {
+                throw new ApiException(new ApiError(
+                    ApiErrorCodes.ConsentPlanMismatch,
+                    "The unsandboxed grant plan changed before mutation; re-plan and re-consent.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["moduleId"] = moduleId,
+                        ["plannedFingerprint"] = observation.Fingerprint,
+                        ["currentFingerprint"] = replanned.Fingerprint,
+                    }));
+            }
+            if (!replanned.CanApply)
+            {
+                throw new ApiException(new ApiError(
+                    replanned.RefusalCode ?? ModuleErrorCodes.UnsandboxedRefused,
+                    replanned.RefusalMessage ?? "The unsandboxed grant cannot be applied.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["moduleId"] = moduleId,
+                    },
+                    replanned.Diagnostics));
+            }
+            var apply = await management.ApplyUnsandboxedGrantAsync(
+                replanned,
+                ModuleUnsandboxedGrantRecord.Actor("api"),
+                ct).ConfigureAwait(false);
+            if (!apply.Succeeded || apply.CurrentRecord is null)
+            {
+                throw new ApiException(new ApiError(
+                    apply.ErrorCode ?? ModuleErrorCodes.UnsandboxedRefused,
+                    apply.ErrorMessage ?? "The unsandboxed grant could not be stored.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["moduleId"] = moduleId,
+                    }));
+            }
+            ModuleInstallReloadObservation reload;
+            try
+            {
+                reload = await _reload(moduleId, replanned.Version, ct).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                var rollbackError = await management.RollbackUnsandboxedGrantAsync(
+                    replanned.ProfileScope,
+                    apply.PreviousRecord,
+                    apply.GrantId,
+                    CancellationToken.None).ConfigureAwait(false);
+                var reason = ApiRedaction.RedactText(exception.Message);
+                var details = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["moduleId"] = moduleId,
+                    ["version"] = replanned.Version,
+                    ["grantId"] = apply.GrantId ?? string.Empty,
+                    ["granted"] = "false",
+                    ["rolledBack"] = rollbackError is null ? "true" : "false",
+                    ["reason"] = reason,
+                };
+                var diagnostic = new ApiDiagnostic(
+                    ModuleErrorCodes.UnsandboxedReloadFailed,
+                    ApiSeverity.Error,
+                    "The unsandboxed grant was rolled back because the daemon generation reload failed.",
+                    Details: details);
+                var reloadDiagnostics = new List<ApiDiagnostic> { diagnostic };
+                if (rollbackError is not null)
+                {
+                    reloadDiagnostics.Add(new ApiDiagnostic(
+                        "module.unsandboxed.rollback-failed",
+                        ApiSeverity.Warning,
+                        rollbackError));
+                }
+                var failed = new ModuleUnsandboxedOutcome(
+                    "grant",
+                    moduleId,
+                    replanned.Version,
+                    Granted: false,
+                    Revoked: false,
+                    GrantId: null,
+                    State: apply.PreviousRecord is null
+                        ? "none"
+                        : ModuleUnsandboxedGrantRecord.Validate(
+                            apply.PreviousRecord,
+                            replanned.ProfileScope,
+                            out _)
+                            ? apply.PreviousRecord.StateForModule(moduleId, DateTimeOffset.UtcNow)
+                            : "invalid",
+                    Changed: false,
+                    Activated: false,
+                    RestartRequired: false,
+                    CatalogGeneration: CurrentCatalogGeneration(),
+                    ReloadDiagnostics: reloadDiagnostics,
+                    Warnings: replanned.Warnings);
+                return new ModuleUnsandboxedExecution(
+                    failed,
+                    new ApiError(ModuleErrorCodes.UnsandboxedReloadFailed, diagnostic.Message, details, reloadDiagnostics));
+            }
+            var observed = reload.Find(moduleId);
+            var activated = observed is not null
+                && string.Equals(observed.Version, replanned.Version, StringComparison.Ordinal)
+                && observed.Healthy;
+            var diagnostics = new List<ApiDiagnostic>
+            {
+                new(
+                    "module.unsandboxed.grant-activated",
+                    ApiSeverity.Info,
+                    $"Unsandboxed grant activated module '{moduleId}' {replanned.Version} in catalog "
+                    + $"generation '{reload.CatalogGeneration}'.",
+                    Details: new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["moduleId"] = moduleId,
+                        ["grantId"] = apply.GrantId ?? string.Empty,
+                        ["generation"] = reload.CatalogGeneration,
+                        ["activated"] = activated ? "true" : "false",
+                    }),
+            };
+            var outcome = new ModuleUnsandboxedOutcome(
+                "grant",
+                moduleId,
+                replanned.Version,
+                Granted: true,
+                Revoked: false,
+                GrantId: apply.GrantId,
+                State: ModuleUnsandboxedGrant.ActiveState,
+                Changed: apply.Changed,
+                Activated: activated,
+                RestartRequired: false,
+                CatalogGeneration: reload.CatalogGeneration,
+                ReloadDiagnostics: diagnostics,
+                Warnings: replanned.Warnings);
+            return new ModuleUnsandboxedExecution(outcome, null);
+        }
+        finally
+        {
+            _mutationGate.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<ModuleUnsandboxedObservation> PlanRevokeAsync(
+        string moduleId, CancellationToken ct = default)
+    {
+        var id = (moduleId ?? string.Empty).Trim();
+        if (id.Length == 0)
+            throw InvalidRequest("'moduleId' is required.");
+        if (!ModuleManagementOperations.IsSafeModuleId(id))
+            throw InvalidRequest($"Module id '{id}' is not a safe module identifier.");
+        var management = new ModuleManagementOperations(
+            _deployment,
+            _services,
+            releaseAuthority: _runtime.ReleaseAuthority);
+        var planned = await management.BuildUnsandboxedPlanCoreAsync(id, true, ct)
+            .ConfigureAwait(false);
+        return ToUnsandboxedObservation(planned.Plan);
+    }
+
+    /// <inheritdoc />
+    public async Task<ModuleUnsandboxedExecution> RevokeAsync(
+        string moduleId,
+        ModuleUnsandboxedObservation observation,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+        await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            var management = new ModuleManagementOperations(
+                _deployment,
+                _services,
+                releaseAuthority: _runtime.ReleaseAuthority);
+            var replanned = (await management.BuildUnsandboxedPlanCoreAsync(
+                    moduleId, true, ct).ConfigureAwait(false)).Plan;
+            if (!string.Equals(replanned.Fingerprint, observation.Fingerprint, StringComparison.Ordinal))
+            {
+                throw new ApiException(new ApiError(
+                    ApiErrorCodes.ConsentPlanMismatch,
+                    "The unsandboxed revocation plan changed before mutation; re-plan and re-consent.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["moduleId"] = moduleId,
+                        ["plannedFingerprint"] = observation.Fingerprint,
+                        ["currentFingerprint"] = replanned.Fingerprint,
+                    }));
+            }
+            if (!replanned.CanApply)
+            {
+                throw new ApiException(new ApiError(
+                    replanned.RefusalCode ?? ModuleErrorCodes.UnsandboxedNoGrant,
+                    replanned.RefusalMessage ?? "The unsandboxed revocation cannot be applied.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["moduleId"] = moduleId,
+                    },
+                    replanned.Diagnostics));
+            }
+            var apply = await management.ApplyUnsandboxedRevokeAsync(
+                replanned,
+                ModuleUnsandboxedGrantRecord.Actor("api"),
+                ct).ConfigureAwait(false);
+            if (!apply.Succeeded || apply.CurrentRecord is null)
+            {
+                throw new ApiException(new ApiError(
+                    apply.ErrorCode ?? ModuleErrorCodes.UnsandboxedNoGrant,
+                    apply.ErrorMessage ?? "The unsandboxed grant could not be revoked.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["moduleId"] = moduleId,
+                    }));
+            }
+            try
+            {
+                var reload = await _reload(moduleId, replanned.Version, ct).ConfigureAwait(false);
+                var diagnostics = new List<ApiDiagnostic>
+                {
+                    new(
+                        "module.unsandboxed.revoked",
+                        ApiSeverity.Info,
+                        $"Unsandboxed grant for module '{moduleId}' was revoked and catalog "
+                        + $"generation '{reload.CatalogGeneration}' was published.",
+                        Details: new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["moduleId"] = moduleId,
+                            ["grantId"] = replanned.GrantId ?? string.Empty,
+                            ["generation"] = reload.CatalogGeneration,
+                        }),
+                };
+                var outcome = new ModuleUnsandboxedOutcome(
+                    "revoke",
+                    moduleId,
+                    replanned.Version,
+                    Granted: false,
+                    Revoked: true,
+                    GrantId: replanned.GrantId,
+                    State: ModuleUnsandboxedGrant.RevokedState,
+                    Changed: apply.Changed,
+                    Activated: false,
+                    RestartRequired: false,
+                    CatalogGeneration: reload.CatalogGeneration,
+                    ReloadDiagnostics: diagnostics,
+                    Warnings: replanned.Warnings);
+                return new ModuleUnsandboxedExecution(outcome, null);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                // Revocation is a durable tombstone; a failed reload never undoes it.
+                var reason = ApiRedaction.RedactText(exception.Message);
+                var details = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["moduleId"] = moduleId,
+                    ["version"] = replanned.Version,
+                    ["grantId"] = replanned.GrantId ?? string.Empty,
+                    ["revoked"] = "true",
+                    ["restartRequired"] = "true",
+                    ["reason"] = reason,
+                };
+                var diagnostic = new ApiDiagnostic(
+                    ModuleErrorCodes.UnsandboxedReloadFailed,
+                    ApiSeverity.Error,
+                    "The unsandboxed grant was revoked durably, but the generation reload failed; "
+                    + "the previous generation stays current until restart.",
+                    Details: details);
+                var outcome = new ModuleUnsandboxedOutcome(
+                    "revoke",
+                    moduleId,
+                    replanned.Version,
+                    Granted: false,
+                    Revoked: true,
+                    GrantId: replanned.GrantId,
+                    State: ModuleUnsandboxedGrant.RevokedState,
+                    Changed: apply.Changed,
+                    Activated: false,
+                    RestartRequired: true,
+                    CatalogGeneration: CurrentCatalogGeneration(),
+                    ReloadDiagnostics: [diagnostic],
+                    Warnings: replanned.Warnings);
+                return new ModuleUnsandboxedExecution(
+                    outcome,
+                    new ApiError(ModuleErrorCodes.UnsandboxedReloadFailed, diagnostic.Message, details, [diagnostic]));
+            }
+        }
+        finally
+        {
+            _mutationGate.Release();
+        }
+    }
+
+    private static ModuleUnsandboxedObservation ToUnsandboxedObservation(ModuleUnsandboxedPlan plan) =>
+        new(
+            plan.Action,
+            plan.ModuleId,
+            plan.Version,
+            plan.CanonicalDescriptorDigest,
+            plan.TreeDigest,
+            plan.PackageSha256,
+            plan.Assembly,
+            plan.Verification,
+            plan.SignerId,
+            plan.SignerSha256,
+            plan.PlatformRid,
+            plan.ProfileScope,
+            plan.Policy,
+            plan.Role,
+            plan.Placement,
+            plan.GrantState,
+            plan.GrantId,
+            plan.GrantExpiresAt,
+            plan.CanApply,
+            plan.RefusalCode,
+            plan.RefusalMessage,
+            plan.Fingerprint,
+            plan.Diagnostics,
+            plan.Warnings,
+            plan.Risks);
 
     private async Task<PlannedInstall> PlanCoreAsync(
         ModuleInstallRequest request,

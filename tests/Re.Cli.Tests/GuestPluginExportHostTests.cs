@@ -341,6 +341,49 @@ public sealed class GuestPluginExportHostTests
     }
 
     [Fact]
+    public async Task LaunchWorkflow_ForwardsArgumentsAndRejectsInvalidBounds()
+    {
+        var workflow = new RecordingLaunchWorkflow();
+        var services = new ModuleServices();
+        services.Provide<ILaunchWorkflow>(workflow);
+        var bridge = CreateBridge(
+            services,
+            grantsJson: """{"schemaVersion":1}""",
+            ownedGames: ["eco:fixture-exports"]);
+
+        var forwarded = JsonSerializer.Serialize(new
+        {
+            request = new ApplicationLaunchRequest(
+                new LaunchTarget("eco:fixture-exports"),
+                AllowLaunch: false,
+                Arguments: ["--windowed", "--name=hello world"]),
+        });
+        var accepted = await Call(bridge, "launch.workflow.launch", forwarded);
+        accepted.Succeeded.Should().BeTrue(accepted.Message);
+        workflow.Calls.Should().ContainSingle()
+            .Which.Arguments.Should().Equal("--windowed", "--name=hello world");
+
+        var target = new LaunchTarget("eco:fixture-exports");
+        foreach (var invalid in new ApplicationLaunchRequest[]
+                 {
+                     new(target, AllowLaunch: true,
+                         Arguments: Enumerable.Range(0, 257).Select(index => $"--{index}").ToArray()),
+                     new(target, AllowLaunch: true, Arguments: [new string('a', 4097)]),
+                     new(target, AllowLaunch: true, Arguments: ["bad\u0001arg"]),
+                     new(target, AllowLaunch: true, Arguments: [null!]),
+                 })
+        {
+            var refused = await Call(
+                bridge,
+                "launch.workflow.launch",
+                JsonSerializer.Serialize(new { request = invalid }));
+            refused.Succeeded.Should().BeFalse();
+            refused.Code.Should().Be("host.invalid-request");
+        }
+        workflow.Calls.Should().HaveCount(1);
+    }
+
+    [Fact]
     public async Task ProcessSessionStart_RequiresConsentValidatesRootsAndOwnsSessions()
     {
         var root = Directory.CreateTempSubdirectory("rook-guest-process-export-").FullName;

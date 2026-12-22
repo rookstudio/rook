@@ -409,7 +409,7 @@ bad=$(source_matches '\b(DaemonRequest|AddDaemonHandler)\b' "$frozen_daemon_cont
 $bad"
 
 step 'process launch sites stay allowlisted'
-process_allow='src/Re\.Daemon\.Client/DaemonProcessLauncher\.cs|src/Re\.LauncherHost/ActiveComposition\.cs|src/Re\.Cli\.App/CaptureProductPlugin\.cs|src/Re\.Cli\.App/ProductUpdateService\.cs|src/Re\.GameKit/ToolRunner\.cs|src/Re\.Kernel/ProcessSupervisor\.cs|src/Re\.Platform\.Local/JavaRuntimeProbe\.cs|src/Re\.Platform\.Local/ProcessSessions\.cs|src/Re\.Platform\.Local/Sandbox/SandboxExecutor\.cs|src/Re\.Platform\.Local/Secrets/SecretToolBackend\.cs'
+process_allow='src/Re\.Daemon\.Client/DaemonProcessLauncher\.cs|src/Re\.LauncherHost/ActiveComposition\.cs|src/Re\.Cli\.App/CaptureProductPlugin\.cs|src/Re\.Cli\.App/ProductUpdateService\.cs|src/Re\.GameKit/ToolRunner\.cs|src/Re\.Kernel/ProcessSupervisor\.cs|src/Re\.Platform\.Local/ExternalHandoff\.cs|src/Re\.Platform\.Local/JavaRuntimeProbe\.cs|src/Re\.Platform\.Local/ProcessSessions\.cs|src/Re\.Platform\.Local/Sandbox/SandboxExecutor\.cs|src/Re\.Platform\.Local/Secrets/SecretToolBackend\.cs'
 bad=$(source_matches 'Process\.Start|ProcessStartInfo' "$process_allow" src)
 [ -z "$bad" ] || fail "Process.Start/ProcessStartInfo must stay in the allowlisted launch sites:
 $bad"

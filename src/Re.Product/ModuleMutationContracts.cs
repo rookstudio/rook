@@ -65,3 +65,68 @@ public interface IModuleMutationSource
         ModuleInstallObservation observation,
         CancellationToken ct = default);
 }
+
+/// <summary>Host-side observation of one unsandboxed grant/revocation preflight. It binds the
+/// exact module identity, digests, signer evidence, host platform, profile scope, placement policy
+/// and grant state; it never carries consent or grants execution by itself.</summary>
+public sealed record ModuleUnsandboxedObservation(
+    string Action,
+    string ModuleId,
+    string Version,
+    string CanonicalDescriptorDigest,
+    string TreeDigest,
+    string PackageSha256,
+    string Assembly,
+    string Verification,
+    string? SignerId,
+    string? SignerSha256,
+    string PlatformRid,
+    string ProfileScope,
+    string PlacementPolicy,
+    string Role,
+    string Placement,
+    string GrantState,
+    string? GrantId,
+    DateTimeOffset? GrantExpiresAt,
+    bool CanApply,
+    string? RefusalCode,
+    string? RefusalMessage,
+    string Fingerprint,
+    IReadOnlyList<ApiDiagnostic> Diagnostics,
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<string> Risks);
+
+/// <summary>Host-side execution result of one planned unsandboxed mutation.</summary>
+public sealed record ModuleUnsandboxedExecution(
+    ModuleUnsandboxedOutcome Outcome,
+    ApiError? Error);
+
+/// <summary>Product-layer seam for planned unsandboxed grant/revocation implemented by the
+/// launcher host over the durable profile-scoped grant store and generation reload. A missing
+/// source fails closed at the typed API with <c>api.capability-unavailable</c>.</summary>
+public interface IModuleUnsandboxedGrantSource
+{
+    /// <summary>Resolves one grant preflight without writing durable state.</summary>
+    Task<ModuleUnsandboxedObservation> PlanGrantAsync(
+        string moduleId, CancellationToken ct = default);
+
+    /// <summary>Re-plans under the host mutation lock and, when still matching
+    /// <paramref name="observation"/>, writes the durable grant and reloads the generation. A
+    /// reload failure rolls the new grant back when practical.</summary>
+    Task<ModuleUnsandboxedExecution> GrantAsync(
+        string moduleId,
+        ModuleUnsandboxedObservation observation,
+        CancellationToken ct = default);
+
+    /// <summary>Resolves one revocation preflight without writing durable state.</summary>
+    Task<ModuleUnsandboxedObservation> PlanRevokeAsync(
+        string moduleId, CancellationToken ct = default);
+
+    /// <summary>Re-plans under the host mutation lock and, when still matching
+    /// <paramref name="observation"/>, writes the durable revocation tombstone and reloads. The
+    /// tombstone remains durable when the reload is deferred or fails.</summary>
+    Task<ModuleUnsandboxedExecution> RevokeAsync(
+        string moduleId,
+        ModuleUnsandboxedObservation observation,
+        CancellationToken ct = default);
+}

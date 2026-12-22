@@ -1,6 +1,7 @@
 type Re.Contracts.Commands.ArgumentAttribute
   ctor(System.String, System.Int32, System.Boolean, System.String)
   property Re.Contracts.Commands.ParamControl Control
+  property Re.Contracts.Commands.ParamEffect Effect
   property System.Boolean Required
   property System.Int32 Position
   property System.String Help

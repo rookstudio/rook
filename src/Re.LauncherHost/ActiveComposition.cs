@@ -63,11 +63,17 @@ internal static class ActiveComposition
             DateTimeOffset.UtcNow,
             runtime.StartupEnrollment,
             runtime.RevocationGate);
+        var placementPolicy = await productSettings
+            .ReadModulePlacementAsync(CancellationToken.None)
+            .ConfigureAwait(false);
         var guestHost = new GuestModuleHost(
             runtime.SandboxModuleDispatcher,
             moduleServices,
             paths,
-            runtime.Prompt);
+            runtime.Prompt,
+            placementPolicy: placementPolicy,
+            unsandboxedGrants: runtime.ModuleUnsandboxedGrants,
+            time: moduleServices.Find<TimeProvider>());
         var modules = runtime.ReleaseInventoryError is null
             ? LauncherModuleLoader.Load(
                 runtime.ModuleDeployment.LoadRoots,
@@ -171,6 +177,7 @@ internal static class ActiveComposition
             new ModuleManagementPlugin(runtime.ModuleDeployment, moduleServices, runtime.StartupRevocations)
             {
                 ReleaseRefusals = modules.ReleaseRefusals,
+                ReleaseAuthority = runtime.ReleaseAuthority,
             },
             TrustLevel.Trusted);
         Add(

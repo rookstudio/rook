@@ -55,6 +55,8 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(QueryModuleRegistryCall), "query-module-registry")]
 [JsonDerivedType(typeof(QueryApplicationInstallTriggersCall), "query-application-install-triggers")]
 [JsonDerivedType(typeof(PlanModuleInstallCall), "plan-module-install")]
+[JsonDerivedType(typeof(PlanModuleUnsandboxedGrantCall), "plan-module-unsandboxed-grant")]
+[JsonDerivedType(typeof(PlanModuleUnsandboxedRevokeCall), "plan-module-unsandboxed-revoke")]
 // Operation starts, each carrying a client-supplied idempotency key.
 [JsonDerivedType(typeof(SelectTargetCall), "select-target")]
 [JsonDerivedType(typeof(CreateTargetCall), "create-target")]
@@ -75,6 +77,8 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(RefreshAccountCall), "refresh-account")]
 [JsonDerivedType(typeof(RemoveAccountCall), "remove-account")]
 [JsonDerivedType(typeof(InstallModuleCall), "install-module")]
+[JsonDerivedType(typeof(GrantModuleUnsandboxedCall), "grant-module-unsandboxed")]
+[JsonDerivedType(typeof(RevokeModuleUnsandboxedCall), "revoke-module-unsandboxed")]
 // Outcome read and stream opens.
 [JsonDerivedType(typeof(GetOperationOutcomeCall), "get-operation-outcome")]
 [JsonDerivedType(typeof(WatchOperationCall), "watch-operation")]
@@ -367,5 +371,25 @@ public sealed record PlanModuleInstallCall(
 /// <summary>Starts a typed module install operation after explicit consent.</summary>
 public sealed record InstallModuleCall(
     [property: JsonRequired] ModuleInstallRequest Request,
+    [property: JsonRequired] ConsentGrant Consent,
+    [property: JsonRequired] string IdempotencyKey) : DaemonCall;
+
+/// <summary>Plans one per-module, per-profile unsandboxed execution grant.</summary>
+public sealed record PlanModuleUnsandboxedGrantCall(
+    [property: JsonRequired] string ModuleId) : DaemonCall;
+
+/// <summary>Starts one planned unsandboxed execution grant after explicit consent.</summary>
+public sealed record GrantModuleUnsandboxedCall(
+    [property: JsonRequired] string ModuleId,
+    [property: JsonRequired] ConsentGrant Consent,
+    [property: JsonRequired] string IdempotencyKey) : DaemonCall;
+
+/// <summary>Plans one durable revocation of an unsandboxed execution grant.</summary>
+public sealed record PlanModuleUnsandboxedRevokeCall(
+    [property: JsonRequired] string ModuleId) : DaemonCall;
+
+/// <summary>Starts one planned unsandboxed execution grant revocation after explicit consent.</summary>
+public sealed record RevokeModuleUnsandboxedCall(
+    [property: JsonRequired] string ModuleId,
     [property: JsonRequired] ConsentGrant Consent,
     [property: JsonRequired] string IdempotencyKey) : DaemonCall;

@@ -5,6 +5,7 @@ using FluentAssertions;
 using Re.Abi;
 using Re.Accounts;
 using Re.Contracts.Commands;
+using Re.GameKit;
 using Re.LauncherHost;
 using Re.Kernel;
 using Re.Module.Sdk;
@@ -63,7 +64,16 @@ public sealed class GuestModuleHostTests
                   "schemaVersion": 1,
                   "state": [{ "name": "data", "maxBytes": 1048576 }],
                   "cache": [{ "name": "scratch", "maxBytes": 1048576 }],
-                  "roots": [{ "name": "fixture-game", "role": "game", "access": "write" }]
+                  "roots": [{ "name": "fixture-game", "role": "game", "access": "write" }],
+                  "origins": [{ "name": "fixture-api", "host": "api.example.com", "pathPrefix": "/v1" }],
+                  "credentials": [{
+                    "name": "fixture-token",
+                    "origins": ["fixture-api"],
+                    "usage": "http",
+                    "header": "Authorization",
+                    "prefix": "Bearer ",
+                    "setting": "RL_FIXTURE_TOKEN"
+                  }]
                 }
                 """);
 
@@ -98,6 +108,8 @@ public sealed class GuestModuleHostTests
             services.Provide<IGameUpdateGate>(new StubUpdateGate());
             services.Provide<IContentUpdateGate>(new StubContentUpdateGate());
             services.Provide<IExternalPlaySessions>(new StubExternalPlays());
+            services.Provide<IExternalHandoff>(new StubExternalHandoff());
+            services.Provide<ISelectedFileAccess>(new StubSelectedFileAccess());
             services.Provide<IProcessQuery>(new StubProcessQuery());
             services.Provide<IAccountDirectory>(new StubAccountDirectory());
             services.Provide<IAccountSessionBroker>(new StubAccountSessionBroker());
@@ -216,7 +228,9 @@ public sealed class GuestModuleHostTests
             bootstrap.GetProperty("moduleId").GetString().Should().Be("fixture");
             bootstrap.GetProperty("availableServices").EnumerateArray()
                 .Select(item => item.GetString())
-                .Should().Contain(["game-launch-gate", "account.directory", "java-runtime-probe", "content-update-gate"]);
+                .Should().Contain([
+                    "game-launch-gate", "account.directory", "java-runtime-probe",
+                    "content-update-gate", "external-handoff", "selected-file"]);
             bootstrap.GetProperty("productPaths").GetProperty("data").GetString()
                 .Should().Be(Path.GetDirectoryName(
                     dispatcher.LastLaunch!.HostWritableRoots[0]));
@@ -244,6 +258,100 @@ public sealed class GuestModuleHostTests
                 .Should().Be(dispatcher.LastLaunch.HostWritableRoots[1]);
             Directory.Exists(dispatcher.LastLaunch.HostWritableRoots[0]).Should().BeTrue();
             Directory.Exists(dispatcher.LastLaunch.HostWritableRoots[1]).Should().BeTrue();
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public void MissingHttpCredentialHostSettingFailsClosedDuringGuestAdmission()
+    {
+        var root = Directory.CreateTempSubdirectory("rook-guest-credential-").FullName;
+        try
+        {
+            var moduleRoot = Path.Combine(root, "modules");
+            var moduleDirectory = Path.Combine(moduleRoot, "fixture");
+            Directory.CreateDirectory(moduleDirectory);
+            File.Copy(
+                Path.Combine(AppContext.BaseDirectory, "Re.Sandbox.Guest.Fixture.dll"),
+                Path.Combine(moduleDirectory, "Re.Sandbox.Guest.Fixture.dll"));
+            File.WriteAllText(Path.Combine(moduleDirectory, "module.json"), """
+                {
+                  "schemaVersion": 5,
+                  "kind": "game",
+                  "contributes": {
+                    "games": [
+                      { "id": "eco:fixture", "name": "Fixture Game", "roots": ["fixture"] },
+                      { "id": "eco:fixture-extra", "name": "Fixture Extra", "roots": ["fixture"] }
+                    ]
+                  },
+                  "distribution": "registry",
+                  "version": "1.0.0",
+                  "id": "fixture",
+                  "assembly": "Re.Sandbox.Guest.Fixture.dll",
+                  "entry": "Re.Sandbox.Guest.Fixture.FixtureModule",
+                  "minHostApi": 5,
+                  "settings": ["fixture.greeting", "RL_FIXTURE_TOKEN"],
+                  "packageFormat": 2
+                }
+                """);
+            File.WriteAllText(Path.Combine(moduleDirectory, "sandbox.grants.json"), """
+                {
+                  "schemaVersion": 1,
+                  "origins": [{ "name": "fixture-api", "host": "api.example.com", "pathPrefix": "/v1" }],
+                  "credentials": [{
+                    "name": "fixture-token",
+                    "origins": ["fixture-api"],
+                    "usage": "http",
+                    "header": "Authorization",
+                    "setting": "RL_FIXTURE_TOKEN"
+                  }]
+                }
+                """);
+
+            var data = Path.Combine(root, "data");
+            var config = Path.Combine(root, "config");
+            var cache = Path.Combine(root, "cache");
+            var runtime = Path.Combine(root, "runtime");
+            var workspace = Directory.CreateDirectory(Path.Combine(root, "workspace")).FullName;
+            foreach (var directory in new[] { data, config, cache, runtime })
+                Directory.CreateDirectory(directory);
+            var paths = new ProductPaths(data, config, cache, runtime);
+            var services = new ModuleServices();
+            services.Provide(new DynamicCommandSourceRegistry());
+            services.Provide(new ModuleOptions(
+                true,
+                null,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["fixture.greeting"] = "hello",
+                }));
+            services.Provide(new KernelWorkspace(workspace));
+            services.Provide<IPlatformEnvironment>(new FakePlatformEnvironment());
+            services.Provide<IPlatformPaths>(new FakePlatformPaths(root));
+            services.Provide<IHostInfo>(new FakeHostInfo(paths, root));
+            services.Provide<IAccountDirectory>(new StubAccountDirectory());
+            services.Provide<IAccountSessionBroker>(new StubAccountSessionBroker());
+
+            var guestHost = new GuestModuleHost(
+                new InProcessGuestDispatcher(),
+                services,
+                paths,
+                grantConsent: new AllowAllGrantConsent());
+            using var loaded = LauncherModuleLoader.Load(
+                moduleRoot,
+                services,
+                authority: null,
+                trustPolicy: ModuleTrustPolicy.Permissive,
+                snapshotCacheRoot: null,
+                guestHost: guestHost);
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error =>
+                error.Contains("RL_FIXTURE_TOKEN", StringComparison.Ordinal),
+                "a declared binding setting with no host value fails closed");
         }
         finally
         {
@@ -311,6 +419,27 @@ public sealed class GuestModuleHostTests
 
         public Task<bool> StopAsync(string sessionId, CancellationToken ct = default) =>
             Task.FromResult(false);
+    }
+
+    private sealed class StubExternalHandoff : IExternalHandoff
+    {
+        public Task<ExternalHandoffResult> HandoffAsync(
+            ExternalHandoffRequest request,
+            CancellationToken ct = default) =>
+            Task.FromResult(new ExternalHandoffResult(false, "stub"));
+    }
+
+    private sealed class StubSelectedFileAccess : ISelectedFileAccess
+    {
+        public Task<StagedSelectedFile> StageInputAsync(
+            SelectedFileStageRequest request,
+            CancellationToken ct = default) =>
+            Task.FromException<StagedSelectedFile>(new NotSupportedException());
+
+        public Task<ExportedSelectedFile> ExportOutputAsync(
+            SelectedFileExportRequest request,
+            CancellationToken ct = default) =>
+            Task.FromException<ExportedSelectedFile>(new NotSupportedException());
     }
 
     private sealed class StubProcessQuery : IProcessQuery

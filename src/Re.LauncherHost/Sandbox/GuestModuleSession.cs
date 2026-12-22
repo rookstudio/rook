@@ -23,7 +23,7 @@ internal sealed class GuestModuleFailure(string code, string message) : InvalidO
 /// <summary>One admitted guest module's host-side execution session. Each operation launches a
 /// fresh confined worker through the supervisor dispatcher; nothing from the guest assembly is
 /// loaded into the launcher process.</summary>
-internal sealed class GuestModuleSession
+internal sealed partial class GuestModuleSession
 {
     internal static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
@@ -98,6 +98,11 @@ internal sealed class GuestModuleSession
             || snapshot.StatusProviders is null
             || snapshot.DoctorProbes is null
             || snapshot.ContentSortProviders is null
+            || snapshot.LaunchExtensions is null
+            || snapshot.ShareGames is null
+            || snapshot.ServerBrowsers is null
+            || snapshot.NetplayGames is null
+            || snapshot.Attachments is null
             || snapshot.RecordedContributions is null
             || snapshot.UnsupportedContributions is null)
         {
@@ -186,6 +191,12 @@ internal sealed class GuestModuleSession
                 }
             }
         }
+        if (GuestExtensionPointValidation.ValidateModule(snapshot.Plugins) is { } moduleError)
+        {
+            throw new GuestModuleFailure(
+                "registration.invalid",
+                $"The guest registration snapshot contract metadata is invalid: {moduleError}");
+        }
 
         var probeIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var probe in snapshot.DoctorProbes)
@@ -234,7 +245,134 @@ internal sealed class GuestModuleSession
             }
         }
 
+        if (snapshot.LaunchExtensions.Count > GuestContributionLimits.MaxLaunchExtensions)
+        {
+            throw new GuestModuleFailure(
+                "registration.invalid",
+                "The guest registration snapshot declares too many launch extensions.");
+        }
+        var launchExtensionIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < snapshot.LaunchExtensions.Count; index++)
+        {
+            var extension = snapshot.LaunchExtensions[index];
+            if (extension is null
+                || extension.Index != index
+                || GuestPluginExportValidation.ValidateLaunchExtensionSummary(extension)
+                    is { } extensionError
+                || !launchExtensionIds.Add(extension.Id))
+            {
+                throw new GuestModuleFailure(
+                    "registration.invalid",
+                    "The guest registration snapshot contains an invalid launch extension descriptor.");
+            }
+        }
+
         var statuses = new Dictionary<string, GameStatus>(StringComparer.Ordinal);
+
+        if (snapshot.ShareGames.Count > GuestContributionLimits.MaxShareGames)
+        {
+            throw new GuestModuleFailure(
+                "registration.invalid",
+                "The guest registration snapshot declares too many share adapters.");
+        }
+        var shareGameIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < snapshot.ShareGames.Count; index++)
+        {
+            var game = snapshot.ShareGames[index];
+            if (game is null
+                || game.Index != index
+                || GuestContributionValidation.ValidateShareGameSummary(game) is { } error
+                || !shareGameIds.Add(game.GameId))
+            {
+                throw new GuestModuleFailure(
+                    "registration.invalid",
+                    "The guest registration snapshot contains an invalid share adapter descriptor.");
+            }
+        }
+
+        if (snapshot.ServerBrowsers.Count > GuestContributionLimits.MaxServerBrowsers)
+        {
+            throw new GuestModuleFailure(
+                "registration.invalid",
+                "The guest registration snapshot declares too many server browsers.");
+        }
+        var serverBrowserIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < snapshot.ServerBrowsers.Count; index++)
+        {
+            var browser = snapshot.ServerBrowsers[index];
+            if (browser is null
+                || browser.Index != index
+                || GuestContributionValidation.ValidateServerBrowserSummary(browser)
+                    is { } error
+                || !serverBrowserIds.Add(browser.GameId))
+            {
+                throw new GuestModuleFailure(
+                    "registration.invalid",
+                    "The guest registration snapshot contains an invalid server browser descriptor.");
+            }
+        }
+
+        if (snapshot.NetplayGames.Count > GuestContributionLimits.MaxNetplayGames)
+        {
+            throw new GuestModuleFailure(
+                "registration.invalid",
+                "The guest registration snapshot declares too many netplay adapters.");
+        }
+        var netplayGameIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < snapshot.NetplayGames.Count; index++)
+        {
+            var game = snapshot.NetplayGames[index];
+            if (game is null
+                || game.Index != index
+                || GuestContributionValidation.ValidateNetplayGameSummary(game)
+                    is { } error
+                || !netplayGameIds.Add(game.GameId))
+            {
+                throw new GuestModuleFailure(
+                    "registration.invalid",
+                    "The guest registration snapshot contains an invalid netplay adapter descriptor.");
+            }
+        }
+
+        if (snapshot.Attachments.Count > GuestContributionLimits.MaxAttachments)
+        {
+            throw new GuestModuleFailure(
+                "registration.invalid",
+                "The guest registration snapshot declares too many plugin attachments.");
+        }
+        var attachmentIndexes = new HashSet<int>();
+        for (var index = 0; index < snapshot.Attachments.Count; index++)
+        {
+            var attachment = snapshot.Attachments[index];
+            if (attachment is null
+                || attachment.Index != index
+                || !attachmentIndexes.Add(attachment.Index)
+                || GuestContributionValidation.ValidateAttachmentSummary(attachment)
+                    is { } error
+                || !pluginIds.Contains(attachment.PluginId))
+            {
+                throw new GuestModuleFailure(
+                    "registration.invalid",
+                    "The guest registration snapshot contains an invalid attachment descriptor.");
+            }
+            var targetsExist = attachment.Kind switch
+            {
+                GuestAttachmentKinds.ShareGame => shareGameIds.Contains(attachment.TargetId!),
+                GuestAttachmentKinds.ServerBrowser =>
+                    serverBrowserIds.Contains(attachment.TargetId!),
+                GuestAttachmentKinds.NetplayGame =>
+                    netplayGameIds.Contains(attachment.TargetId!),
+                GuestAttachmentKinds.Custom => attachment.TargetId is null,
+                _ => false,
+            };
+            if (!targetsExist)
+            {
+                throw new GuestModuleFailure(
+                    "registration.invalid",
+                    "The guest registration snapshot attachment targets an undeclared contribution.");
+            }
+        }
+
         if (value.TryGetProperty("statuses", out var statusList)
             && statusList.ValueKind == JsonValueKind.Array)
         {
@@ -651,6 +789,109 @@ internal sealed class GuestModuleSession
         var fields = DeserializeStrict<List<SettingField>>(reply.Value, "setting fields");
         EnsurePluginExportResult(GuestPluginExportValidation.ValidateSettingFields(fields));
         return fields;
+    }
+
+    /// <summary>Dispatches one fresh confined worker invocation of a guest launch extension's
+    /// <see cref="ILaunchExtension.ExtendAsync"/> phase and validates the returned description.</summary>
+    internal async Task<LaunchDescription> ExtendLaunchExtensionAsync(
+        int launchExtensionIndex,
+        LaunchExtensionContext context,
+        LaunchDescription description,
+        CancellationToken ct)
+    {
+        var reply = await InvokeLaunchExtensionAsync(
+                launchExtensionIndex,
+                "extend",
+                context,
+                description,
+                ct)
+            .ConfigureAwait(false);
+        var extended = DeserializeStrict<LaunchDescription>(reply.Value, "launch description");
+        EnsurePluginExportResult(
+            GuestPluginExportValidation.ValidateLaunchDescription(extended));
+        return extended;
+    }
+
+    /// <summary>Dispatches one fresh confined worker invocation of a guest launch extension's
+    /// effectful <see cref="ILaunchExtension.PrepareAsync"/> phase after explicit approval.</summary>
+    internal async Task PrepareLaunchExtensionAsync(
+        int launchExtensionIndex,
+        LaunchExtensionContext context,
+        LaunchDescription approved,
+        CancellationToken ct)
+    {
+        var reply = await InvokeLaunchExtensionAsync(
+                launchExtensionIndex,
+                "prepare",
+                context,
+                approved,
+                ct)
+            .ConfigureAwait(false);
+        if (reply.Value is not { } value || value.ValueKind != JsonValueKind.True)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                "The guest launch extension prepare result is not true.");
+        }
+    }
+
+    private async Task<GuestHostCallReply> InvokeLaunchExtensionAsync(
+        int launchExtensionIndex,
+        string method,
+        LaunchExtensionContext context,
+        LaunchDescription description,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (launchExtensionIndex < 0
+            || launchExtensionIndex >= GuestContributionLimits.MaxLaunchExtensions)
+        {
+            throw new GuestModuleFailure(
+                "request.invalid",
+                "Guest launch extension index is out of range.");
+        }
+        if (method is not ("extend" or "prepare"))
+            throw new GuestModuleFailure("request.invalid", "Guest launch extension method is invalid.");
+        if (GuestPluginExportValidation.ValidateLaunchExtensionContext(context) is { } contextError)
+            throw new GuestModuleFailure("request.invalid", contextError);
+        if (GuestPluginExportValidation.ValidateLaunchDescription(description) is { } descriptionError)
+            throw new GuestModuleFailure("request.invalid", descriptionError);
+
+        var request = new GuestLaunchExtensionInvocation(
+            launchExtensionIndex,
+            method,
+            context,
+            description);
+        var requestElement = JsonSerializer.SerializeToElement(request, JsonOptions);
+        var spec = JsonSerializer.SerializeToElement(
+            new Dictionary<string, object?>
+            {
+                ["kind"] = "launch-extension",
+                ["request"] = requestElement,
+            },
+            JsonOptions);
+        try
+        {
+            _ = GuestHostReplyCodec.Serialize(new GuestHostCallReply(true, spec));
+        }
+        catch (ArgumentException)
+        {
+            throw new GuestModuleFailure(
+                "request.too-large",
+                "The guest launch extension request exceeds the bounded invocation size.");
+        }
+
+        var terminal = await DispatchAsync(SandboxGuestOperations.Status, spec, ct)
+            .ConfigureAwait(false);
+        var reply = ParseReply(terminal, "launch extension");
+        if (!reply.Ok)
+        {
+            throw new GuestModuleFailure(
+                reply.ErrorCode ?? "launch-extension.failed",
+                reply.ErrorMessage ?? "The guest launch extension failed.");
+        }
+
+        return reply;
     }
 
     private async Task<GuestHostCallReply> InvokePluginExportAsync(
@@ -1867,6 +2108,12 @@ internal sealed class GuestModuleSession
                             "host.replayed",
                             "The guest invocation was already served for this dispatch."));
                     return Task.FromResult(SandboxHostCallOutcome.Success(_invocationEnvelope));
+
+                case "extension.resolve":
+                    return session.HandleExtensionResolveAsync(request.Arguments, ct);
+
+                case "extension.invoke":
+                    return session.HandleExtensionInvokeAsync(request.Arguments, consent, ct);
 
                 default:
                     return session._hostServices.HandleAsync(request, ct, consent);

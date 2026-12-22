@@ -18,7 +18,7 @@ public class CommandDeclarationBuilderTests
 
     [Command("test.sample", Summary = "sample")]
     public sealed record SampleInput(
-        [property: Argument("name")] string Name,
+        [property: Argument("name", Effect = ParamEffect.Write)] string Name,
         [property: Option("--flavor", "-f")] Flavor Flavor,
         [property: Flag("--force", "-x", Effect = ParamEffect.Write)] bool Force,
         [property: Argument("mod")] ModRef Mod,
@@ -42,6 +42,7 @@ public class CommandDeclarationBuilderTests
         name.WireType.Should().Be(WireType.String);
         name.Required.Should().BeTrue();
         name.Position.Should().Be(0);
+        name.Effect.Should().Be(ParamEffect.Write);
 
         var flavor = declaration.Params.Single(p => p.Name == "flavor");
         flavor.Kind.Should().Be(ParamKind.Option);

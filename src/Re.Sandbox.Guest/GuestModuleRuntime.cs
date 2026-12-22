@@ -69,11 +69,21 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     private readonly IReadOnlyList<GuestDoctorProbeSummary> _doctorProbeSummaries;
     private readonly IReadOnlyList<IContentSortProvider> _contentSortProviders;
     private readonly IReadOnlyList<GuestContentSortProviderSummary> _contentSortProviderSummaries;
+    private readonly IReadOnlyList<GuestLaunchExtensionSummary> _launchExtensionSummaries;
+    private readonly IReadOnlyList<IShareGame> _shareGames;
+    private readonly IReadOnlyList<GuestShareGameSummary> _shareGameSummaries;
+    private readonly IReadOnlyList<IServerBrowser> _serverBrowsers;
+    private readonly IReadOnlyList<GuestServerBrowserSummary> _serverBrowserSummaries;
+    private readonly IReadOnlyList<INetplayGame> _netplayGames;
+    private readonly IReadOnlyList<GuestNetplayGameSummary> _netplayGameSummaries;
+    private readonly IReadOnlyList<GuestAttachmentSummary> _attachmentSummaries;
+    private readonly IExecutionContext _executionContext;
     private readonly GuestModuleConfiguration _configuration;
     private readonly PluginHost _host;
     private readonly List<(PluginId Id, IPlugin Plugin)> _plugins;
     private readonly IReadOnlyList<GuestPluginSnapshot> _pluginSnapshots;
     private readonly GuestHostCaller _caller;
+    private readonly GuestExtensionPointRuntime _extensionContracts;
     private readonly TrustLevel _pluginTrust;
     private readonly ILogger _logger;
     private readonly HttpClient _httpClient;
@@ -92,10 +102,20 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         IReadOnlyList<GuestDoctorProbeSummary> doctorProbeSummaries,
         IReadOnlyList<IContentSortProvider> contentSortProviders,
         IReadOnlyList<GuestContentSortProviderSummary> contentSortProviderSummaries,
+        IReadOnlyList<GuestLaunchExtensionSummary> launchExtensionSummaries,
+        IReadOnlyList<IShareGame> shareGames,
+        IReadOnlyList<GuestShareGameSummary> shareGameSummaries,
+        IReadOnlyList<IServerBrowser> serverBrowsers,
+        IReadOnlyList<GuestServerBrowserSummary> serverBrowserSummaries,
+        IReadOnlyList<INetplayGame> netplayGames,
+        IReadOnlyList<GuestNetplayGameSummary> netplayGameSummaries,
+        IReadOnlyList<GuestAttachmentSummary> attachmentSummaries,
+        IExecutionContext executionContext,
         GuestModuleConfiguration configuration,
         PluginHost host,
         IReadOnlyList<GuestPluginSnapshot> pluginSnapshots,
         GuestHostCaller caller,
+        GuestExtensionPointRuntime extensionContracts,
         HttpClient httpClient,
         GuestModuleLoadContext loadContext,
         TrustLevel pluginTrust,
@@ -111,11 +131,21 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         _doctorProbeSummaries = doctorProbeSummaries;
         _contentSortProviders = contentSortProviders;
         _contentSortProviderSummaries = contentSortProviderSummaries;
+        _launchExtensionSummaries = launchExtensionSummaries;
+        _shareGames = shareGames;
+        _shareGameSummaries = shareGameSummaries;
+        _serverBrowsers = serverBrowsers;
+        _serverBrowserSummaries = serverBrowserSummaries;
+        _netplayGames = netplayGames;
+        _netplayGameSummaries = netplayGameSummaries;
+        _attachmentSummaries = attachmentSummaries;
+        _executionContext = executionContext;
         _configuration = configuration;
         _host = host;
         _plugins = configuration.Plugins;
         _pluginSnapshots = pluginSnapshots;
         _caller = caller;
+        _extensionContracts = extensionContracts;
         _httpClient = httpClient;
         _loadContext = loadContext;
         _pluginTrust = pluginTrust;
@@ -124,6 +154,11 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
 
     /// <summary>The module identity loaded from bootstrap.</summary>
     public string ModuleId => _moduleId;
+
+    /// <summary>Resolve/invoke runtime for contract extension points. Guest consumers call host
+    /// broker resolution and invocation over bounded host calls; provider operations run from the
+    /// local worker snapshot.</summary>
+    public IExtensionContractRuntime ExtensionContracts => _extensionContracts;
 
     /// <summary>The command groups the loaded module declares.</summary>
     public IReadOnlyList<ModuleCommandGroup> Groups => _groups;
@@ -290,6 +325,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         }
 
         var caller = new GuestHostCaller(transport);
+        var extensionContracts = new GuestExtensionPointRuntime(caller);
         var store = new GuestStore(config.StateRoot);
         var events = new GuestEvents(logger);
         var jobs = new GuestJobs();
@@ -317,7 +353,12 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         if (services.Find<StoreIntegrationRegistry>() is null)
             services.Provide(storeIntegrations);
         var partyInvites = new PartyInviteRegistry();
-        var serverBrowsers = new ServerBrowserRegistry();
+        var serverBrowsers = services.Find<ServerBrowserRegistry>() ?? new ServerBrowserRegistry();
+        if (services.Find<ServerBrowserRegistry>() is null)
+            services.Provide(serverBrowsers);
+        var netplayGames = services.Find<NetplayGameRegistry>() ?? new NetplayGameRegistry();
+        if (services.Find<NetplayGameRegistry>() is null)
+            services.Provide(netplayGames);
         var dynamicSources = new DynamicCommandSourceRegistry();
         var gameStatuses = new GuestGameStatusRegistry();
 
@@ -393,10 +434,14 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             services.Provide<IContentUpdateGate>(new GuestContentUpdateGate(caller));
         if (config.HasService("launch-workflow"))
             services.Provide<ILaunchWorkflow>(new GuestLaunchWorkflow(caller));
+        if (config.HasService("account-launch-workflow"))
+            services.Provide<IAccountLaunchWorkflow>(new GuestAccountLaunchWorkflow(caller));
         if (config.HasService("reconciliation-workflow"))
             services.Provide<IReconciliationWorkflow>(new GuestReconciliationWorkflow(caller));
         if (config.HasService("external-play-sessions"))
             services.Provide<IExternalPlaySessions>(new GuestExternalPlaySessions(caller));
+        if (config.HasService("external-handoff"))
+            services.Provide<IExternalHandoff>(new GuestExternalHandoff(caller));
         if (config.HasService("account.directory"))
             services.Provide<IAccountDirectory>(new GuestAccountDirectory(caller));
         if (config.HasService("account.session-broker"))
@@ -405,6 +450,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             services.Provide<IAccountSessionFileProjection>(new GuestAccountSessionFileProjection(caller));
         if (config.HasService("import-staging"))
             services.Provide<IImportStaging>(new GuestImportStaging(caller));
+        if (config.HasService("selected-file"))
+            services.Provide<ISelectedFileAccess>(new GuestSelectedFileAccess(caller));
         if (config.HasService("java-runtime-probe"))
         {
             var javaProbe = new GuestJavaRuntimeProbe(caller);
@@ -414,12 +461,13 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         services.Provide(accountProviders);
         services.Provide(contentSortProviders);
         services.Provide(partyInvites);
-        services.Provide(serverBrowsers);
         services.Provide(dynamicSources);
         services.Provide<IGameStatusRegistry>(gameStatuses);
+        services.Provide<IExtensionContractRuntime>(extensionContracts);
 
         var host = new PluginHost(
-            store, events, jobs, secrets, conflictDemand, logger, prompt);
+            store, events, jobs, secrets, conflictDemand, logger, prompt,
+            extensionContracts: extensionContracts);
         host.AddPlugin(GuestVocabularyPlugin.PluginId, new GuestVocabularyPlugin(), TrustLevel.Trusted);
         var origin = new ModuleOrigin(
             config.ModuleId,
@@ -474,6 +522,10 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             contentSortProviderSummaries.Add(new GuestContentSortProviderSummary(index, gameId));
         }
 
+        var launchExtensionSummaries = BuildLaunchExtensionSummaries(
+            config.ModuleId,
+            configuration.LaunchExtensions);
+
         try
         {
             foreach (var (id, plugin) in configuration.Plugins)
@@ -523,6 +575,9 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                 $"Module '{config.ModuleId}' plugin activation failed: {string.Join("; ", failures)}.");
 
         var installedPlugins = host.InstalledPlugins.ToDictionary(plugin => plugin.Id);
+        var hostSnapshot = host.SnapshotRegistration();
+        var localContractPoints = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        var localContractContributions = new List<GuestLocalContractContribution>();
         var pluginSnapshots = new List<GuestPluginSnapshot>(configuration.Plugins.Count);
         var subjectKindContributions = host
             .ExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds)
@@ -532,6 +587,84 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             .Contributions;
         foreach (var (id, _) in configuration.Plugins)
         {
+            var pluginRegistration = hostSnapshot.Plugins
+                .FirstOrDefault(registration => registration.Id == id)
+                ?? throw new GuestModuleLoadException(
+                    $"Module '{config.ModuleId}' has no registration record for plugin '{id.Value}'.");
+
+            var contractPoints = new List<GuestContractPointDeclaration>();
+            foreach (var declared in pluginRegistration.DeclaredExtensionPoints)
+            {
+                if (declared.Contract is null)
+                {
+                    throw new GuestModuleLoadException(
+                        $"guest.legacy-extension-point: module '{config.ModuleId}' plugin "
+                        + $"'{id.Value}' declares legacy CLR extension point '{declared.Id.Value}'; "
+                        + "guest modules must declare contract extension points with bounded JSON "
+                        + "operations.");
+                }
+                if (declared.Operations is null)
+                {
+                    throw new GuestModuleLoadException(
+                        $"Module '{config.ModuleId}' plugin '{id.Value}' declares contract point "
+                        + $"'{declared.Id.Value}' without a bounded operation list.");
+                }
+                var pointDeclaration = new GuestContractPointDeclaration(
+                    declared.Contract.Point.Value,
+                    declared.Contract.Id,
+                    declared.Contract.Version,
+                    declared.Contract.Digest,
+                    [.. declared.Operations],
+                    declared.Policy);
+                if (GuestExtensionPointValidation.ValidatePoint(pointDeclaration) is { } pointError)
+                {
+                    throw new GuestModuleLoadException(
+                        $"Module '{config.ModuleId}' plugin '{id.Value}' declares invalid contract "
+                        + $"point '{declared.Contract.Point.Value}': {pointError}.");
+                }
+                if (!localContractPoints.TryAdd(pointDeclaration.Point, pointDeclaration.Operations))
+                {
+                    throw new GuestModuleLoadException(
+                        $"Module '{config.ModuleId}' declares contract point "
+                        + $"'{pointDeclaration.Point}' more than once.");
+                }
+                contractPoints.Add(pointDeclaration);
+            }
+
+            var contractContributions = new List<GuestContractContribution>();
+            foreach (var contribution in pluginRegistration.StaticContributions)
+            {
+                if (contribution.ContributionType != typeof(ExtensionContractContribution))
+                    continue;
+                if (contribution.IsLazy
+                    || contribution.Value is not ExtensionContractContribution contractContribution)
+                {
+                    throw new GuestModuleLoadException(
+                        $"Module '{config.ModuleId}' plugin '{id.Value}' declares a contract "
+                        + $"contribution on point '{contribution.Point.Value}' that is not a static "
+                        + "bounded descriptor and handler.");
+                }
+                var contributionSummary = new GuestContractContribution(
+                    contribution.Point.Value,
+                    contribution.Meta.Id ?? string.Empty,
+                    contractContribution.Descriptor,
+                    contribution.Meta.Priority,
+                    contribution.Meta.Description);
+                if (GuestExtensionPointValidation.ValidateContribution(contributionSummary)
+                    is { } contributionError)
+                {
+                    throw new GuestModuleLoadException(
+                        $"Module '{config.ModuleId}' plugin '{id.Value}' declares invalid contract "
+                        + $"contribution on '{contribution.Point.Value}': {contributionError}.");
+                }
+                contractContributions.Add(contributionSummary);
+                localContractContributions.Add(new GuestLocalContractContribution(
+                    id.Value,
+                    contribution.Point.Value,
+                    contributionSummary.Key,
+                    contractContribution.Handler));
+            }
+
             var trust = installedPlugins.TryGetValue(id, out var descriptor)
                 ? descriptor.Trust
                 : options.PluginTrust;
@@ -576,14 +709,35 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                 SubjectKinds = kinds,
                 Sources = sources,
                 Exports = exports,
+                ContractPoints = contractPoints,
+                ContractContributions = contractContributions,
             };
             if (GuestPluginExportValidation.ValidatePluginSnapshot(snapshot) is { } validationError)
             {
                 throw new GuestModuleLoadException(
-                    $"Module '{config.ModuleId}' plugin '{id.Value}' has invalid vocabulary or "
-                    + $"export metadata: {validationError}.");
+                    $"Module '{config.ModuleId}' plugin '{id.Value}' has invalid vocabulary, "
+                    + $"contract or export metadata: {validationError}.");
             }
             pluginSnapshots.Add(snapshot);
+        }
+        if (GuestExtensionPointValidation.ValidateModule(pluginSnapshots) is { } moduleError)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' has invalid contract metadata: {moduleError}.");
+        }
+        try
+        {
+            extensionContracts.InitializeLocal(localContractPoints, localContractContributions);
+        }
+        catch (GuestModuleLoadException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' contract snapshot is invalid: {exception.Message}",
+                exception);
         }
 
         var games = new Dictionary<string, IGameStatus>(StringComparer.Ordinal);
@@ -619,6 +773,29 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                 doctorProbes[index].Area));
         }
 
+        var shareGameList = shareGames.Games;
+        var serverBrowserList = serverBrowsers.List();
+        var netplayGameList = netplayGames.Games;
+        var shareGameSummaries = BuildShareGameSummaries(config.ModuleId, shareGameList);
+        var serverBrowserSummaries = BuildServerBrowserSummaries(
+            config.ModuleId,
+            serverBrowserList);
+        var netplayGameSummaries = BuildNetplayGameSummaries(
+            config.ModuleId,
+            netplayGameList);
+        var attachmentSummaries = BuildAttachmentSummaries(
+            config.ModuleId,
+            configuration,
+            shareGameList,
+            serverBrowserList,
+            netplayGameList);
+        var executionContext = new GuestExecutionContext(
+            new PluginId(config.ModuleId),
+            logger,
+            jobs,
+            prompt,
+            new GuestModuleServiceProvider(services));
+
         var groups = module.Groups is null
             ? Array.Empty<ModuleCommandGroup>()
             : [.. module.Groups];
@@ -633,10 +810,20 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             doctorProbeSummaries,
             contentSortProviderList,
             contentSortProviderSummaries,
+            launchExtensionSummaries,
+            shareGameList,
+            shareGameSummaries,
+            serverBrowserList,
+            serverBrowserSummaries,
+            netplayGameList,
+            netplayGameSummaries,
+            attachmentSummaries,
+            executionContext,
             configuration,
             host,
             pluginSnapshots,
             caller,
+            extensionContracts,
             httpClient,
             context,
             options.PluginTrust,
@@ -672,7 +859,301 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             StatusProviders = _statusProviderSummaries,
             DoctorProbes = _doctorProbeSummaries,
             ContentSortProviders = _contentSortProviderSummaries,
+            LaunchExtensions = _launchExtensionSummaries,
+            ShareGames = _shareGameSummaries,
+            ServerBrowsers = _serverBrowserSummaries,
+            NetplayGames = _netplayGameSummaries,
+            Attachments = _attachmentSummaries,
         };
+    }
+
+    private static List<GuestLaunchExtensionSummary> BuildLaunchExtensionSummaries(
+        string moduleId,
+        IReadOnlyList<ILaunchExtension> extensions)
+    {
+        if (extensions.Count > GuestContributionLimits.MaxLaunchExtensions)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{moduleId}' registers more than "
+                + $"{GuestContributionLimits.MaxLaunchExtensions} launch extensions.");
+        }
+        var summaries = new List<GuestLaunchExtensionSummary>(extensions.Count);
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < extensions.Count; index++)
+        {
+            var extension = extensions[index]
+                ?? throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' registered a null launch extension at ordinal {index}.");
+            string id;
+            try
+            {
+                id = extension.Id;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' launch extension metadata at ordinal {index} is invalid: "
+                    + exception.Message,
+                    exception);
+            }
+
+            if (string.IsNullOrWhiteSpace(id)
+                || id.Length > GuestContributionLimits.MaxIdentityLength
+                || GuestJson.HasControl(id))
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' launch extension at ordinal {index} has an invalid id.");
+            }
+            if (!seenIds.Add(id))
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' registers launch extension '{id}' more than once.");
+            }
+            summaries.Add(new GuestLaunchExtensionSummary(index, id));
+        }
+        return summaries;
+    }
+
+    private static List<GuestShareGameSummary> BuildShareGameSummaries(
+        string moduleId,
+        IReadOnlyList<IShareGame> games)
+    {
+        if (games.Count > GuestContributionLimits.MaxShareGames)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{moduleId}' registers more than "
+                + $"{GuestContributionLimits.MaxShareGames} share adapters.");
+        }
+        var summaries = new List<GuestShareGameSummary>(games.Count);
+        for (var index = 0; index < games.Count; index++)
+        {
+            var game = games[index]
+                ?? throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' registered a null share adapter at ordinal {index}.");
+            string gameId;
+            string displayName;
+            GuestSharePayloadContractSummary? contract = null;
+            try
+            {
+                gameId = game.GameId;
+                displayName = game.DisplayName;
+                if (game is IShareGamePayloadContract holder
+                    && holder.PayloadContract is { } payloadContract)
+                {
+                    contract = new GuestSharePayloadContractSummary(
+                        payloadContract.NormalizedReferences,
+                        payloadContract.AcceptedGap);
+                }
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' share adapter metadata at ordinal {index} is invalid: "
+                    + exception.Message,
+                    exception);
+            }
+
+            var summary = new GuestShareGameSummary(index, gameId, displayName, contract);
+            if (GuestContributionValidation.ValidateShareGameSummary(summary) is { } error)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' share adapter descriptor is invalid: {error}");
+            }
+            summaries.Add(summary);
+        }
+        return summaries;
+    }
+
+    private static List<GuestServerBrowserSummary> BuildServerBrowserSummaries(
+        string moduleId,
+        IReadOnlyList<IServerBrowser> browsers)
+    {
+        if (browsers.Count > GuestContributionLimits.MaxServerBrowsers)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{moduleId}' registers more than "
+                + $"{GuestContributionLimits.MaxServerBrowsers} server browsers.");
+        }
+        var summaries = new List<GuestServerBrowserSummary>(browsers.Count);
+        for (var index = 0; index < browsers.Count; index++)
+        {
+            var browser = browsers[index]
+                ?? throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' registered a null server browser at ordinal {index}.");
+            string gameId;
+            bool supportsJoin;
+            try
+            {
+                gameId = browser.GameId;
+                supportsJoin = browser is IServerBrowserJoin;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' server browser metadata at ordinal {index} is invalid: "
+                    + exception.Message,
+                    exception);
+            }
+
+            var summary = new GuestServerBrowserSummary(index, gameId, supportsJoin);
+            if (GuestContributionValidation.ValidateServerBrowserSummary(summary)
+                is { } error)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' server browser descriptor is invalid: {error}");
+            }
+            summaries.Add(summary);
+        }
+        return summaries;
+    }
+
+    private static List<GuestNetplayGameSummary> BuildNetplayGameSummaries(
+        string moduleId,
+        IReadOnlyList<INetplayGame> games)
+    {
+        if (games.Count > GuestContributionLimits.MaxNetplayGames)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{moduleId}' registers more than "
+                + $"{GuestContributionLimits.MaxNetplayGames} netplay adapters.");
+        }
+        var summaries = new List<GuestNetplayGameSummary>(games.Count);
+        for (var index = 0; index < games.Count; index++)
+        {
+            var game = games[index]
+                ?? throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' registered a null netplay adapter at ordinal {index}.");
+            string gameId;
+            try
+            {
+                gameId = game.GameId;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' netplay adapter metadata at ordinal {index} is invalid: "
+                    + exception.Message,
+                    exception);
+            }
+
+            var summary = new GuestNetplayGameSummary(index, gameId);
+            if (GuestContributionValidation.ValidateNetplayGameSummary(summary)
+                is { } error)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' netplay adapter descriptor is invalid: {error}");
+            }
+            summaries.Add(summary);
+        }
+        return summaries;
+    }
+
+    private static List<GuestAttachmentSummary> BuildAttachmentSummaries(
+        string moduleId,
+        GuestModuleConfiguration configuration,
+        IReadOnlyList<IShareGame> shareGames,
+        IReadOnlyList<IServerBrowser> browsers,
+        IReadOnlyList<INetplayGame> netplayGames)
+    {
+        var attachments = configuration.Attachments;
+        if (attachments.Count > GuestContributionLimits.MaxAttachments)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{moduleId}' registers more than "
+                + $"{GuestContributionLimits.MaxAttachments} plugin attachments.");
+        }
+        var pluginIds = configuration.Plugins
+            .Select(plugin => plugin.Id.Value)
+            .ToHashSet(StringComparer.Ordinal);
+        var summaries = new List<GuestAttachmentSummary>(attachments.Count);
+        for (var index = 0; index < attachments.Count; index++)
+        {
+            var (pluginId, attachment) = attachments[index];
+            if (!pluginIds.Contains(pluginId.Value))
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' attachment names plugin '{pluginId.Value}', "
+                    + "which the module did not declare.");
+            }
+            if (attachment is null)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' attachment at ordinal {index} is null.");
+            }
+
+            string kind;
+            string? targetId;
+            try
+            {
+                (kind, targetId) = DescribeAttachment(
+                    attachment,
+                    shareGames,
+                    browsers,
+                    netplayGames);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' attachment metadata at ordinal {index} is invalid: "
+                    + exception.Message,
+                    exception);
+            }
+
+            var summary = new GuestAttachmentSummary(index, pluginId.Value, kind, targetId);
+            if (GuestContributionValidation.ValidateAttachmentSummary(summary) is { } error)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' attachment descriptor is invalid: {error}");
+            }
+            var exists = kind switch
+            {
+                GuestAttachmentKinds.ShareGame => shareGames.Any(
+                    game => string.Equals(game.GameId, targetId, StringComparison.Ordinal)),
+                GuestAttachmentKinds.ServerBrowser => browsers.Any(
+                    browser => string.Equals(browser.GameId, targetId, StringComparison.Ordinal)),
+                GuestAttachmentKinds.NetplayGame => netplayGames.Any(
+                    game => string.Equals(game.GameId, targetId, StringComparison.OrdinalIgnoreCase)),
+                _ => true,
+            };
+            if (!exists)
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{moduleId}' attachment at ordinal {index} targets '"
+                    + $"{targetId}', which is not a registered {kind}.");
+            }
+            summaries.Add(summary);
+        }
+        return summaries;
+    }
+
+    private static (string Kind, string? TargetId) DescribeAttachment(
+        IPluginAttachment attachment,
+        IReadOnlyList<IShareGame> shareGames,
+        IReadOnlyList<IServerBrowser> browsers,
+        IReadOnlyList<INetplayGame> netplayGames)
+    {
+        if (attachment is ProviderRegistration<string, IServerBrowser> browserRegistration)
+        {
+            var browser = browsers.FirstOrDefault(
+                candidate => ReferenceEquals(candidate, browserRegistration.Provider));
+            if (browser is not null)
+                return (GuestAttachmentKinds.ServerBrowser, browser.GameId);
+        }
+        if (attachment is ProviderRegistration<string, INetplayGame> netplayRegistration)
+        {
+            var game = netplayGames.FirstOrDefault(
+                candidate => ReferenceEquals(candidate, netplayRegistration.Provider));
+            if (game is not null)
+                return (GuestAttachmentKinds.NetplayGame, game.GameId);
+        }
+        if (attachment is ProviderRegistration<string, IShareGame> shareRegistration)
+        {
+            var game = shareGames.FirstOrDefault(
+                candidate => ReferenceEquals(candidate, shareRegistration.Provider));
+            if (game is not null)
+                return (GuestAttachmentKinds.ShareGame, game.GameId);
+        }
+        return (GuestAttachmentKinds.Custom, null);
     }
 
     private static bool HasExport<TService>(IServiceProvider services)
@@ -923,6 +1404,182 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return ErrorReply("plugin-export.failed", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes one registered launch extension from a strict request object
+    /// <c>{"index":0,"method":"extend|prepare","context":{...},"description":{...}}</c>.
+    /// <c>extend</c> returns the validated <see cref="LaunchDescription"/>; <c>prepare</c>
+    /// returns <c>true</c> after the effectful preparation phase succeeds.</summary>
+    public async Task<string> InvokeLaunchExtensionJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            GuestLaunchExtensionInvocation invocation;
+            try
+            {
+                using var document = GuestJson.ParseStrict(
+                    requestJson,
+                    GuestHostReplyCodec.MaxRequestBytes,
+                    maxDepth: 32);
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    throw new GuestRequestFailure(
+                        "The launch extension request must be a JSON object.");
+                }
+                if (GuestJson.FindDuplicateProperty(document.RootElement) is not null)
+                {
+                    throw new GuestRequestFailure(
+                        "The launch extension request contains duplicate properties.");
+                }
+                invocation = document.RootElement.Deserialize<GuestLaunchExtensionInvocation>(
+                        GuestJson.StrictOptions)
+                    ?? throw new GuestRequestFailure("The launch extension request is incomplete.");
+            }
+            catch (JsonException)
+            {
+                throw new GuestRequestFailure(
+                    "The launch extension request is not valid strict JSON or has an invalid shape.");
+            }
+
+            if (GuestPluginExportValidation.ValidateLaunchExtensionInvocation(invocation)
+                is { } requestError)
+            {
+                throw new GuestRequestFailure(requestError);
+            }
+            if (invocation.Index >= GuestContributionLimits.MaxLaunchExtensions
+                || invocation.Index >= _configuration.LaunchExtensions.Count)
+            {
+                throw new GuestLaunchExtensionFailure(
+                    "launch-extension.not-found",
+                    $"Launch extension {invocation.Index} is not registered by module '{_moduleId}'.");
+            }
+
+            var extension = _configuration.LaunchExtensions[invocation.Index];
+            JsonElement value;
+            try
+            {
+                if (string.Equals(invocation.Method, "extend", StringComparison.Ordinal))
+                {
+                    LaunchDescription extended;
+                    try
+                    {
+                        extended = await extension
+                            .ExtendAsync(invocation.Context, invocation.Description, ct)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception) when (exception is not OutOfMemoryException)
+                    {
+                        throw new GuestLaunchExtensionFailure(
+                            "launch-extension.failed",
+                            exception.Message);
+                    }
+
+                    if (extended is null)
+                    {
+                        throw new GuestLaunchExtensionFailure(
+                            "launch-extension.failed",
+                            $"Launch extension '{invocation.Index}' returned no launch description.");
+                    }
+
+                    int serializedBytes;
+                    try
+                    {
+                        serializedBytes = JsonSerializer
+                            .SerializeToUtf8Bytes(extended, GuestJson.Options)
+                            .Length;
+                    }
+                    catch (Exception exception) when (
+                        exception is JsonException or NotSupportedException or InvalidOperationException)
+                    {
+                        throw new GuestLaunchExtensionFailure(
+                            "guest.invalid-result",
+                            $"The launch extension result could not be serialized: {exception.Message}");
+                    }
+                    if (serializedBytes > MaxResultBytes)
+                    {
+                        throw new GuestLaunchExtensionFailure(
+                            "result.too-large",
+                            $"Launch extension result exceeds {MaxResultBytes} bytes.");
+                    }
+                    if (GuestPluginExportValidation.ValidateLaunchDescription(extended)
+                        is { } resultError)
+                    {
+                        throw new GuestLaunchExtensionFailure("guest.invalid-result", resultError);
+                    }
+
+                    value = JsonSerializer.SerializeToElement(extended, GuestJson.Options);
+                    EnsureResultSize(value);
+                }
+                else
+                {
+                    try
+                    {
+                        await extension
+                            .PrepareAsync(invocation.Context, invocation.Description, ct)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception) when (exception is not OutOfMemoryException)
+                    {
+                        throw new GuestLaunchExtensionFailure(
+                            "launch-extension.failed",
+                            exception.Message);
+                    }
+
+                    value = JsonSerializer.SerializeToElement(true, GuestJson.Options);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (GuestResultTooLargeException exception)
+            {
+                return ErrorReply("result.too-large", exception.Message);
+            }
+            catch (Exception exception) when (
+                exception is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                return ErrorReply("guest.invalid-result", exception.Message);
+            }
+
+            try
+            {
+                return SuccessReply(value);
+            }
+            catch (ArgumentException)
+            {
+                return ErrorReply(
+                    "result.too-large",
+                    "Launch extension result exceeds the bounded reply size.");
+            }
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (GuestLaunchExtensionFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("launch-extension.failed", exception.Message);
         }
     }
 
@@ -1516,6 +2173,693 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             return ErrorReply("content-sort.failed", exception.Message);
         }
     }
+
+    /// <summary>Invokes the share adapter's <c>ListTargetsAsync</c> from the strict request
+    /// object <c>{"index":n,"gameId":"..."}</c>.</summary>
+    public async Task<string> InvokeShareListTargetsJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var request = ReadContributionRequest<ShareOperationRequest>(
+                requestJson, "Share list-targets", "index", "gameId");
+            var game = ResolveShareGame(request.Index, request.GameId, "Share list-targets");
+            ct.ThrowIfCancellationRequested();
+            var result = await game.ListTargetsAsync(ct).ConfigureAwait(false);
+            return ContributionSuccess(
+                result,
+                () => GuestContributionValidation.ValidateShareLocalTargets(
+                    result as IReadOnlyList<ShareLocalTarget>),
+                "share list-targets");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (ShareException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (GuestContributionFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("share.failed", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes the share adapter's <c>CaptureAsync</c> from the strict request object
+    /// carrying the descriptor identity and a <see cref="ShareCaptureRequest"/>.</summary>
+    public async Task<string> InvokeShareCaptureJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var request = ReadContributionRequest<ShareCaptureOperationRequest>(
+                requestJson, "Share capture", "index", "gameId", "request");
+            if (request.Request is null)
+                throw new GuestRequestFailure("The share capture request is missing.");
+            if (GuestContributionValidation.ValidateShareCaptureRequest(request.Request)
+                is { } invalid)
+            {
+                throw new GuestRequestFailure(invalid);
+            }
+            var game = ResolveShareGame(request.Index, request.GameId, "Share capture");
+            ct.ThrowIfCancellationRequested();
+            var result = await game.CaptureAsync(request.Request, ct).ConfigureAwait(false);
+            return ContributionSuccess(
+                result,
+                () => GuestContributionValidation.ValidateShareCapture(result),
+                "share capture");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (ShareException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (GuestContributionFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("share.failed", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes the share adapter's <c>PreviewAsync</c> from the strict request object
+    /// carrying the descriptor identity and a <see cref="SharePreviewRequest"/>.</summary>
+    public async Task<string> InvokeSharePreviewJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var request = ReadContributionRequest<SharePreviewOperationRequest>(
+                requestJson, "Share preview", "index", "gameId", "request");
+            if (request.Request is null)
+                throw new GuestRequestFailure("The share preview request is missing.");
+            if (GuestContributionValidation.ValidateSharePreviewRequest(request.Request)
+                is { } invalid)
+            {
+                throw new GuestRequestFailure(invalid);
+            }
+            var game = ResolveShareGame(request.Index, request.GameId, "Share preview");
+            ct.ThrowIfCancellationRequested();
+            var result = await game.PreviewAsync(request.Request, ct).ConfigureAwait(false);
+            return ContributionSuccess(
+                result,
+                () => GuestContributionValidation.ValidateSharePreview(result),
+                "share preview");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (ShareException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (GuestContributionFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("share.failed", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes the share adapter's <c>ApplyAsync</c> from the strict request object
+    /// carrying the descriptor identity and a <see cref="ShareApplyRequest"/>.</summary>
+    public async Task<string> InvokeShareApplyJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var request = ReadContributionRequest<ShareApplyOperationRequest>(
+                requestJson, "Share apply", "index", "gameId", "request");
+            if (request.Request is null)
+                throw new GuestRequestFailure("The share apply request is missing.");
+            if (GuestContributionValidation.ValidateShareApplyRequest(request.Request)
+                is { } invalid)
+            {
+                throw new GuestRequestFailure(invalid);
+            }
+            var game = ResolveShareGame(request.Index, request.GameId, "Share apply");
+            ct.ThrowIfCancellationRequested();
+            var result = await game.ApplyAsync(request.Request, ct).ConfigureAwait(false);
+            return ContributionSuccess(
+                result,
+                () => GuestContributionValidation.ValidateShareApplyResult(result),
+                "share apply");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (ShareException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (GuestContributionFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("share.failed", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes the share adapter's <c>FingerprintAsync</c> from the strict request object
+    /// <c>{"index":n,"gameId":"...","localTargetId":"..."}</c>.</summary>
+    public async Task<string> InvokeShareFingerprintJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var request = ReadContributionRequest<ShareFingerprintOperationRequest>(
+                requestJson, "Share fingerprint", "index", "gameId", "localTargetId");
+            if (GuestContributionValidation.ValidateFingerprintTargetId(request.LocalTargetId)
+                is { } invalid)
+            {
+                throw new GuestRequestFailure(invalid);
+            }
+            var game = ResolveShareGame(request.Index, request.GameId, "Share fingerprint");
+            ct.ThrowIfCancellationRequested();
+            var result = await game.FingerprintAsync(request.LocalTargetId!, ct)
+                .ConfigureAwait(false);
+            if (GuestContributionValidation.ValidateShareFingerprint(result) is { } error)
+                throw new GuestContributionFailure("guest.invalid-result", error);
+            return ContributionSuccess(
+                result,
+                () => null,
+                "share fingerprint",
+                allowNull: true);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (ShareException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (GuestContributionFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("share.failed", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes the server browser's <c>ListAsync</c> from the strict request object
+    /// carrying the descriptor identity and a <see cref="ServerBrowserQuery"/>.</summary>
+    public async Task<string> InvokeServerBrowserListJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var request = ReadContributionRequest<ServerBrowserListOperationRequest>(
+                requestJson, "Server browser list", "index", "gameId", "query");
+            if (request.Query is null)
+                throw new GuestRequestFailure("The server browser query is missing.");
+            if (GuestContributionValidation.ValidateServerBrowserQuery(request.Query)
+                is { } invalid)
+            {
+                throw new GuestRequestFailure(invalid);
+            }
+            var browser = ResolveServerBrowser(
+                request.Index, request.GameId, "Server browser list");
+            ct.ThrowIfCancellationRequested();
+            var result = await browser.ListAsync(request.Query, ct).ConfigureAwait(false);
+            return ContributionSuccess(
+                result,
+                () => GuestContributionValidation.ValidateServerBrowserList(result),
+                "server browser list");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (ServerBrowserException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (GuestContributionFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("servers.failed", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes the optional server join resolver's <c>ResolveJoinAsync</c> from the
+    /// strict request object carrying the descriptor identity and a
+    /// <see cref="ServerBrowserJoinRequest"/>.</summary>
+    public async Task<string> InvokeServerBrowserResolveJoinJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var request = ReadContributionRequest<ServerBrowserJoinOperationRequest>(
+                requestJson, "Server browser join", "index", "gameId", "request");
+            if (request.Request is null)
+                throw new GuestRequestFailure("The server browser join request is missing.");
+            if (GuestContributionValidation.ValidateServerBrowserJoinRequest(request.Request)
+                is { } invalid)
+            {
+                throw new GuestRequestFailure(invalid);
+            }
+            var browser = ResolveServerBrowser(
+                request.Index, request.GameId, "Server browser join");
+            if (browser is not IServerBrowserJoin join)
+            {
+                throw new GuestContributionFailure(
+                    ServerBrowserErrorCodes.JoinUnavailable,
+                    $"Server browser '{request.GameId}' cannot resolve a server join command.");
+            }
+            ct.ThrowIfCancellationRequested();
+            var result = await join.ResolveJoinAsync(request.Request, ct).ConfigureAwait(false);
+            return ContributionSuccess(
+                result,
+                () => GuestContributionValidation.ValidateLauncherServerJoin(result),
+                "server browser join");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (ServerBrowserException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (GuestContributionFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("servers.join-refused", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes the netplay adapter's <c>DiscoverHostAsync</c> from the strict request
+    /// object <c>{"index":n,"gameId":"..."}</c>.</summary>
+    public async Task<string> InvokeNetplayDiscoverHostJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var request = ReadContributionRequest<NetplayDiscoverOperationRequest>(
+                requestJson, "Netplay discover", "index", "gameId");
+            var game = ResolveNetplayGame(request.Index, request.GameId, "Netplay discover");
+            ct.ThrowIfCancellationRequested();
+            var result = await game.DiscoverHostAsync(ct).ConfigureAwait(false);
+            if (GuestContributionValidation.ValidateNetplayHostEndpoint(result) is { } error)
+                throw new GuestContributionFailure("guest.invalid-result", error);
+            return ContributionSuccess(
+                result,
+                () => null,
+                "netplay discover",
+                allowNull: true);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (GuestContributionFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("netplay.failed", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes the netplay adapter's <c>LaunchJoinAsync</c> from the strict request
+    /// object carrying the descriptor identity plus bounded instance, host and port inputs. The
+    /// adapter receives a real guest <see cref="IExecutionContext"/> bound to the guest services
+    /// and prompt; host process consent is supplied only by the host-owned netplay launch proxy.</summary>
+    public async Task<string> InvokeNetplayLaunchJoinJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var request = ReadContributionRequest<NetplayLaunchOperationRequest>(
+                requestJson,
+                "Netplay launch-join",
+                "index",
+                "gameId",
+                "host",
+                "port");
+            if (GuestContributionValidation.ValidateNetplayLaunchInputs(
+                    request.Instance, request.Host, request.Port) is { } invalid)
+            {
+                throw new GuestRequestFailure(invalid);
+            }
+            var game = ResolveNetplayGame(
+                request.Index, request.GameId, "Netplay launch-join");
+            ct.ThrowIfCancellationRequested();
+            var result = await game.LaunchJoinAsync(
+                    request.Instance,
+                    request.Host!,
+                    request.Port,
+                    _executionContext,
+                    ct)
+                .ConfigureAwait(false);
+            return ContributionSuccess(
+                result,
+                () => GuestContributionValidation.ValidateNetplayJoinResult(result),
+                "netplay launch-join");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (GuestContributionFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("netplay.failed", exception.Message);
+        }
+    }
+
+    /// <summary>Runs a guest attachment's <c>Suspend</c> or <c>Resume</c> lifecycle method by
+    /// ordinal and returns the attachment's declared suspended state.</summary>
+    public Task<string> InvokeAttachmentSuspendJsonAsync(
+        string requestJson,
+        CancellationToken ct = default) =>
+        InvokeAttachmentLifecycleAsync(requestJson, suspend: true, ct);
+
+    /// <summary>Runs a guest attachment's <c>Resume</c> lifecycle method by ordinal.</summary>
+    public Task<string> InvokeAttachmentResumeJsonAsync(
+        string requestJson,
+        CancellationToken ct = default) =>
+        InvokeAttachmentLifecycleAsync(requestJson, suspend: false, ct);
+
+    private Task<string> InvokeAttachmentLifecycleAsync(
+        string requestJson,
+        bool suspend,
+        CancellationToken ct)
+    {
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            var request = ReadContributionRequest<AttachmentOperationRequest>(
+                requestJson,
+                suspend ? "Attachment suspend" : "Attachment resume",
+                "index",
+                "pluginId");
+            var attachment = ResolveAttachment(
+                request.Index,
+                request.PluginId,
+                suspend ? "Attachment suspend" : "Attachment resume");
+            if (suspend)
+                attachment.Suspend();
+            else
+                attachment.Resume();
+            return Task.FromResult(ContributionSuccess(
+                attachment.IsSuspended,
+                () => null,
+                suspend ? "attachment suspend" : "attachment resume"));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return Task.FromResult(ErrorReply("request.invalid", failure.Message));
+        }
+        catch (GuestContributionFailure failure)
+        {
+            return Task.FromResult(ErrorReply(failure.Code, failure.Message));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return Task.FromResult(ErrorReply("attachment.failed", exception.Message));
+        }
+    }
+
+    private IShareGame ResolveShareGame(int index, string? gameId, string subject)
+    {
+        if (index < 0 || index >= _shareGames.Count)
+        {
+            throw new GuestRequestFailure(
+                $"{subject} share adapter index is out of range.");
+        }
+        if (!string.Equals(gameId, _shareGameSummaries[index].GameId, StringComparison.Ordinal))
+        {
+            throw new GuestRequestFailure(
+                $"{subject} share adapter identity does not match the registration snapshot.");
+        }
+        return _shareGames[index];
+    }
+
+    private IServerBrowser ResolveServerBrowser(int index, string? gameId, string subject)
+    {
+        if (index < 0 || index >= _serverBrowsers.Count)
+        {
+            throw new GuestRequestFailure(
+                $"{subject} server browser index is out of range.");
+        }
+        if (!string.Equals(gameId, _serverBrowserSummaries[index].GameId, StringComparison.Ordinal))
+        {
+            throw new GuestRequestFailure(
+                $"{subject} server browser identity does not match the registration snapshot.");
+        }
+        return _serverBrowsers[index];
+    }
+
+    private INetplayGame ResolveNetplayGame(int index, string? gameId, string subject)
+    {
+        if (index < 0 || index >= _netplayGames.Count)
+        {
+            throw new GuestRequestFailure(
+                $"{subject} netplay adapter index is out of range.");
+        }
+        if (!string.Equals(
+                gameId,
+                _netplayGameSummaries[index].GameId,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new GuestRequestFailure(
+                $"{subject} netplay adapter identity does not match the registration snapshot.");
+        }
+        return _netplayGames[index];
+    }
+
+    private IPluginAttachment ResolveAttachment(int index, string? pluginId, string subject)
+    {
+        if (index < 0 || index >= _configuration.Attachments.Count)
+        {
+            throw new GuestRequestFailure($"{subject} attachment index is out of range.");
+        }
+        var (expectedPluginId, attachment) = _configuration.Attachments[index];
+        if (attachment is null)
+            throw new GuestRequestFailure($"{subject} attachment is no longer registered.");
+        if (!string.Equals(pluginId, expectedPluginId.Value, StringComparison.Ordinal))
+        {
+            throw new GuestRequestFailure(
+                $"{subject} attachment owner does not match the registration snapshot.");
+        }
+        return attachment;
+    }
+
+    private static T ReadContributionRequest<T>(
+        string requestJson,
+        string subject,
+        params string[] requiredFields)
+        where T : class
+    {
+        JsonDocument document;
+        try
+        {
+            document = GuestJson.ParseStrict(
+                requestJson,
+                GuestContributionLimits.MaxContributionRequestBytes,
+                maxDepth: 32);
+        }
+        catch (JsonException)
+        {
+            throw new GuestRequestFailure(
+                $"{subject} request is not valid strict JSON or exceeds the bounded size.");
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || GuestJson.FindDuplicateProperty(root) is not null)
+            {
+                throw new GuestRequestFailure(
+                    $"{subject} request must be a JSON object without duplicate fields.");
+            }
+            foreach (var requiredField in requiredFields)
+            {
+                if (!root.TryGetProperty(requiredField, out _))
+                {
+                    throw new GuestRequestFailure(
+                        $"{subject} request requires '{requiredField}'.");
+                }
+            }
+            if (!GuestContributionValidation.TryDeserializeStrict<T>(
+                    root,
+                    out var value,
+                    out var error))
+            {
+                throw new GuestRequestFailure(
+                    $"{subject} request has an invalid shape: {error}");
+            }
+            return value!;
+        }
+    }
+
+    private static string ContributionSuccess(
+        object? result,
+        Func<string?> validate,
+        string label,
+        bool allowNull = false)
+    {
+        if (result is null && !allowNull)
+        {
+            throw new GuestContributionFailure(
+                "guest.invalid-result",
+                $"The guest {label} returned no result.");
+        }
+        if (result is not null && validate() is { } error)
+            throw new GuestContributionFailure("guest.invalid-result", error);
+
+        JsonElement value;
+        try
+        {
+            value = result is null
+                ? JsonSerializer.SerializeToElement<object?>(null, GuestJson.Options)
+                : JsonSerializer.SerializeToElement(result, result.GetType(), GuestJson.Options);
+            EnsureResultSize(value);
+        }
+        catch (GuestResultTooLargeException exception)
+        {
+            return ErrorReply("result.too-large", exception.Message);
+        }
+        catch (Exception exception) when (
+            exception is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            return ErrorReply("result.serialization-failed", exception.Message);
+        }
+
+        try
+        {
+            return SuccessReply(value);
+        }
+        catch (ArgumentException)
+        {
+            return ErrorReply(
+                "result.too-large",
+                $"The guest {label} result exceeds the bounded reply size.");
+        }
+    }
+
+    private sealed record ShareOperationRequest(int Index, string? GameId);
+
+    private sealed record ShareFingerprintOperationRequest(
+        int Index,
+        string? GameId,
+        string? LocalTargetId);
+
+    private sealed record ShareCaptureOperationRequest(
+        int Index,
+        string? GameId,
+        ShareCaptureRequest? Request);
+
+    private sealed record SharePreviewOperationRequest(
+        int Index,
+        string? GameId,
+        SharePreviewRequest? Request);
+
+    private sealed record ShareApplyOperationRequest(
+        int Index,
+        string? GameId,
+        ShareApplyRequest? Request);
+
+    private sealed record ServerBrowserListOperationRequest(
+        int Index,
+        string? GameId,
+        ServerBrowserQuery? Query);
+
+    private sealed record ServerBrowserJoinOperationRequest(
+        int Index,
+        string? GameId,
+        ServerBrowserJoinRequest? Request);
+
+    private sealed record NetplayDiscoverOperationRequest(int Index, string? GameId);
+
+    private sealed record NetplayLaunchOperationRequest(
+        int Index,
+        string? GameId,
+        string? Instance,
+        string? Host,
+        int Port);
+
+    private sealed record AttachmentOperationRequest(int Index, string? PluginId);
 
     private static (int ProviderIndex, ContentSortProviderRequest Request) ParseContentSortRequest(
         string requestJson)
@@ -2122,6 +3466,70 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return ErrorReply("game.capability-failed", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes one local contract provider contribution from the strict worker request
+    /// object <c>{"pluginId":"...","point":"...","contributionKey":"...","operation":"...",
+    /// "request":{...}}</c>. The handler runs only from the worker's own Configure-time snapshot;
+    /// input and output are validated as bounded strict JSON.</summary>
+    public async Task<string> InvokeExtensionOperationJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        if (GuestExtensionPointJson.TryParse<GuestExtensionOperationWorkerRequest>(
+                requestJson,
+                GuestHostReplyCodec.MaxRequestBytes,
+                out var parseError) is not { } request
+            || string.IsNullOrWhiteSpace(request.PluginId)
+            || string.IsNullOrWhiteSpace(request.Point)
+            || string.IsNullOrWhiteSpace(request.ContributionKey)
+            || string.IsNullOrWhiteSpace(request.Operation)
+            || request.Request.ValueKind == JsonValueKind.Undefined)
+        {
+            return ErrorReply(
+                "request.invalid",
+                parseError ?? "The extension operation request is invalid.");
+        }
+
+        try
+        {
+            var reply = await _extensionContracts.InvokeLocalOperationAsync(request, ct)
+                .ConfigureAwait(false);
+            if (!reply.Ok)
+            {
+                return ErrorReply(
+                    reply.ErrorCode ?? "extension.failed",
+                    reply.ErrorMessage ?? "The guest contract contribution refused the operation.");
+            }
+            if (GuestExtensionPointJson.TryParseStrictElement(
+                    reply.Value,
+                    ExtensionContractRules.MaxReplyBytes,
+                    out var replyError) is not { } value
+                || value.ValueKind == JsonValueKind.Null)
+            {
+                return ErrorReply(
+                    "extension.reply-invalid",
+                    replyError ?? "The guest contract contribution returned a null JSON reply.");
+            }
+            try
+            {
+                return SuccessReply(value);
+            }
+            catch (ArgumentException)
+            {
+                return ErrorReply(
+                    "extension.reply-too-large",
+                    "The guest contract contribution reply exceeds the bounded reply size.");
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("extension.failed", exception.Message);
         }
     }
 
@@ -3439,6 +4847,16 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     }
 
     private sealed class GuestPluginExportFailure(string code, string message) : Exception(message)
+    {
+        public string Code { get; } = code;
+    }
+
+    private sealed class GuestLaunchExtensionFailure(string code, string message) : Exception(message)
+    {
+        public string Code { get; } = code;
+    }
+
+    private sealed class GuestContributionFailure(string code, string message) : Exception(message)
     {
         public string Code { get; } = code;
     }

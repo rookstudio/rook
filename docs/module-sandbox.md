@@ -1,6 +1,6 @@
 # Module isolation and trust
 
-Status: implemented for Linux x86-64 guest placement; Windows/macOS guest isolation and universal contribution forwarding remain open; residual gaps in [known-gaps.md](known-gaps.md) · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
+Status: implemented for Linux x86-64 guest placement; generic guest seams (including host-held `usage: http` credential headers and `IAccountLaunchWorkflow`), contract extension points and a CLI/API per-module unsandboxed opt-in are implemented; Windows/macOS guest isolation, desktop UI for unsandboxed grants and residual gaps remain open; see [known-gaps.md](known-gaps.md) · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
 
 [ADR 0002](adr/0002-module-isolation.md) and the [product ADR index](adr/README.md) define the
 decisions. [Vocabulary](../CONTEXT.md)
@@ -10,19 +10,79 @@ status below for what is wired today and what remains a requirement.
 
 ## Implementation status
 
-The Linux x86-64 guest runtime is wired into launcher startup and daemon generations. Registry
-modules carrying `sandbox.grants.json` are dispatched as fresh confined workers through the
-release-owned native helper and `Re.Sandbox.ModuleWorker`; bundled release members and approved
-official add-ons without grants run in-process; guest placement on unqualified platforms or with
-missing controls refuses with `sandbox.unavailable` and never falls back in-process. Implemented
-pieces include noun-scoped grants with per-profile fingerprint approval, the host-call service
-bridge and capability proxies, bounded HTTP streaming, host-derived per-dispatch path/process
-consent, confined command-mode process sessions, host-owned account session-file projection, import
-staging, host-proxied Java home inspection and an atomic guest store. Deliberately open or limited:
-no in-flight storage/filesystem quota (post-dispatch budget checks only), no universal contribution
-forwarding, no migration of legacy in-process SQLite module state, no background grant/refresh
-scheduler, and no Windows/macOS qualification. Unsupported guest contributions are recorded and
-left unavailable; see [known-gaps.md](known-gaps.md) for the operator-facing list.
+The Linux x86-64 guest runtime is wired into launcher startup and daemon generations. Every game
+module — official and third-party — uses one authoring and integration model: declarative
+commands and descriptors plus typed host-owned capabilities and operations, and the same code must
+pass guest-runtime registration and acceptance. Official status changes admission, trust and
+placement only, never the module API surface; in-process official execution is a host placement
+adapter, not a second module model ([ADR 0009](adr/0009-unified-game-module-contract.md)).
+
+Host placement is policy, not a module choice (`modules.placement`, overridden by
+`RL_MODULE_PLACEMENT`):
+
+| Value | Behavior |
+|---|---|
+| `official-guest` (default) | Official modules with grants are placed in the guest when the guest runtime is available; otherwise official modules run in-process; an explicit per-module unsandboxed grant overrides guest placement for that exact module identity. |
+| `official-in-process` | Official modules run trusted in-process even with grants (fast path); a valid per-module unsandboxed grant also authorizes an eligible publisher/third-party registry module in-process. |
+| `force-guest` | Emergency/strict: all official and publisher-registry modules must run in the guest; packages without grants are refused with no in-process fallback; every unsandboxed grant is ignored. |
+
+Publisher/third-party registry modules are guest-only by default; an explicit per-module
+unsandboxed grant is the sole exception outside `force-guest`. Protected release members stay
+in-process and are not grant-eligible. Guest placement is qualified on Linux x86-64 only. On
+platforms without a guest runtime (Windows/macOS), `official-guest` resolves admitted official
+add-ons in-process, while publisher/third-party modules require a valid unsandboxed grant or are
+refused with `module.placement.guest-unavailable`; `force-guest` refuses grants-bearing modules
+with no in-process fallback. Missing guest controls on Linux still fail closed
+(`sandbox.unavailable`). Policy is host-owned; no module or guest can toggle placement, and changes
+apply on startup or the next generation, never per invocation.
+
+The dangerous per-module unsandboxed opt-in is implemented in the backend, CLI and typed API:
+`rl module unsandboxed plan|grant|revoke` and `IModulesApi.Plan/Grant/RevokeModuleUnsandboxed*`.
+The grant is profile-scoped and durable in the product store, bound to the exact module
+id/version/descriptor/tree/package digest/verification/signer/platform/profile; any change
+invalidates it. Grant requires a reviewed plan hash plus explicit confirmation (`--yes`; API
+`ConsentGrant` with `Write` + `Execute`). `force-guest` ignores all grants and fails closed;
+malformed store rows fail closed; there is no automatic fallback on guest failure; revocation keeps
+a durable audited tombstone. `module list/show/audit` show grant state and warnings. Desktop UI
+wiring is not yet implemented. An unsandboxed in-process module has the launcher user's full rights;
+a signature is admission control, not a sandbox.
+
+Guest modules are dispatched as fresh confined workers through the release-owned native helper and
+`Re.Sandbox.ModuleWorker`; privileged effects (launch/process, content deploy, accounts/session
+material, HTTP and selected files) stay host-owned for both placements. Platforms without a guest
+runtime resolve placement before dispatch as above; missing controls on Linux refuse with
+`sandbox.unavailable` and never fall back in-process. Official packages are accepted with or without a signed `sandbox.grants.json`
+(grants is a capability declaration, not a placement mode). Official packages without grants are
+accepted in transition (in-process only, not force-guest eligible), but all new or migrated official
+games must ship signed grants and pass guest acceptance; CI exercises both placements for
+grants-bearing official games. Sunrise, SS14, the HoYo family (Genshin, Honkai, HSR, ZZZ), RimWorld,
+Terraria, Minecraft, Hytale and DRG carry signed grants and guest tests. DRG's required `drg-codec`
+pak codec is a host-trusted component inside the single `drg` package (`components.json`) reached
+through the generic contract lane and `ExtensionOperationScope`; `force-guest` refuses/skips it, so
+DRG pak operations fail closed there while the main guest module still loads. `drg-mint` is an
+independent optional package contributing through `drg/integration@2` without modifying DRG source.
+The official `accounts.hytale` and `accounts.ss14` account providers are host-trusted components
+inside the single `hytale` and `ss14` game packages (`components.json`), not separate add-ons;
+they are skipped under `force-guest` and account providers are not a guest contribution. Implemented pieces include noun-scoped grants with
+per-profile fingerprint approval, the host-call service bridge and capability proxies, bounded HTTP
+streaming, host-derived per-dispatch path/process consent, confined command-mode process sessions,
+host-owned account session-file projection, import staging, host-proxied Java home inspection, an
+atomic guest store, request-carried launch `Arguments`, generic `IExternalHandoff`,
+`ISelectedFileAccess`, host-resolved HTTP credential grants (`usage: http` header injection per
+request/redirect hop), the generic host-owned account launch-material seam
+(`IAccountLaunchWorkflow`), forwarded share/server-browser(+join)/netplay/attachment/launch-extension
+contributions, and the generic bounded-JSON contract extension-point lane. Deliberately open or
+limited: no in-flight storage/filesystem quota (post-dispatch budget checks only), no legacy SQLite
+state migration, no background grant/refresh scheduler, no Windows/macOS qualification, large share
+payloads over the 64 KiB worker envelope fail closed, host share apply that needs process consent
+has a dispatch-consent gap, legacy CLR generic extension points are rejected for guests
+(`guest.legacy-extension-point`), no ContractGen v2 generated schema validation for the extension-
+point lane, selected-file CLI paths must be fully qualified, `sandbox.grants.json` credential grants
+with `usage: launch` or `usage: tool` are still unsupported (no injection path), guest direct
+`IAccountSessionBroker` material/token calls remain refused, and desktop UI for unsandboxed grants
+is pending. Unsupported guest contributions (`accountProvider`, `storeIntegration`,
+`daemonHandler`) are recorded and left unavailable; see
+[known-gaps.md](known-gaps.md) for the operator-facing list.
 
 **Installing a package must never execute it.** Listing a command must be safe even if its handler
 would immediately read the user's home, impersonate the daemon or exit the process. Calling it must
@@ -39,7 +99,7 @@ as modules. A release member is eligible for privileged execution only when its 
 | Existing path | Risk | Replacement |
 |---|---|---|
 | [ModuleManagementOperations](../src/Re.Modules/Management/ModuleManagementOperations.cs) validates staged packages through the data-only inspector (`ModulePackageInspector`) for install, update, rollback, verify and registry paths | Data-only mutation holds; active commands still compose the full trusted host; passive reads cover help, module list/show/audit/schema, library list/show, status, cache status, completion scripts and snapshot queries. Module list/show/audit now read the catalog-bound inventory projection (no package-root scan); quick first-50 `module list` p95 passes, while `module audit` grows at large scale and `--help` with the full snapshot misses its 100 ms budget pending CLI rewrite | Keep one data-only inspector shared with startup, catalog generation and registry checks; finish passive scale evidence and shrink active composition |
-| [LauncherModuleLoader](../src/Re.Modules/LauncherModuleLoader.cs) builds one resolver over admitted paths before constructing entries and calling Configure | Filtering callbacks leaves dependency resolution and initializers exposed | Partition before identity caching, conflict resolution or any CLR probing. Only release members reach the host resolver |
+| [LauncherModuleLoader](../src/Re.Modules/LauncherModuleLoader.cs) builds one resolver over admitted paths before constructing entries and calling Configure | Filtering callbacks leaves dependency resolution and initializers exposed | Partition before identity caching, conflict resolution or any CLR probing. Only host-placed in-process modules (protected release members and policy-selected official modules) reach the host resolver |
 | [LauncherHost](../src/Re.LauncherHost/LauncherHost.cs) loads modules on startup and daemon reload, builds the host before serving isolated commands | Command routing covers only part of execution | Share a catalog and supervisor; passive module list/show/audit now read the catalog-bound inventory snapshot; help snapshot remains a known CLI cost awaiting rewrite |
 | [Builder and services](../src/Re.Module.Contracts/ModuleContracts.cs), [command scanning](../src/Re.Module.Contracts/CommandRegistration.cs) and plugin activation pass live objects | Settings filtering and service forks cannot constrain arbitrary code | Generate descriptors at build time. Register host-owned adapters only |
 | [PlatformTrust](../src/Re.Cli/PlatformTrust.cs) and point minimum trust restrict contributions | A signature level says nothing about a particular effect | Keep contribution eligibility separate from execution and authority |
@@ -77,7 +137,8 @@ as the user as equally powerful. Confining its module cannot protect the host fr
 | Refused | Invalid, ambiguous, revoked, stale beyond policy, legacy executable or missing required evidence | None, inert diagnostic only | None |
 | Passive | Closed data schema with a bounded interpreter and accepted origin | Host reads validated values only | No independent effects |
 | Local guest | Explicit local developer import in a separate disposable profile, unsigned or self-signed | Confined guest | Supplied fixtures and pure computation |
-| Publisher guest | Verified publisher for this namespace and package, including official registry installs | Confined guest | Public invocation input and bounded result |
+| Publisher guest | Verified publisher for this namespace and package, including third-party registry installs | Confined guest by default; explicit profile-scoped unsandboxed grant outside `force-guest` is the dangerous in-process exception | Public invocation input and bounded result; full launcher privileges when explicitly unsandboxed |
+| Official add-on | Exact signed official-addon snapshot approval | In-process under `official-in-process`; confined guest under `official-guest` with grants or `force-guest`; in-process transition without grants | Full launcher privileges when in-process; public input and bounded result in guest |
 | Release member | Exact match against the launcher's protected release inventory, authorized for host execution | In-process | Full launcher privileges |
 
 Apply refusal first. The inspector assigns the origin from the verified installation transaction.
@@ -85,6 +146,16 @@ Classify origin, payload kind and authorized release role independently. A verif
 ship passive data or an ordinary publisher guest. Explicitly record each role in its inventory.
 Check the designated role before placement. A mismatching or missing release entry is refused,
 including an attempted downgrade from host to guest. Apply publisher checks to shipped guests.
+
+Placement is a separate host policy decision after admission. Official modules are admitted through
+the protected release inventory or the signed official-addon snapshot, then placed by
+`modules.placement`; a grants-bearing official package can run in-process under
+`official-in-process` or in the guest under `official-guest`/`force-guest` with the same
+descriptors and host-owned privileged operations. Publisher/third-party registry modules are
+guest-only by default; the explicit per-module unsandboxed grant is the dangerous exception outside
+`force-guest` (backend/CLI/API; desktop UI pending), while `force-guest` ignores every grant and
+fails closed. In-process official code remains trusted and can technically bypass API conventions;
+the guest placement is the enforced boundary.
 
 A passive recipe containing a launch instruction still needs the same host checks as a guest
 proposal. Never interpret scripts, expressions with
@@ -217,16 +288,44 @@ Single-slot points (`Cardinality.One` with conflict policy) and keyed provider c
 owner and eligibility) keep their policy and attribution. Do not add a second generic provider or
 hook API. Only points backed by static declarations can be read passively or selected from the
 catalog. Runtime contributions stay generation-scoped host state or publish a bounded validated
-snapshot through an explicit refresh; withdrawal is atomic with the generation. An
-`InProcessOnly` point remains release-member-only until its contract is redesigned.
+snapshot through an explicit refresh; withdrawal is atomic with the generation.
+
+Two extension-point lanes exist:
+
+- **Generic contract extension points (implemented, additive).** A plugin declares an arbitrary
+  contract point with `DefineExtensionPoint(ExtensionPointContractDeclaration, ExtensionPointPolicy)`
+  (bounded point id, contract id/version/digest and operation names) and contributes a descriptor
+  plus bounded-JSON operation handler with `Contribute(ExtensionPointId,
+  ExtensionContractContribution, ContributionMeta)`. There is no host allowlist of point or
+  operation ids. The host broker owns cardinality/ordering/priority/conflict/trust/ownership and
+  status verdicts, assigns stable contribution ids (`<pluginId>/<key>`), and exposes
+  `IExtensionContractRuntime` (`Resolve`, `TryResolve`, `InvokeAsync`) to in-process and guest
+  consumers. A guest consumer uses host-mediated `extension.resolve`/`extension.invoke`; a guest
+  provider contribution is replayed as a host-owned proxy and each operation runs in a fresh
+  confined worker with the current outer dispatch consent forwarded (never minted). Payloads are
+  opaque strict UTF-8 JSON with duplicate-property rejection and bounds: descriptors <=16 KiB,
+  request/reply <=48 KiB, host-call envelope <=64 KiB. When a guest consumer invokes an in-process
+  provider, the host enters an `ExtensionOperationScope` around the handler; provider handlers
+  resolve on-disk file arguments through `ExtensionOperationScope.Current`, which validates paths
+  against the calling guest module's granted read/write roots and rejects symlink escapes (the
+  scope is null for trusted in-process callers). Guest provider operations do not receive the host
+  scope. There is no ContractGen v2/source-generated schema validation for this lane yet, and
+  `sandbox.grants.json` `exports` remains a declaration surface, not generic contract enforcement.
+- **Legacy CLR generic extension points (`DefineExtensionPoint<T>`/`Contribute<T>`).** Remain
+  in-process only. Guest registration rejects a legacy CLR extension point explicitly with
+  `guest.legacy-extension-point`; guest modules must use the contract lane. An `InProcessOnly` point
+  remains release-member-only until its contract is redesigned.
 
 Every operation a guest may perform has one generated descriptor and schema. A release member
 that implements the same feature uses the same generated handler interface and host
-request/validation path; only transport changes. Host-owned primitives that cannot cross the
+request/validation path; only transport changes, and in-process official execution is a placement
+adapter rather than a second module model. Privileged effects (launch/process, content deploy,
+accounts/session material, HTTP and selected files) stay host-owned for both placements. Host-owned primitives that cannot cross the
 boundary—kernel handles, credential delivery, approval, process start and recovery—stay host code
 rather than module interfaces. A separate rich in-process API for release members would let
 first-party tests bypass the guest contract; keep first-party and third-party implementations on
-one schema.
+one schema. Official status changes admission, trust and placement only, never the module API
+surface.
 
 Keep the release-member set small. Host-owned generic workflows (routing, validation, merge,
 credential exchange, launch and recovery) belong in compiled host code with static descriptors.
@@ -271,10 +370,11 @@ suite and measurements can establish real isolation and performance.
 
 ## Declared sandbox grants (noun-scoped v1)
 
-A module may ship a data-only `sandbox.grants.json` declaration beside its manifest. The file is
-declaration only: host consent, admission and runtime policy decide which declared grants, if
-any, become authority. It cannot grant itself access, name secret values or use wildcard, IP
-literal or localhost origins.
+A module may ship a signed, data-only `sandbox.grants.json` capability declaration for guest
+execution beside its manifest. The file declares least privilege; it is not a module-selected
+mode. Host consent, admission and placement policy decide whether the module runs in the guest and
+which declared grants, if any, become authority. It cannot grant itself access, name secret values
+or use wildcard, IP literal or localhost origins.
 
 The v1 contract is `ModuleSandboxGrants.TryParse` in
 [`src/Re.Module.Contracts/Sandbox/SandboxGrants.cs`](../src/Re.Module.Contracts/Sandbox/SandboxGrants.cs)
@@ -294,7 +394,7 @@ without echoing untrusted content.
 | `state`, `cache` | `name`, `maxBytes` | `maxBytes` is 1 to 1073741824 (1 GiB). |
 | `roots` | `name`, `role`, `access`, `optional?` | `role`: `game`, `instance`, `library`, `runtime`, `user-config`, `content-store`; `access`: `read`, `write`, `stage`. `read` binds a read-only root; `write` binds a confined read-write root with no execute or special-file creation in worker mode (process command mode allows execution from declared writable roots); `stage` is reserved and refused by current profiles. |
 | `origins` | `name`, `host`, `port?`, `pathPrefix?`, `optional?` | Implicit `https`. `host` is a lowercase DNS hostname with at least one dot and no wildcard, IP literal or `localhost` label; `port` defaults to 443; `pathPrefix` defaults to `/`, is at most 256 characters and excludes `..`, `?`, `#`, `*`, backslash, whitespace and control characters. |
-| `credentials` | `name`, `origins`, `usage`, `optional?` | `origins` is 1 to 8 unique names that exist in this document's `origins` list; `usage`: `http`, `launch`, `tool`. |
+| `credentials` | `name`, `origins`, `usage`, `header?`, `prefix?`, `setting?`, `optional?` | `origins` is 1 to 8 unique names that exist in this document's `origins` list; `usage`: `http`, `launch`, `tool`. For `usage: http`, `header` (HTTP token header, excluding transport/framing and `Content-*` headers) and `setting` (declared host setting name) are required; optional `prefix` is printable ASCII <=128. `header`/`prefix`/`setting` are refused for `usage: launch` and `usage: tool`. |
 | `launchables` | `name`, `target`, `schemes?`, `optional?` | `target`: `game`, `tool`, `store-app`, `external-uri`. `schemes` is allowed only for `external-uri` and is then required: 1 to 8 unique lowercase scheme tokens `[a-z][a-z0-9+.-]{0,31}`, excluding `file`, `http`, `https`, `javascript`, `data`, `smb`, `ftp`, `ws`, `wss` and `mailto`. |
 | `endpoints` | `name`, `access`, `optional?` | `access`: `read`, `invoke`. |
 | `exports` | `name`, `kind`, `maxBytes?`, `optional?` | `kind`: `data`, `blob`, `root`. `data` and `blob` require `maxBytes` in 1 to 1073741824; `root` forbids it. |
@@ -303,11 +403,44 @@ without echoing untrusted content.
 inspection, such as `state settings (1048576 bytes)`, `origin api -> https://example.com:443/v1`
 or `export install-root -> root`, appending `(optional)` when declared optional.
 
-Guest admission does not treat the declaration as authority. Every non-empty declaration is
-fingerprinted with the verified package snapshot, resolved read-only and read-write root paths
-and host-owned storage roots; an interactive session asks the operator to approve that exact
-fingerprint and stores the decision under the profile's `data/rook/sandbox/grant-approvals.json`
-with owner-only permissions. Non-interactive and daemon runs fail closed until the same
+**HTTP credential grants (`usage: http`).** A grant binds a host-held header value to one declared
+origin set without naming the secret value. At guest session creation the host resolves each
+`usage: http` grant against the module manifest's declared `settings` and the host deployment
+configuration (`RELIB_*`/`RL_*` environment values): the named setting must be declared, must be a
+secret-looking name (`*_TOKEN`, `*_SECRET`, `*_PASSWORD`, `*_API_KEY`, `*_KEY`, etc.;
+`*_PUBLIC_KEY` is rejected, as are non-secret names), and must have a valid bounded value (<=4096
+bytes, no control characters). A missing required setting, unknown origin, invalid header/prefix,
+or overlapping same-header bindings on intersecting origin host/port/path prefixes fails closed at
+session creation. A missing `optional: true` setting skips injection. The secret value never enters
+the guest bootstrap, configuration, environment, request JSON, logs or replies; secret-looking
+module settings are withheld from the guest configuration and only non-secret declared settings
+are passed through. On each `http.request` (and each redirect hop) the host selects bindings for
+that exact granted origin/path, rejects a guest-supplied header with a case-insensitive name
+conflict before any network call, and injects `prefix + value` only for that matching hop. Origin
+grant changes and missing/ambiguous bindings fail closed (`host.grant-denied`). `usage: launch` and
+`usage: tool` remain unsupported by the guest profile (a required such grant is refused in the
+sandbox plan; `optional: true` is skipped); `header`/`prefix`/`setting` are valid only for
+`usage: http`.
+
+**Account launch material.** Guest modules that need account-derived launch secrets use the host
+`IAccountLaunchWorkflow` seam rather than the account broker directly. The module supplies a
+bounded account id, a capability declared in its manifest `capabilities`, bounded parameters and a
+material-name to launch-placeholder map; the host requires a host-selected/authorized account,
+checks broker support and launch dispatch consent, acquires the provider material host-side,
+injects secret `LaunchSecretMaterial` handle placeholders at the process boundary, returns only
+material values the provider explicitly marked non-secret, and disposes the lease after every
+outcome (success, refusal, failure or preview). Direct guest `IAccountSessionBroker.AcquireAsync`,
+`AcquireMaterialAsync` and `ReadAccessTokenAsync` calls remain refused; the session-file projection
+remains available separately.
+
+Guest admission does not treat the declaration as authority, and the declaration does not itself
+select the guest. Host placement policy decides guest versus in-process; when the module is placed
+in the guest, every non-empty declaration is fingerprinted with the verified package snapshot,
+resolved read-only and read-write root paths and host-owned storage roots; an interactive session
+asks the operator to approve that exact fingerprint and stores the decision under the profile's
+`data/rook/sandbox/grant-approvals.json` with owner-only permissions. Under
+`official-in-process`, official grants-bearing packages run in-process and their declared grants
+are not exercised. Non-interactive and daemon runs fail closed until the same
 fingerprint was approved, and any package, grant, access mode or resolved-path change requires a
 new approval. `state` and `cache` grants resolve to the host-owned `module-state/<id>` and
 `module-cache/<id>` directories; a legacy `<data>/<id>` directory is preserved as the state root

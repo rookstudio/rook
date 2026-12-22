@@ -10,8 +10,9 @@ public sealed record AccountSessionRequest(
 
 /// <summary>One named value a provider derived from an account session, such as an identity token
 /// and a session token. The name is stable within the capability; the consumer chooses the
-/// process-boundary placeholder.</summary>
-public sealed record AccountSessionValue(string Name, string Value);
+/// process-boundary placeholder. <see cref="Secret"/> is true unless the provider explicitly marks
+/// the value as safe public profile metadata that may be shown to a guest module.</summary>
+public sealed record AccountSessionValue(string Name, string Value, bool Secret = true);
 
 /// <summary>The values and expiry a provider returns for one derived session.</summary>
 public sealed record AccountSessionResult(
@@ -33,13 +34,15 @@ public interface IAccountSessionProvider
 }
 
 /// <summary>One operation-scoped value leased from a provider. <see cref="Source"/> stays with
-/// the lease; only the reference and name cross into a launch description.</summary>
+/// the lease; only the reference and name cross into a launch description. <see cref="Secret"/>
+/// is false only when the provider explicitly marked the value as safe visible metadata.</summary>
 public sealed record AccountSecretMaterial(
     PluginId Provider,
     ISecretVault Source,
     SecretRef Reference,
     string Name,
-    DateTimeOffset? ExpiryUtc = null);
+    DateTimeOffset? ExpiryUtc = null,
+    bool Secret = true);
 
 /// <summary>A disposable set of derived session values. Disposing deletes every value the lease
 /// stored, best-effort, in reverse order.</summary>

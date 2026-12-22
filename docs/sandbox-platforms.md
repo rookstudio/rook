@@ -7,6 +7,11 @@ establish the required guarantees before any package-controlled code, loader ini
 input or configuration reaches the runner. Only the Linux x86-64 managed profile is currently
 qualified for production guest placement; the other profiles are engineering targets, not platform
 support claims. See [current platforms](../STATUS.md) and [known gaps](known-gaps.md).
+Platforms without a qualified guest runtime resolve placement before dispatch: under
+`official-guest`, admitted official add-ons run in-process even with grants; publisher/third-party
+modules require a valid per-module unsandboxed grant and otherwise refuse with
+`module.placement.guest-unavailable`; `force-guest` refuses grants-bearing modules with no
+in-process fallback.
 
 ## Qualification precedes feature migration
 

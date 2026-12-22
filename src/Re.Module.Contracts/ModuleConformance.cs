@@ -380,6 +380,14 @@ public static class ModuleConformance
         public void DefineExtensionPoint<TContribution>(
             ExtensionPointId id, ExtensionPointPolicy policy) => _ = (id, policy);
 
+        public void DefineExtensionPoint(
+            ExtensionPointContractDeclaration declaration, ExtensionPointPolicy policy) =>
+            _ = (declaration, policy);
+
+        public void Contribute(
+            ExtensionPointId id, ExtensionContractContribution contribution,
+            ContributionMeta? meta = null) => _ = (id, contribution, meta);
+
         public void Contribute<TContribution>(
             ExtensionPointId id, TContribution contribution, ContributionMeta? meta = null) =>
             _ = (id, contribution, meta);

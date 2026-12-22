@@ -35,6 +35,8 @@ namespace Re.Modules.Management;
 [JsonSerializable(typeof(ModuleCachePruneView))]
 [JsonSerializable(typeof(ModuleLockView))]
 [JsonSerializable(typeof(ModuleTrustAcceptView))]
+[JsonSerializable(typeof(ModuleUnsandboxedMutationView))]
+[JsonSerializable(typeof(Re.Product.Api.ModuleUnsandboxedPlanView))]
 [JsonSerializable(typeof(ModuleListEntry))]
 [JsonSerializable(typeof(ModuleHealthView))]
 [JsonSerializable(typeof(ModuleConflictView))]

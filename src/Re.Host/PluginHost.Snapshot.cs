@@ -51,7 +51,9 @@ internal sealed record HostComponentRegistration(
 internal sealed record HostExtensionPointDeclaration(
     ExtensionPointId Id,
     Type ContributionType,
-    ExtensionPointPolicy Policy);
+    ExtensionPointPolicy Policy,
+    ExtensionPointContract? Contract = null,
+    IReadOnlyList<string>? Operations = null);
 
 internal sealed record HostStaticContribution(
     ExtensionPointId Point,
@@ -68,7 +70,9 @@ internal sealed record HostExtensionPointRegistration(
     ExtensionPointPolicy Policy,
     PluginId DeclaredBy,
     ExtensionPointStatus Status,
-    IReadOnlyList<ContributionStatus> Verdicts);
+    IReadOnlyList<ContributionStatus> Verdicts,
+    ExtensionPointContract? Contract = null,
+    IReadOnlyList<string>? Operations = null);
 
 public sealed partial class PluginHost
 {
@@ -115,9 +119,17 @@ public sealed partial class PluginHost
             }
 
             var declaredPoints =
-                new List<HostExtensionPointDeclaration>(plugin.Builder.DeclaredExtensionPoints.Count);
+                new List<HostExtensionPointDeclaration>(plugin.Builder.DeclaredExtensionPoints.Count
+                    + plugin.Builder.DeclaredContractExtensionPoints.Count);
             foreach (var (id, policy, contributionType) in plugin.Builder.DeclaredExtensionPoints)
                 declaredPoints.Add(new HostExtensionPointDeclaration(id, contributionType, policy));
+            foreach (var (declaration, policy) in plugin.Builder.DeclaredContractExtensionPoints)
+                declaredPoints.Add(new HostExtensionPointDeclaration(
+                    declaration.Contract.Point,
+                    typeof(ExtensionContractContribution),
+                    policy,
+                    declaration.Contract,
+                    declaration.Operations));
 
             var contributions =
                 new List<HostStaticContribution>(plugin.Builder.StaticContributions.Count);
@@ -168,7 +180,9 @@ public sealed partial class PluginHost
                 point.Policy,
                 point.DeclaredBy,
                 point.Status,
-                point.Verdicts.ToList()));
+                point.Verdicts.ToList(),
+                point.Contract,
+                point.IsContract ? point.Operations : null));
         }
 
         return new HostRegistrationSnapshot(plugins, extensionPoints);

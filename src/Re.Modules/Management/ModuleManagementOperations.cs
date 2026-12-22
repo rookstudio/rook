@@ -22,7 +22,8 @@ internal sealed partial class ModuleManagementOperations(
     ModuleServices services,
     ModuleRevocationList? startupRevocations = null,
     bool readOnly = false,
-    IReadOnlyList<ModuleReleaseRefusal>? releaseRefusals = null) : IModuleManagement
+    IReadOnlyList<ModuleReleaseRefusal>? releaseRefusals = null,
+    ModuleReleaseAuthority? releaseAuthority = null) : IModuleManagement
 {
     private const string StagingDirectoryName = ".staging";
     private const string BackupDirectoryName = ".backups";
@@ -55,7 +56,7 @@ internal sealed partial class ModuleManagementOperations(
             if (!readOnly
                 && operation is not "module.new" and not "module.cache.prune"
                 and not "module.pack" and not "module.check" and not "module.schema"
-                and not "module.grants")
+                and not "module.grants" and not "module.unsandboxed.plan")
             {
                 try
                 {
@@ -117,6 +118,12 @@ internal sealed partial class ModuleManagementOperations(
                     await AcceptTrustRotationAsync(accept, ct).ConfigureAwait(false),
                 "module.official.refresh" when input is ModuleOfficialRefreshInput =>
                     await RefreshOfficialAddonsAsync(ct).ConfigureAwait(false),
+                "module.unsandboxed.plan" when input is ModuleUnsandboxedPlanInput plan =>
+                    await UnsandboxedPlanAsync(plan, ct).ConfigureAwait(false),
+                "module.unsandboxed.grant" when input is ModuleUnsandboxedGrantInput grant =>
+                    await UnsandboxedGrantAsync(grant, ct).ConfigureAwait(false),
+                "module.unsandboxed.revoke" when input is ModuleUnsandboxedRevokeInput revoke =>
+                    await UnsandboxedRevokeAsync(revoke, ct).ConfigureAwait(false),
                 _ => ProductCommandResult.Failure(
                     $"Module operation '{operation}' is not available in this build."),
             };
@@ -255,7 +262,8 @@ internal sealed partial class ModuleManagementOperations(
         or "module.cleanup"
         or "module.index.install" or "module.registry.install"
         or "module.registry.update" or "module.restore" or "module.trust.accept"
-        or "module.official.refresh";
+        or "module.official.refresh" or "module.unsandboxed.grant"
+        or "module.unsandboxed.revoke";
 
     private ProductCommandResult RefreshLock(string operation, ProductCommandResult result)
     {
@@ -516,6 +524,7 @@ internal sealed partial class ModuleManagementOperations(
             Origin = match.Audit.Origin,
             Distribution = module.Distribution,
             Execution = module.Execution,
+            UnsandboxedGrant = UnsandboxedGrantSummary(module.Id),
         };
         var fields = new List<ResultField>
         {
@@ -530,6 +539,12 @@ internal sealed partial class ModuleManagementOperations(
             new("Entry", entry.Entry),
             new("Directory", entry.Directory),
         };
+        if (entry.UnsandboxedGrant is not null)
+        {
+            fields.Add(new ResultField("Grant", entry.UnsandboxedGrant));
+            if (UnsandboxedGrantWarning(entry.Id) is { } grantWarning)
+                fields.Add(new ResultField("Warning", grantWarning));
+        }
         var games = module.Games.ToArray();
         if (games.Length > 0)
         {
@@ -597,12 +612,18 @@ internal sealed partial class ModuleManagementOperations(
                 Origin = audit.Origin,
                 Distribution = module.Distribution,
                 Execution = module.Execution,
+                UnsandboxedGrant = UnsandboxedGrantSummary(module.Id),
             }))
             .ToList();
         var diagnostics = audits
             .SelectMany(audit => audit.Audit.Errors)
             .Concat(CrossRootDuplicateErrors(entries.Select(entry => (entry.Id, entry.Root))))
             .Concat(IgnoredRefusalWarnings(root))
+            .Concat(entries
+                .Select(entry => UnsandboxedGrantWarning(entry.Id))
+                .Where(warning => warning is not null)
+                .Select(warning => warning!)
+                .Distinct(StringComparer.Ordinal))
             .ToList();
 
         var fields = new List<ResultField>
@@ -791,6 +812,7 @@ internal sealed partial class ModuleManagementOperations(
                 Origin = audit.Origin,
                 Distribution = module.Distribution,
                 Execution = module.Execution,
+                UnsandboxedGrant = UnsandboxedGrantSummary(module.Id),
             }))
             .ToArray();
         var receiptFindings = ModuleReceiptAudit.Check(root, InstalledVersions());
@@ -872,11 +894,28 @@ internal sealed partial class ModuleManagementOperations(
         var auditWarnings = new List<string> { TrustWarning };
         if (!string.IsNullOrWhiteSpace(feed.Warning))
             auditWarnings.Add(feed.Warning);
+        foreach (var grantWarning in modules
+                     .Select(module => UnsandboxedGrantWarning(module.Id))
+                     .Where(warning => warning is not null)
+                     .Select(warning => warning!)
+                     .Distinct(StringComparer.Ordinal))
+        {
+            auditWarnings.Add(grantWarning);
+            fields.Add(new ResultField("Grant warning", grantWarning));
+        }
         var notes = receiptFindings.Where(item => !item.IsError).Select(item => PresentedField.Of("Dependency", item.Message))
             .Concat(lockFindings.Where(item => !item.IsError).Select(item => PresentedField.Of("Lock", item.Message))).ToList();
         if (feed.Warning is not null)
             notes.Add(PresentedField.Of("Warning", feed.Warning));
         notes.Add(PresentedField.Of("Warning", TrustWarning));
+        foreach (var grantWarning in modules
+                     .Select(module => UnsandboxedGrantWarning(module.Id))
+                     .Where(warning => warning is not null)
+                     .Select(warning => warning!)
+                     .Distinct(StringComparer.Ordinal))
+        {
+            notes.Add(PresentedField.Of("Grant warning", grantWarning, Emphasis.Warning));
+        }
         sections.Add(new FieldsSection(notes));
         if (modules.Length > 0)
             sections.Add(new CardsSection(modules.Select(module => new PresentedCard(module.Id, null, [

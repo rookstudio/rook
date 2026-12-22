@@ -17,6 +17,8 @@ public sealed record LaunchTarget(string Subject, string? Kind = null);
 /// <param name="ServerPort">An optional port paired with <paramref name="ServerAddress"/>.</param>
 /// <param name="Detach">Return as soon as the OS accepted the main process and keep the session
 /// durable. Refused when the launch declares post-exit hooks.</param>
+/// <param name="Arguments">Optional bounded argument overrides carried with this request; null
+/// lets the ecosystem derive its own argument list.</param>
 public sealed record ApplicationLaunchRequest(
     LaunchTarget Target,
     LaunchIdentity? Identity = null,
@@ -25,7 +27,8 @@ public sealed record ApplicationLaunchRequest(
     bool Offline = false,
     string? ServerAddress = null,
     ushort? ServerPort = null,
-    bool Detach = false);
+    bool Detach = false,
+    IReadOnlyList<string>? Arguments = null);
 
 /// <summary>A stable launch refusal. A surface reads <see cref="Code"/> instead of matching an
 /// exception message; <see cref="Next"/> is the command that resolves the refusal when one exists.</summary>

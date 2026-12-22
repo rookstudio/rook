@@ -9,19 +9,81 @@ intended closed contract rather than public SDK types.
 
 ## Current implementation notes
 
-- Registry modules carrying `sandbox.grants.json` run as fresh confined workers per invocation
-  through the native helper and `Re.Sandbox.ModuleWorker`; bundled release members and approved
-  official add-ons without grants run in-process. Unqualified platforms (Windows/macOS) or missing
-  controls refuse guest placement with `sandbox.unavailable`; there is no unconfined fallback.
+- Modules are placed by host policy `modules.placement` (`RL_MODULE_PLACEMENT`): `official-guest`
+  (default: official with grants -> guest, official without grants -> in-process; an explicit
+  per-module unsandboxed grant overrides guest placement for that exact identity),
+  `official-in-process` (official -> trusted in-process even with grants; a valid unsandboxed grant
+  also authorizes an eligible publisher/third-party registry module in-process) or `force-guest`
+  (all official and publisher-registry modules must run guest; packages without grants are refused
+  with no in-process fallback; unsandboxed grants are ignored). Publisher/third-party registry
+  modules are guest-only by default, with the explicit per-module unsandboxed grant as the sole
+  exception outside `force-guest`; protected release members stay in-process and are not
+  grant-eligible; guest placement is qualified on Linux x86-64 only. On platforms without a guest
+  runtime, `official-guest` resolves admitted official add-ons in-process, publisher/third-party
+  modules require a valid per-module unsandboxed grant or refuse with
+  `module.placement.guest-unavailable`, and `force-guest` refuses grants-bearing modules with no
+  in-process fallback. `sandbox.grants.json` is a signed capability declaration for guest
+  execution, not a module-selected mode or authority grant; official packages are accepted with or
+  without it. A grants-bearing module placed in the guest runs as a fresh confined worker per
+  invocation through the native helper and `Re.Sandbox.ModuleWorker`. Missing guest controls on
+  Linux refuse with `sandbox.unavailable`; a guest dispatch failure has no unconfined fallback. The
+  dangerous per-module unsandboxed opt-in (`rl module unsandboxed plan|grant|revoke` and typed API
+  `IModulesApi.*ModuleUnsandboxed*`) is durable, profile-scoped, bound to exact module identity,
+  double-confirmed by plan hash + explicit consent, invalidated by update/identity change, ignored
+  by `force-guest`, fail-closed on malformed store, and has no guest-failure fallback; desktop UI
+  wiring is pending. An unsandboxed in-process module has full launcher-user rights. Every game
+  module — official and third-party — uses one authoring/integration model and the same code must
+  pass guest-runtime registration and acceptance; official status changes admission, trust and
+  placement only, never the API surface. Official packages without grants are accepted in
+  transition in-process only (not `force-guest` eligible). Sunrise, SS14, the HoYo family (Genshin,
+  Honkai, HSR, ZZZ), RimWorld, Terraria, Minecraft, Hytale and DRG carry grants and guest tests.
+  DRG's required `drg-codec` is a host-trusted component inside the single `drg` package
+  (`components.json`); `force-guest` refuses/skips it and DRG pak operations fail closed there
+  while the main guest module still loads. `drg-mint` is an independent optional package
+  contributing through the public `drg/integration@2` contract.
 - The host follows HTTP redirects itself (at most five hops), revalidating scheme, user info,
   fragment, granted origin host/port/path prefix and public routable address on every hop. It
   disables ambient proxy/cookies and strips `Authorization` and `Cookie` when a redirect changes
-  origin. Guest HTTP is streamed through bounded `http.request`/`http.read`/`http.close` calls with
-  a 2 GiB cumulative response cap and a per-chunk idle timeout; request bodies are capped at 24 KiB.
+  origin. A `sandbox.grants.json` `usage: http` credential grant binds a host-resolved,
+  secret-looking declared module setting to a required `header`, optional printable-ASCII `prefix`
+  and declared origin set; the host injects `prefix + value` per request and per redirect hop only
+  for matching granted origins, never exposes the value to the guest, refuses a guest-supplied
+  header with the same name case-insensitively, and fails closed on missing required/invalid/
+  ambiguous/overlapping bindings (`optional: true` skips missing). `usage: launch` and `usage: tool`
+  credentials remain unsupported (no injection path; required ones refused, optional ones skipped).
+  Guest HTTP is streamed through bounded `http.request`/`http.read`/`http.close` calls with a
+  2 GiB cumulative response cap and a per-chunk idle timeout; request bodies are capped at 24 KiB.
 - Guest path and process authority is host-derived per dispatch from the host command declaration
-  and parsed values. Directory/file input controls consent only the exact selected path; a
-  `ParamEffect.Process` flag/option must be present and non-empty before launch or process-session
-  calls are allowed. The guest cannot manufacture, widen or reuse this consent.
+  and parsed values. Directory/file input controls (`ParamControl.File`/`Directory`) consent read
+  only for the exact selected path; the same controls consent write only when their declared effect
+  includes `ParamEffect.Write` or `ParamEffect.Delete`, and never widen to a parent, child or
+  prefix. A `ParamEffect.Process` flag/option must be present and non-empty before launch,
+  external-handoff or process-session calls are allowed; each process/external-handoff capability is
+  consumed once per dispatch. Selected-file CLI paths must be fully qualified (relative CLI paths
+  are not covered even when a module normalizes them inside the guest). The guest cannot
+  manufacture, widen or reuse this consent.
+- Generic host seams: launch requests carry optional bounded `Arguments` through the host launch
+  workflow; `IExternalHandoff` validates a declared `store-app` or `external-uri` launchable from
+  `sandbox.grants.json` and consumes one-shot dispatch consent; `ISelectedFileAccess` stages or
+  exports one exact selected regular file (2 GiB bound, no links/special files); directory import
+  staging remains `IImportStaging`. Guest share adapters, server browsers (including join), netplay
+  adapters and plugin attachments cross host-owned proxies that validate bounded DTOs and dispatch
+  a fresh confined worker per operation; netplay join uses host-created one-shot dispatch consent.
+  Large share payloads over the 64 KiB worker envelope fail closed, and host share apply that
+  needs process consent (for example Workshop downloads) has a dispatch-consent gap.
+- Contract extension points cross the seam as bounded opaque strict JSON operations on a
+  host-mediated `extension.resolve`/`extension.invoke` lane (descriptors <=16 KiB, request/reply
+  <=48 KiB, host-call envelope <=64 KiB). The host broker owns ordering/priority/conflict/trust/
+  ownership/status; there is no fixed point/operation allowlist; guest provider operations run in a
+  fresh worker with the current outer dispatch consent forwarded (never minted). Legacy CLR
+  generic extension points are rejected in guests with `guest.legacy-extension-point`; there is no
+  ContractGen v2 generated schema validation for this lane and `sandbox.grants.json` `exports` is
+  not a generic contract-enforcement mechanism. When a guest consumer invokes an in-process
+  provider, the host enters an `ExtensionOperationScope` for the handler call: provider handlers
+  resolve on-disk paths through `ExtensionOperationScope.Current` (confined to the calling guest
+  module's granted read/write roots, symlink-safe; null for trusted in-process callers). Guest
+  provider operations do not receive the host scope; binary/large payloads stay on disk rather than
+  crossing the 48 KiB JSON envelope.
 - Guest process sessions (`process-session.start`) are not the game launch path: they require
   dispatch consent, validate executable/working-directory roots without symlink traversal and run
   through the native helper in command mode under the same namespaces, private mount root,
@@ -31,13 +93,32 @@ intended closed contract rather than public SDK types.
   Host `LaunchWorkflow` remains the only approved game launch path; approved game processes are
   trusted as the user.
 - Account session material never crosses the guest host-call seam: the guest receives capability
-  checks and a host-owned session-file projection path/lease id, while the host materializes and
-  deletes the private file. Import staging, Java home inspection and the atomic guest store are
-  host-owned/host-proxied as described in [security.md](security.md).
+  checks, a host-owned session-file projection path/lease id, and the host-proxied
+  `IAccountLaunchWorkflow` seam. On a launch request the host requires a selected/authorized
+  account, a capability declared in the module's manifest `capabilities`, broker support and
+  one-shot launch dispatch consent for `AllowLaunch`; it acquires the provider material
+  host-side, injects secret `LaunchSecretMaterial` placeholders at the process boundary, returns
+  only values the provider explicitly marked `Secret: false` as visible facts, and disposes the
+  lease after success, refusal, preview or failure. Direct guest `IAccountSessionBroker` token or
+  material calls and raw `LaunchSecretMaterial` arguments remain refused. Import staging, Java home
+  inspection and the atomic guest store are host-owned/host-proxied as described in
+  [security.md](security.md).
 - Known limits: no in-flight storage/filesystem quota (post-dispatch budget checks only; concurrent
   overrun possible), restricted command-mode syscall allowlist may fail some JVM/tool features,
-  unsupported guest contributions are recorded and unavailable, and legacy in-process SQLite module
-  state is not migrated into the guest store.
+  `usage: launch` and `usage: tool` credential grants remain unsupported (no injection path;
+  required ones refused, optional ones skipped), account launch material requires a selected/
+  authorized account and manifest-declared capability and returns only explicitly non-secret
+  visible facts, unsupported guest contributions (`accountProvider`, `storeIntegration`,
+  `daemonHandler`) are recorded and unavailable, launch extensions are forwarded, large share
+  payloads over the 64 KiB envelope fail closed, host share apply requiring process consent has a
+  dispatch-consent
+  gap, selected-file CLI paths must be fully qualified, persistent guest setup roots need explicit
+  module settings (RimWorld `RL_RIMWORLD_DIR`, `RL_RIMWORLD_CONFIG`; Terraria `RL_TERRARIA_DATA`;
+  Minecraft `RL_PRISM_INSTANCES`; Hytale `RL_HYTALE_ROOT`, `RL_HYTALE_GAME_DIR`,
+  `RL_HYTALE_USER_DATA`; HoYo family `RL_GENSHIN_DIR`, `RL_HONKAI_DIR`, `RL_HSR_DIR`, `RL_ZZZ_DIR`, `RL_HOYOPLAY_DIR`; Steam handoff `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT`), legacy CLR generic
+  extension points are in-process only, the
+  contract extension-point lane lacks ContractGen v2 generated schema validation, and legacy
+  in-process SQLite module state is not migrated into the guest store.
 
 ## Author experience
 
@@ -248,8 +329,8 @@ private input. Never send private diagnostics, titles or hit indicators to a pub
 |---|---|---|
 | Settings and state | Declared non-secret values and scoped records | Per-principal quota, schema and revision. No profile enumeration. State migration is a host-mediated import subject to the same flow checks |
 | Files, saves and captures | Selected object ids, paged reads, drafts, content hashes | Bind roots to opened directory identities. Handle-relative traversal, regular files only, no links, reparse points, device paths or hard-link writes. Stage new bytes, validate, recheck parent and target at commit, journal and atomically replace or refuse |
-| Download and artwork | Catalog source, item and version, bounded blob handle | Fixed HTTPS origins, methods, routes, ports and parameters. Resolve and pin a permitted public address at connect while verifying TLS name. Deny local, private, link-local, metadata and mapped address variants. Disable ambient proxy and cookies. Follow redirects host-side only, revalidating the scheme, user info, fragment, granted origin/path and public address on every hop (at most five) and stripping `Authorization`/`Cookie` across origins. Cap time, bytes and expansion (guest streaming cap 2 GiB with per-chunk idle timeout). Validate digest and media in isolation |
-| Accounts | Pseudonymous selection, supported action and success status | Trusted login, refresh and audience-specific credential use. No access token value, raw refresh result, credential prompt, raw authenticated response or secret-bearing log goes to a guest; host-owned session-file projection returns only a path and lease id |
+| Download and artwork | Catalog source, item and version, bounded blob handle | Fixed HTTPS origins, methods, routes, ports and parameters. Resolve and pin a permitted public address at connect while verifying TLS name. Deny local, private, link-local, metadata and mapped address variants. Disable ambient proxy and cookies. Follow redirects host-side only, revalidating the scheme, user info, fragment, granted origin/path and public address on every hop (at most five) and stripping `Authorization`/`Cookie` across origins; host-held `usage: http` credential headers are injected per matching origin hop, never exposed to the guest, and conflict with guest-supplied same-name headers. Cap time, bytes and expansion (guest streaming cap 2 GiB with per-chunk idle timeout). Validate digest and media in isolation |
+| Accounts | Pseudonymous selection, supported action and success status | Trusted login, refresh and audience-specific credential use. No access token value, raw refresh result, credential prompt, raw authenticated response or secret-bearing log goes to a guest; host-owned session-file projection returns only a path and lease id; `IAccountLaunchWorkflow` injects secret placeholders at the process boundary and returns only explicitly non-secret visible facts |
 | Netplay and sharing | Session intent, invitation or structured listing | Host transport owns sockets, relay credentials, peer policy, expiry and rate limits. Join uses the same launch checks. Never pass the daemon token or a generic socket |
 | Prompts, UI and diagnostics | Structured progress, choices and bounded plain data | Host labels origin, escapes terminal controls, markup, bidi and links, disables automatic remote content and never treats guest output as commands or trusted consent |
 | Installation and launch | A typed draft with approved object references | Separate code trust and a single-use handoff as below. Host `LaunchWorkflow` is the only approved game launch path; no arbitrary host process, general shell, arbitrary URI, unrestricted file writer or raw network tunnel. Guest tool process sessions are a separate host-consented path confined in helper command mode |

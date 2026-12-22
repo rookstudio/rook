@@ -65,7 +65,8 @@ internal sealed class OfficialAddonTestSupport : IDisposable
         IReadOnlyList<(string Id, string Range, bool Optional)>? requires = null,
         Action<JsonObject>? editManifest = null,
         Type? moduleType = null,
-        string? entry = null)
+        string? entry = null,
+        bool withGrants = false)
     {
         var directory = Path.Combine(_base, "packages", id + "-" + version);
         if (Directory.Exists(directory))
@@ -78,6 +79,17 @@ internal sealed class OfficialAddonTestSupport : IDisposable
             assemblySource,
             Path.Combine(directory, assemblyName),
             overwrite: true);
+        if (withGrants)
+        {
+            File.WriteAllText(
+                Path.Combine(directory, ModuleSandboxGrantsFile.FileName),
+                """
+                {
+                  "schemaVersion": 1,
+                  "state": [{ "name": "data", "maxBytes": 1048576 }]
+                }
+                """);
+        }
         var manifest = new JsonObject
         {
             ["schemaVersion"] = 5,

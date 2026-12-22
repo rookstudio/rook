@@ -177,7 +177,7 @@ internal static class CommandDeclarationBuilder
             argument.Name, ParamKind.Argument, wireType, argument.Required,
             argument.Position, LongName: null, ShortName: null, argument.Help,
             completerTypeName, dependencies, idTypeName, enumValues,
-            Control: argument.Control);
+            argument.Effect, Control: argument.Control);
     }
 
     /// <summary>Assigns <see cref="ParamDeclaration.Position"/> for arguments: explicit positions

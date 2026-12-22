@@ -14,7 +14,13 @@ internal sealed class PluginBuilder : IPluginBuilder
 
     public PluginId Id => _id;
 
+    /// <summary>The broker that created this builder during resolution; allows host-owned
+    /// plugin proxies to bind their guest session to the live broker without a service lookup.</summary>
+    internal PluginHost? Host { get; init; }
+
     internal List<(ExtensionPointId Id, ExtensionPointPolicy Policy, Type ContributionType)> DeclaredExtensionPoints { get; } = new();
+
+    internal List<(ExtensionPointContractDeclaration Declaration, ExtensionPointPolicy Policy)> DeclaredContractExtensionPoints { get; } = new();
 
     internal List<(ExtensionPointId Id, Type ContributionType, PendingContribution Pending)> StaticContributions { get; } = new();
 
@@ -28,6 +34,26 @@ internal sealed class PluginBuilder : IPluginBuilder
 
     public void DefineExtensionPoint<TContribution>(ExtensionPointId id, ExtensionPointPolicy policy)
         => DeclaredExtensionPoints.Add((id, policy, typeof(TContribution)));
+
+    public void DefineExtensionPoint(
+        ExtensionPointContractDeclaration declaration, ExtensionPointPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(policy);
+        DeclaredContractExtensionPoints.Add((declaration, policy));
+    }
+
+    public void Contribute(
+        ExtensionPointId id, ExtensionContractContribution contribution, ContributionMeta? meta = null)
+    {
+        ArgumentNullException.ThrowIfNull(contribution);
+        StaticContributions.Add((id, typeof(ExtensionContractContribution), new PendingContribution
+        {
+            Source = Id,
+            Meta = meta ?? new ContributionMeta(),
+            Value = contribution,
+        }));
+    }
 
     public void Contribute<TContribution>(ExtensionPointId id, TContribution contribution, ContributionMeta? meta = null)
         => StaticContributions.Add((id, typeof(TContribution), new PendingContribution

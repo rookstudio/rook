@@ -88,6 +88,11 @@ internal sealed class HostRuntime : IDisposable
     internal required ProductSettingsService ProductSettings { get; init; }
     internal required ModuleTrustPolicy ModuleTrust { get; init; }
 
+    /// <summary>Profile-scoped durable store for explicit unsandboxed execution grants. It lives
+    /// in the product component store, never under a module directory, and is shared by the
+    /// loader placement evaluation, CLI management commands and the typed application API.</summary>
+    internal required ModuleUnsandboxedGrantStore ModuleUnsandboxedGrants { get; init; }
+
     /// <summary>Process-scoped production sandbox dispatcher. The platform host observes the
     /// real Linux x86-64 controls, release-owned helper and closed worker runtime only when a
     /// sandboxed operation is dispatched; durable broker state lives under the profile data root.</summary>
@@ -400,6 +405,7 @@ internal sealed class HostRuntime : IDisposable
             FeedHttp = feedHttp,
             ProductSettings = productSettings,
             ModuleTrust = moduleTrust,
+            ModuleUnsandboxedGrants = CreateUnsandboxedGrantStore(store),
             ModuleRoot = moduleRoot,
             HasConfiguredModuleRoot = hasConfiguredModuleRoot,
             BundledModuleRoot = bundledModuleRoot,
@@ -770,6 +776,7 @@ internal sealed class HostRuntime : IDisposable
         services.Provide(Paths);
         services.Provide(Workspace);
         services.Provide<IStore>((moduleHost ?? Host).Store);
+        services.Provide<IModuleUnsandboxedGrantStore>(ModuleUnsandboxedGrants);
         services.Provide<IContentReferences>(
             new SaveContentReferences(() => (moduleHost ?? Host).Store));
         services.Provide<ISettingsService>(settings);
@@ -793,6 +800,7 @@ internal sealed class HostRuntime : IDisposable
         services.Provide<IReconciliationWorkflow>(moduleReconciliation ?? Reconciliation);
         services.Provide(moduleLaunch ?? Launch);
         services.Provide<ILaunchWorkflow>(moduleLaunch ?? Launch);
+        services.Provide<IAccountLaunchWorkflow>(new HostAccountLaunchWorkflow(services));
         services.Provide<IPlayStats>(PlayStats);
         services.Provide<IPlayTracker>(PlayStats);
         configureServices?.Invoke(services);
@@ -825,6 +833,9 @@ internal sealed class HostRuntime : IDisposable
         services.Provide(LaunchOutputs);
         services.Provide<IExternalPlaySessions>(ExternalPlay);
         services.Provide(ExternalPlay);
+        services.Provide<IExternalHandoff>(new LocalExternalHandoff());
+        services.Provide<ISelectedFileAccess>(
+            new HostSelectedFileAccess(Paths.Data, Paths.Cache));
         services.Provide<Re.Kernel.Contracts.IManagedProcessHost>(ManagedProcesses);
         services.Provide<IJavaRuntimeProbe>(new JavaVersionProbe());
         if (OfficialAddonRefresh is { } officialAddonRefresh)
@@ -845,6 +856,13 @@ internal sealed class HostRuntime : IDisposable
         // module, but cannot replace paths, the product store, the job runner or account providers.
         services.Seal();
         return services;
+    }
+
+    private static ModuleUnsandboxedGrantStore CreateUnsandboxedGrantStore(IStore store)
+    {
+        var components = new ComponentStore(store);
+        components.Register(new ComponentRegistration<ModuleUnsandboxedGrantRecord>());
+        return new ModuleUnsandboxedGrantStore(components);
     }
 
     private ApplicationInstallDetector GetOrCreateApplicationInstallDetector(

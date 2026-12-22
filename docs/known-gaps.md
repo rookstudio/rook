@@ -120,12 +120,42 @@ supported.
   manual `rl library set` values always win. IGDB needs `RL_IGDB_CLIENT_ID`/`RL_IGDB_CLIENT_SECRET`;
   SteamGridDB needs `RL_STEAMGRIDDB_API_KEY`. Heroic, GOG, Bottles and RetroArch scans still use
   local files only; their importer does not fetch remote artwork URLs by itself.
-- Modules are admitted by signature/digest and placement. Bundled release members and approved
-  official add-ons admitted without guest grants run as trusted in-process startup code; registry
-  modules carrying `sandbox.grants.json` run in the Linux x86-64 guest runtime when its controls
-  and per-profile grant approval are present; guest placement on unqualified platforms fails closed
-  with `sandbox.unavailable` and never falls back in-process. Signatures are admission control, not
+- Modules are admitted by signature/digest and placed by host policy. Every game module —
+  official and third-party — uses one authoring and integration model (declarative
+  commands/descriptors and typed host-owned capabilities/operations) and the same code must pass
+  guest-runtime registration and acceptance. Official status changes admission, trust and
+  placement only, never the module API surface. `modules.placement` (`RL_MODULE_PLACEMENT`)
+  selects `official-guest` (default: official with grants -> guest, official without grants ->
+  in-process), `official-in-process` (official -> trusted in-process even with grants) or
+  `force-guest` (all official and publisher-registry modules must run guest; packages without
+  grants are refused with no in-process fallback; unsandboxed grants are ignored). Publisher/
+  third-party registry modules are guest-only by default; the explicit per-module unsandboxed
+  grant is the sole exception outside `force-guest`. Protected release members stay in-process and
+  are not grant-eligible; guest placement is qualified on Linux x86-64 only. On platforms without a
+  guest runtime, `official-guest` resolves admitted official add-ons in-process, publisher/
+  third-party modules require a valid per-module unsandboxed grant or refuse with
+  `module.placement.guest-unavailable`, and `force-guest` refuses grants-bearing modules with no
+  in-process fallback. Policy is host-owned, there is no module or guest toggle, and changes apply
+  on startup or the next generation, never per invocation. `sandbox.grants.json` is a signed
+  capability declaration for guest execution, not a module-selected mode and not an authority
+  grant; official packages are accepted with or without it. `usage: http` credential grants are
+  host-resolved header bindings; `usage: launch`/`usage: tool` remain declaration-only/unsupported
+  in the guest profile. A grants-bearing module runs in the guest only when placement policy
+  selects the guest and its fingerprint is approved; missing Linux controls fail closed with
+  `sandbox.unavailable` and never fall back in-process.
+  Official packages without grants are accepted in transition in-process only (not force-guest
+  eligible), and in-process official code remains trusted and can technically bypass API
+  conventions; the guest placement is the enforced boundary. Signatures are admission control, not
   a sandbox.
+- Per-module unsandboxed grants are implemented in the backend, CLI and typed API but desktop UI
+  wiring is NOT yet implemented. A grant binds exact module id/version/canonical descriptor digest/
+  tree/package digest/verifier/signer/platform/profile, requires reviewed plan hash + explicit
+  confirmation (CLI `--plan-hash` + `--yes`; API `ConsentGrant` with `Write` + `Execute`), is
+  profile-scoped and durable in the product store, becomes an audited tombstone on revocation, and
+  is invalidated by any update/identity change. `force-guest` ignores all grants and fails closed;
+  malformed store rows fail closed and refuse overwrite; there is no automatic fallback on guest
+  failure. An unsandboxed in-process module has full launcher-user rights; a signature is
+  admission control, not a sandbox.
 - A malformed command declaration is a registration diagnostic naming the plugin; that declaration
   loses its handler and the rest of the surface stays live. A module whose `Configure` throws is not
   loaded, and the base CLI still runs. This is degradation, not isolation: in-process admitted code
@@ -134,7 +164,11 @@ supported.
   `ApiKey`, `None`) and provider-derived named session material. First-party providers use the typed
   path; the legacy three-string constructor remains source-compatible for a caller that has not
   migrated. Games still ask by capability, never by provider id. Guest modules receive account
-  selection/capability queries and a host-owned session-file projection; raw tokens stay host-side.
+  selection/capability queries, a host-owned session-file projection and the host-proxied
+  `IAccountLaunchWorkflow` seam (which returns only explicitly non-secret visible facts and injects
+  secret placeholders at the process boundary); direct broker token/material calls remain refused
+  and raw tokens stay host-side. The guest account-launch seam requires a selected/authorized
+  account and a capability declared in the manifest `capabilities`.
 - `Re.Module.Contracts` and the thin `Re.Module.Sdk` authoring package are compile surfaces, not
   isolation. Contracts owns the entry contract, conformance, product/account/share seams, progress
   and daemon submit contracts; `Re.Module.Sdk` adds only the manifest schema and contract facade,
@@ -142,8 +176,10 @@ supported.
   deterministic test host; `.github/workflows/sdk-release.yml` publishes the SDK packages through
   NuGet Trusted Publishing using the configured policy, `NUGET_USER`, and the matching `sdk-vX.Y.Z`
   tag. Isolated execution and the self-hosted worker protocol are removed at contract 5; there is
-  no manifest execution label that acts as a sandbox. Guest placement is a separate host decision
-  based on distribution and `sandbox.grants.json` and is refused on unqualified platforms.
+  no manifest execution label that acts as a sandbox. Guest placement is a separate host policy
+  decision based on module origin, `sandbox.grants.json` and `modules.placement`; on platforms
+  without a guest runtime, official add-ons resolve in-process under `official-guest` while
+  publisher/third-party modules require a valid unsandboxed grant.
 - A module implements `ILauncherModule.Configure(IModuleConfiguration)`; commands are declared with
   `[Command]` and typed payloads. The legacy `IModuleBuilder`/`Register` names, schema 1-4
   manifests, package format other than 2 and signature versions other than 6 are refused. The
@@ -185,7 +221,7 @@ supported.
   `--load` requests the same structural entry metadata check and never executes module code.
   `install`, `update`, `rollback`, `registry install` and `registry update` stage packages through
   the same data-only inspection; no package code executes during a package mutation. The next
-  launcher startup places an admitted module according to its admission and guest placement; a
+  launcher startup places an admitted module according to host placement policy; a
   package that is later refused by placement or deployment policy is not executed.
   Every mutating path resolves the signed revocation feed first; a revoked version is refused before
   any installed directory moves. A module root lock and a journal make installs, updates, rollbacks
@@ -210,17 +246,31 @@ supported.
   atomic path so their stored version is never bypassed. The local-library repository uses it, so
   two CLI processes cannot both create the same id or lose a launch-count update. A store that does
   not expose `IStoreAtomic` still falls back to the repository's process-local gate.
-- Guest placement is the supported isolation path on Linux x86-64. A registry module carrying
-  `sandbox.grants.json` runs in the guest runtime when the helper/profile controls and the
-  per-profile grant approval are present; otherwise placement fails closed (`sandbox.unavailable`
-  or `sandbox.grant-consent-required`) and the module is refused, never loaded in-process. Registry
-  modules without a grant declaration or approved official-add-on authority are refused. Bundled
-  release members run as trusted in-process code. Official first-party add-ons are executable only
-  from the host-owned content-addressed store under `<user-modules>/.official/store/` when an exact
-  entry in the update-key-signed `official-addons` snapshot approves the bytes, role, RID,
-  contract/API, descriptor, file tree and dependency closure. The verified cache/watermark lives
-  under `trust/official-addons/<channel>/`; missing, corrupt or expired evidence disables only the
-  add-on branch while bundled modules continue. The explicit foreground `rl module official refresh`
+- Guest placement is the supported isolation path on Linux x86-64. A module with signed
+  `sandbox.grants.json` is placed in the guest runtime when host placement policy selects the
+  guest and the helper/profile controls and per-profile grant approval are present; on Linux,
+  missing controls or approval fail closed (`sandbox.unavailable` or
+  `sandbox.grant-consent-required`) and the module is refused, never loaded in-process. On
+  platforms without a guest runtime, `official-guest` resolves admitted official add-ons
+  in-process, publisher/third-party modules require a valid per-module unsandboxed grant or refuse
+  with `module.placement.guest-unavailable`, and `force-guest` refuses grants-bearing modules with
+  no in-process fallback. Publisher/third-party registry modules are guest-only by default and are
+  refused without accepted guest placement; the explicit per-module unsandboxed grant is the sole
+  exception outside `force-guest` (backend/CLI/API; desktop UI pending). Protected release members
+  stay in-process as trusted code and are not grant-eligible.
+  Official modules are admitted through the signed
+  official-addon inventory/snapshot and then placed by `modules.placement`: one signed official
+  package carrying grants can run in-process under normal policy (`official-in-process`) or in the
+  guest under policy/emergency (`official-guest` with grants or `force-guest`) without a
+  different codebase. Official packages without grants are accepted in transition in-process only
+  and are not force-guest eligible; all new or migrated official games must ship signed grants and
+  pass guest acceptance, and CI exercises both placements for grants-bearing official games.
+  Official first-party add-ons are admitted only from the host-owned content-addressed store under
+  `<user-modules>/.official/store/` when an exact entry in the update-key-signed `official-addons`
+  snapshot approves the bytes, role, RID, contract/API, descriptor, file tree and dependency
+  closure. The verified cache/watermark lives under `trust/official-addons/<channel>/`; missing,
+  corrupt or expired evidence disables only the add-on branch while bundled modules continue. The
+  explicit foreground `rl module official refresh`
   command and signed-registry install/update/rollback store path exist, but no background refresh
   scheduler is registered yet; withdrawal takes effect on the next generation/startup, not in
   already-executed code. Guest placement also has these current limits: no in-flight storage or
@@ -228,14 +278,50 @@ supported.
   concurrent writes can overrun until the next check); the native helper command mode used for guest
   process sessions has a restricted syscall allowlist with no network sockets and no `kill(2)`, so some JVM
   or tool features may fail, and its qualification smoke needs a delegated cgroup service; guest
-  HTTP streaming has a 2 GiB cumulative response cap and a per-chunk idle timeout; unsupported
-  guest contributions (`accountProvider`, `shareGame`, `launchExtension`, `storeIntegration`,
-  `attachment`, `daemonHandler`) are recorded and unavailable until migrated; old in-process SQLite
-  module state is not migrated (the legacy data directory is preserved as the state root when
-  migrating to guest, but records may need user re-creation or import); and there is no background
-  grant/refresh scheduler beyond the current explicit commands. Remaining game modules not yet
-  guest-migrated (`minecraft`, `terraria`, `rimworld`, `hytale`, `drg`, `drg-mint`) continue under
-  existing official-add-on/in-process rules. One module
+  HTTP streaming has a 2 GiB cumulative response cap and a per-chunk idle timeout; HTTP credential
+  grants (`usage: http`) require a declared secret-looking host setting and header binding with an
+  optional prefix (missing required, invalid, unknown-origin or overlapping same-header bindings
+  fail closed; `optional: true` skips missing), inject only for matching granted origins per
+  request/redirect hop and never expose the value to the guest; `usage: launch` and `usage: tool`
+  credential grants remain unsupported (no injection path; required ones refused, optional ones
+  skipped); account launch material requires a selected/authorized account and manifest-declared
+  capability and returns only explicitly non-secret visible facts; large share
+  payloads over the 64 KiB worker envelope fail closed (blob staging is not implemented); host share
+  apply that needs process consent (for example Workshop downloads) has a host dispatch-consent
+  gap; unsupported guest contributions (`accountProvider`, `storeIntegration`, `daemonHandler`) are
+  recorded and unavailable until migrated, while launch extensions, share, server-browser
+  (including join), netplay, attachments, vocabulary, fixed plugin exports, content-sort, doctor
+  probes and game status are supported; legacy CLR generic extension points are in-process only and
+  guest registration rejects them with `guest.legacy-extension-point`; the generic contract
+  extension-point lane has no ContractGen v2 generated schema validation (payloads are bounded
+  opaque strict JSON) and `sandbox.grants.json` `exports` is not a generic contract-enforcement
+  mechanism; selected-file dispatch consent requires fully-qualified CLI paths (a relative CLI path
+  is not covered even when a module normalizes it inside the guest); old in-process SQLite module
+  state is not migrated (the legacy data directory is preserved as the state root when migrating to
+  guest, but records may need user re-creation or import); and there is no background grant/refresh
+  scheduler beyond the current explicit commands. Sunrise, SS14, the HoYo family (Genshin, Honkai,
+  HSR, ZZZ), RimWorld, Terraria, Minecraft, Hytale and DRG carry signed grants and guest tests.
+  In-process official code remains trusted and can technically bypass API conventions; the guest
+  placement is the enforced boundary. Persistent guest setup roots require explicit module settings
+  (RimWorld `RL_RIMWORLD_DIR`, `RL_RIMWORLD_CONFIG`; Terraria `RL_TERRARIA_DATA`; Minecraft
+  `RL_PRISM_INSTANCES`; Hytale `RL_HYTALE_ROOT`, `RL_HYTALE_GAME_DIR`, `RL_HYTALE_USER_DATA`; HoYo
+  family `RL_GENSHIN_DIR`, `RL_HONKAI_DIR`, `RL_HSR_DIR`, `RL_ZZZ_DIR`, `RL_HOYOPLAY_DIR`; DRG
+  `RL_DRG_DIR`; Steam handoff `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT`) because a guest cannot use
+  ambient home paths. The official `accounts.hytale` and `accounts.ss14` account providers are
+  host-trusted components inside the single `hytale` and `ss14` game packages (`components.json`);
+  account providers are not a supported guest contribution and those components are
+  refused/skipped under `force-guest`. DRG's required `drg-codec` pak codec is a host-trusted
+  component inside the single `drg` package (`components.json`) invoked through the generic
+  contract lane with `ExtensionOperationScope`; `force-guest` refuses/skips it, so DRG pak
+  operations fail closed there while the main guest module still loads. `drg-mint` is an
+  independent optional package contributing through `drg/integration@2` without modifying DRG
+  source; it is not a component of `drg`. Minecraft guest mode cannot see
+  additional content-store roots beyond `kernel-store` or ambient Prism discovery outside
+  `RL_PRISM_INSTANCES`; Hytale guest mode only reaches its declared fixed origins and refuses
+  arbitrary mirror hostnames. DRG guest mode supports the declared public mod.io origins and
+  explicit `RL_DRG_DIR`/Steam root settings; local mod files outside granted roots and arbitrary
+  third-party URLs fail closed, and state/cache grants are 1 GiB each. Per-module unsandboxed
+  grants exist in CLI/API/backend; desktop UI wiring is not yet implemented. One module
   generation uses one collectible `AssemblyLoadContext`, so
   modules can share private dependencies; unloading is all-or-nothing and in-process modules in one
   generation remain able to see each other's types and services.
@@ -357,11 +443,12 @@ supported.
   platform's neutral ownership/plan/journal/backup engine; games without it are unchanged. Search
   accepts a source token, a one-based page and the instance's game version; a game that publishes no
   digest uses the observed-integrity cache and records the observed SHA-256, which is corruption
-  evidence, not provider verification. Minecraft, RimWorld and Terraria implement apply; SS14 and
+  evidence, not provider verification. Minecraft, RimWorld, Terraria, Hytale and DRG implement apply; SS14 and
   Sunrise expose no user-content mutation path because their content is server/runtime state, not
   a user-owned mod profile. DRG manages the active profile, the content-addressed library and a plain
-  `mods_P.pak` build. The optional `drg-mint` module, packaged separately from `drg`, supplies
-  cooked-asset patches and the runtime file; the official package does not ship that plan or file. Terraria verifies a pinned `ContentSelection.Version` against the current
+  `mods_P.pak` build. The independent optional `drg-mint` package supplies cooked-asset patches and
+  the runtime file through `drg/integration@2`; it is not shipped in the `drg` package and DRG does
+  not depend on it. Terraria verifies a pinned `ContentSelection.Version` against the current
   Workshop catalog and refuses a mismatch instead of silently installing the current item.
 - P2 content planning is additive and read-only: schema-3 collections expose ordered phases,
   optional choices, dependencies/conflicts and patch targets through
@@ -468,6 +555,20 @@ supported.
   for module-owned game card content over the wire.
 - Terraria is Steam-only: Steam owns its install, updates and process, and the launcher reports
   ownership as unknown and refuses a launch it cannot prove.
+- RimWorld, Terraria, Minecraft, Hytale, the HoYo family and DRG are guest-migrated, but their
+  persistent setup roots require explicit module settings rather than ambient home discovery:
+  RimWorld uses `RL_RIMWORLD_DIR`, `RL_RIMWORLD_CONFIG` and `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT`;
+  Terraria uses `RL_TERRARIA_DATA` and `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT`; Minecraft uses
+  `RL_PRISM_INSTANCES` for Prism discovery and cannot reach additional kernel store roots beyond
+  `kernel-store`; Hytale uses `RL_HYTALE_ROOT`, `RL_HYTALE_GAME_DIR` and `RL_HYTALE_USER_DATA` and
+  only reaches its fixed declared origins; the HoYo family uses `RL_GENSHIN_DIR`, `RL_HONKAI_DIR`,
+  `RL_HSR_DIR`, `RL_ZZZ_DIR` and `RL_HOYOPLAY_DIR`; DRG uses `RL_DRG_DIR`,
+  `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT` and only its declared mod.io origins. DRG's `drg-codec`
+  host-trusted component loads in-process with the trusted package and is refused/skipped under
+  `force-guest`; the independent `drg-mint` package follows its own identity's placement policy.
+  Guest DRG cannot read arbitrary local mod sources outside granted roots and fails
+  closed on arbitrary third-party URLs. A configured path outside the granted root is refused;
+  this is a guest sandbox limitation, not an overridable environment lookup.
 - Sunrise's installer downloads and unpacks directly, and Steam-owned install/update/launch
   (Terraria, Valheim) is an external handoff. Those effects are not journalled, so kernel recovery
   does not reconcile or replay them; the module or Steam owns cleanup. Minecraft, Terraria's mod

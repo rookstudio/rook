@@ -800,6 +800,30 @@ internal sealed class HostGeneration : IAsyncDisposable
             _generation.TrackOperation(
                 () => Inner.InstallModuleAsync(request, consent, idempotencyKey, ct));
 
+        public Task<ModuleUnsandboxedPlanView> PlanModuleUnsandboxedGrantAsync(
+            string moduleId, CancellationToken ct = default) =>
+            Call(inner => inner.PlanModuleUnsandboxedGrantAsync(moduleId, ct));
+
+        public Task<OperationHandle<ModuleUnsandboxedOutcome>> GrantModuleUnsandboxedAsync(
+            string moduleId,
+            ConsentGrant consent,
+            string? idempotencyKey = null,
+            CancellationToken ct = default) =>
+            _generation.TrackOperation(
+                () => Inner.GrantModuleUnsandboxedAsync(moduleId, consent, idempotencyKey, ct));
+
+        public Task<ModuleUnsandboxedPlanView> PlanModuleUnsandboxedRevokeAsync(
+            string moduleId, CancellationToken ct = default) =>
+            Call(inner => inner.PlanModuleUnsandboxedRevokeAsync(moduleId, ct));
+
+        public Task<OperationHandle<ModuleUnsandboxedOutcome>> RevokeModuleUnsandboxedAsync(
+            string moduleId,
+            ConsentGrant consent,
+            string? idempotencyKey = null,
+            CancellationToken ct = default) =>
+            _generation.TrackOperation(
+                () => Inner.RevokeModuleUnsandboxedAsync(moduleId, consent, idempotencyKey, ct));
+
         // ---- IDiagnosticsApi ----
         public Task<InstanceDiagnosticsReport> QueryInstanceDiagnosticsAsync(
             InstanceDiagnosticsQuery query, CancellationToken ct = default) =>

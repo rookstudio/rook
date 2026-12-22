@@ -83,17 +83,65 @@ internal sealed class OfficialAddonHostFixture : IDisposable
 
     internal string ModuleFingerprint => ModuleTrustVerifier.ComputeSignerHash(ModuleKey);
 
-    internal string CreatePackage(string id, string version)
+    internal string CreatePackage(
+        string id,
+        string version,
+        bool withGrants = false,
+        Type? moduleType = null,
+        Type? componentType = null)
     {
         var directory = Path.Combine(Work, "packages", id + "-" + version);
         if (Directory.Exists(directory))
             Directory.Delete(directory, recursive: true);
         Directory.CreateDirectory(directory);
-        var assemblySource = typeof(Re.Sample.ExternalModule.ExternalModule).Assembly.Location;
+        var sourceType = moduleType ?? typeof(Re.Sample.ExternalModule.ExternalModule);
+        var assemblySource = sourceType.Assembly.Location;
         File.Copy(
             assemblySource,
             Path.Combine(directory, Path.GetFileName(assemblySource)),
             overwrite: true);
+        if (componentType is not null)
+        {
+            if (!typeof(ILauncherModule).IsAssignableFrom(componentType)
+                || Activator.CreateInstance(componentType) is not ILauncherModule componentModule)
+            {
+                throw new InvalidOperationException(
+                    $"Component type '{componentType}' is not a constructible ILauncherModule.");
+            }
+            var componentAssembly = componentType.Assembly.Location;
+            File.Copy(
+                componentAssembly,
+                Path.Combine(directory, Path.GetFileName(componentAssembly)),
+                overwrite: true);
+            var components = new JsonObject
+            {
+                ["schemaVersion"] = 1,
+                ["components"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["id"] = componentModule.Id,
+                        ["assembly"] = Path.GetFileName(componentAssembly),
+                        ["entry"] = componentType.FullName!,
+                        ["placement"] = "host-trusted",
+                    },
+                },
+            };
+            File.WriteAllText(
+                Path.Combine(directory, ModulePackageComponents.FileName),
+                components.ToJsonString());
+        }
+        if (withGrants)
+        {
+            File.WriteAllText(
+                Path.Combine(directory, ModuleSandboxGrantsFile.FileName),
+                """
+                {
+                  "schemaVersion": 1,
+                  "state": [{ "name": "data", "maxBytes": 1048576 }]
+                }
+                """);
+        }
         var manifest = new JsonObject
         {
             ["schemaVersion"] = 5,
@@ -101,7 +149,7 @@ internal sealed class OfficialAddonHostFixture : IDisposable
             ["id"] = id,
             ["version"] = version,
             ["assembly"] = Path.GetFileName(assemblySource),
-            ["entry"] = "Re.Sample.ExternalModule.ExternalModule",
+            ["entry"] = sourceType.FullName!,
             ["minHostApi"] = 5,
             ["distribution"] = "registry",
             ["kind"] = "extension",
@@ -320,6 +368,7 @@ internal sealed class OfficialAddonHostFixture : IDisposable
         Environment.SetEnvironmentVariable("RL_RELEASE_ROOT", null);
         Environment.SetEnvironmentVariable("RL_DEVELOPMENT_ALLOW_MISSING_RELEASE_INVENTORY", "1");
         Environment.SetEnvironmentVariable("RL_MODULE_TRUST_MODE", "pinned");
+        Environment.SetEnvironmentVariable("RL_MODULE_PLACEMENT", null);
         Environment.SetEnvironmentVariable("RL_MODULE_TRUST_KEY", ModulePublicPath);
         Environment.SetEnvironmentVariable("RL_MODULE_REVOCATIONS", RevocationPath);
         Environment.SetEnvironmentVariable("RL_MODULE_ENROLLMENT", EnrollmentPath);

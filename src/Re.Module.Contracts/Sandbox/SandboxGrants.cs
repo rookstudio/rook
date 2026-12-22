@@ -173,7 +173,8 @@ public sealed record ModuleSandboxGrants(
     private static readonly string[] StorageFields = ["name", "maxBytes"];
     private static readonly string[] RootFields = ["name", "role", "access", "optional"];
     private static readonly string[] OriginFields = ["name", "host", "port", "pathPrefix", "optional"];
-    private static readonly string[] CredentialFields = ["name", "origins", "usage", "optional"];
+    private static readonly string[] CredentialFields =
+        ["name", "origins", "usage", "optional", "header", "prefix", "setting"];
     private static readonly string[] LaunchableFields = ["name", "target", "schemes", "optional"];
     private static readonly string[] EndpointFields = ["name", "access", "optional"];
     private static readonly string[] ExportFields = ["name", "kind", "maxBytes", "optional"];
@@ -487,8 +488,127 @@ public sealed record ModuleSandboxGrants(
             return false;
         }
 
+        var hasHeader = item.TryGetProperty("header", out var headerElement);
+        var hasPrefix = item.TryGetProperty("prefix", out var prefixElement);
+        var hasSetting = item.TryGetProperty("setting", out var settingElement);
+        if (!string.Equals(usage, "http", StringComparison.Ordinal))
+        {
+            foreach (var (field, present) in new[]
+            {
+                ("header", hasHeader),
+                ("prefix", hasPrefix),
+                ("setting", hasSetting),
+            })
+            {
+                if (present)
+                {
+                    error = $"sandbox grants {context} field '{field}' is allowed only for usage 'http'.";
+                    return false;
+                }
+            }
+
+            error = null;
+            grant = new SandboxCredentialGrant(name, originList, usage, optional);
+            return true;
+        }
+
+        if (!hasHeader)
+        {
+            error = $"sandbox grants {context} is missing required field 'header'.";
+            return false;
+        }
+        if (!TryReadStringElement(headerElement, "header", context, out var header, out error))
+            return false;
+        if (!IsValidCredentialHeader(header))
+        {
+            error = $"sandbox grants {context} field 'header' is not a permitted HTTP request header name.";
+            return false;
+        }
+        if (!hasSetting)
+        {
+            error = $"sandbox grants {context} is missing required field 'setting'.";
+            return false;
+        }
+        if (!TryReadStringElement(settingElement, "setting", context, out var setting, out error))
+            return false;
+        if (!IsValidCredentialSetting(setting))
+        {
+            error = $"sandbox grants {context} field 'setting' is not a valid host setting name.";
+            return false;
+        }
+
+        string? prefix = null;
+        if (hasPrefix)
+        {
+            if (prefixElement.ValueKind != JsonValueKind.String)
+            {
+                error = $"sandbox grants {context} field 'prefix' must be a string.";
+                return false;
+            }
+            prefix = prefixElement.GetString()!;
+            if (!IsValidCredentialPrefix(prefix))
+            {
+                error = $"sandbox grants {context} field 'prefix' is not a valid header prefix.";
+                return false;
+            }
+        }
+
         error = null;
-        grant = new SandboxCredentialGrant(name, originList, usage, optional);
+        grant = new SandboxCredentialGrant(name, originList, usage, optional, header, prefix, setting);
+        return true;
+    }
+
+    private static readonly HashSet<string> ForbiddenCredentialHeaders = new(
+        StringComparer.OrdinalIgnoreCase)
+    {
+        "Host", "Connection", "Content-Length", "Transfer-Encoding", "Upgrade", "Trailer",
+        "TE", "Expect", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization",
+        "Proxy-Connection", "Accept-Encoding",
+    };
+
+    private static bool IsValidCredentialHeader(string header)
+    {
+        if (header.Length is < 1 or > 128
+            || ForbiddenCredentialHeaders.Contains(header)
+            || header.StartsWith("Content-", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        foreach (var character in header)
+        {
+            if (char.IsAsciiLetterOrDigit(character)
+                || character is '!' or '#' or '$' or '%' or '&' or '\'' or '*' or '+'
+                    or '-' or '.' or '^' or '_' or '`' or '|' or '~')
+            {
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static bool IsValidCredentialPrefix(string prefix)
+    {
+        if (prefix.Length > 128)
+            return false;
+        foreach (var character in prefix)
+        {
+            if (character is < ' ' or > '~')
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsValidCredentialSetting(string setting)
+    {
+        if (string.IsNullOrWhiteSpace(setting) || setting.Length > 128)
+            return false;
+        foreach (var character in setting)
+        {
+            if (char.IsWhiteSpace(character) || char.IsControl(character))
+                return false;
+        }
         return true;
     }
 
@@ -1076,12 +1196,18 @@ public sealed record SandboxOriginGrant(
     bool Optional = false);
 
 /// <summary>A declared credential grant bound to one or more origins declared in the same
-/// document. The declaration names no secret value.</summary>
+/// document. The declaration names no secret value. For <c>usage: http</c>, the grant also names
+/// the host-owned request header binding: <see cref="Header"/> is the injected request header,
+/// <see cref="Prefix"/> is an optional non-secret prefix such as <c>Bearer </c>, and
+/// <see cref="Setting"/> names the host deployment setting that holds the secret value.</summary>
 public sealed record SandboxCredentialGrant(
     string Name,
     IReadOnlyList<string> Origins,
     string Usage,
-    bool Optional = false);
+    bool Optional = false,
+    string? Header = null,
+    string? Prefix = null,
+    string? Setting = null);
 
 /// <summary>A declared launchable grant. External URI targets declare an explicit allowlist of
 /// scheme tokens; every other target carries no schemes.</summary>

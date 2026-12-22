@@ -491,6 +491,27 @@ public sealed class TestJavaRuntimeProbe : IJavaRuntimeProbe
     }
 }
 
+/// <summary>An external handoff seam with no process start. It refuses by default so a module
+/// test never opens a real URI handler or executable; a test replaces it through
+/// <see cref="ModuleTestHostOptions.Services"/> or <see cref="OnHandoff"/>.</summary>
+internal sealed class TestExternalHandoff : IExternalHandoff
+{
+    internal Func<ExternalHandoffRequest, ExternalHandoffResult> OnHandoff { get; set; } =
+        request => new ExternalHandoffResult(
+            false,
+            "test.external-handoff",
+            $"No external handoff is configured for '{request.Target}'.");
+
+    public Task<ExternalHandoffResult> HandoffAsync(
+        ExternalHandoffRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(OnHandoff(request));
+    }
+}
+
 /// <summary>A real <see cref="PluginHost"/> and the real CLI application, assembled over module
 /// declarations and in-memory services. Tests exercise the shipping registration, activation,
 /// command parsing, dispatch and rendering path; only external I/O is substituted.</summary>
@@ -798,6 +819,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var java = services.Find<IJavaRuntimeProbe>() ?? new TestJavaRuntimeProbe();
         if (services.Find<IJavaRuntimeProbe>() is null)
             services.Provide(java);
+        if (services.Find<IExternalHandoff>() is null)
+            services.Provide<IExternalHandoff>(new TestExternalHandoff());
         var processSessions = services.Find<IProcessSessions>();
         if (processSessions is null)
         {
@@ -838,6 +861,13 @@ public sealed class ModuleTestHost : IAsyncDisposable
             services.Provide(launch);
         if (services.Find<ILaunchWorkflow>() is null)
             services.Provide<ILaunchWorkflow>(launch);
+        if (services.Find<IAccountLaunchWorkflow>() is null
+            && services.Find<IAccountDirectory>() is { } accountDirectory
+            && services.Find<IAccountSessionBroker>() is { } accountBroker)
+        {
+            services.Provide<IAccountLaunchWorkflow>(
+                new AccountLaunchWorkflow(accountDirectory, accountBroker, launch));
+        }
 
         // A pre-seeded ModuleOptions must not mask the options the test explicitly supplied. Merge
         // its configuration, and preserve its declared-settings scope when the caller did not

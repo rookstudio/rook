@@ -31,3 +31,8 @@ Package management and passive inspection can be tested with sentinel packages t
 if executed; any execution during those paths is a failure. Callers that treated isolated mode
 or a worker environment variable as confinement must migrate to the broker and qualified runner
 or report `sandbox.unavailable`.
+
+Refinement (ADR 0009): official first-party optional packages are admitted through the signed
+official-addon snapshot, and host placement policy `modules.placement` selects guest versus
+in-process for official packages. Publisher/third-party executable packages remain guest-only,
+and protected release members remain in-process.

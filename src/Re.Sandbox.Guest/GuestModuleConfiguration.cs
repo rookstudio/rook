@@ -14,10 +14,10 @@ public sealed record GuestContributionSummary(string Kind, string Id);
 /// <summary>Captures a module's <see cref="IModuleConfiguration"/> calls. Supported registry
 /// contributions are retained and recorded as diagnostics, while contributions the guest cannot
 /// replay safely across the fresh-worker boundary are also listed in
-/// <see cref="Unsupported"/> with a stable kind and id. Content-sort providers and doctor probes
-/// remain supported and recorded-only; attachments, account providers, share games, launch
-/// extensions, store integrations and daemon handlers are recorded as unsupported instead of
-/// failing registration.</summary>
+/// <see cref="Unsupported"/> with a stable kind and id. Content-sort providers, doctor probes,
+/// share adapters, plugin attachments and launch extensions are supported and captured into the
+/// bounded registration snapshot; account providers, store integrations and daemon handlers
+/// remain recorded as unsupported instead of failing registration.</summary>
 internal sealed class GuestModuleConfiguration(ModuleServices services) : IModuleConfiguration
 {
     private readonly HashSet<string> _gameIds = new(StringComparer.Ordinal);
@@ -84,7 +84,6 @@ internal sealed class GuestModuleConfiguration(ModuleServices services) : IModul
             throw new ArgumentException("Plugin id must be non-empty.", nameof(plugin));
         Attachments.Add((plugin, attachment));
         Recorded.Add(new GuestContributionSummary("attachment", plugin.Value));
-        RecordUnsupported("attachment", plugin.Value);
     }
 
     public void AddAccountProvider(IAccountProvider provider)
@@ -102,7 +101,6 @@ internal sealed class GuestModuleConfiguration(ModuleServices services) : IModul
         ArgumentException.ThrowIfNullOrWhiteSpace(game.GameId);
         ShareGames.Add(game);
         Recorded.Add(new GuestContributionSummary("shareGame", game.GameId));
-        RecordUnsupported("shareGame", game.GameId);
     }
 
     public void AddContentSortProvider(IContentSortProvider provider)
@@ -119,7 +117,6 @@ internal sealed class GuestModuleConfiguration(ModuleServices services) : IModul
         ArgumentException.ThrowIfNullOrWhiteSpace(extension.Id);
         LaunchExtensions.Add(extension);
         Recorded.Add(new GuestContributionSummary("launchExtension", extension.Id));
-        RecordUnsupported("launchExtension", extension.Id);
     }
 
     public void AddStoreIntegration(IStoreIntegration integration)

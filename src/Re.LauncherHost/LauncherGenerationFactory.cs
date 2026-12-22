@@ -172,6 +172,9 @@ internal static class LauncherGenerationFactory
             time.GetUtcNow(),
             enrollment,
             revocationGate);
+        var placementPolicy = await runtime.ProductSettings
+            .ReadModulePlacementAsync(ct)
+            .ConfigureAwait(false);
 
         var moduleHost = new PluginHost(
             runtime.Store,
@@ -224,7 +227,10 @@ internal static class LauncherGenerationFactory
                         runtime.SandboxModuleDispatcher,
                         services,
                         paths,
-                        runtime.Prompt))
+                        runtime.Prompt,
+                        placementPolicy: placementPolicy,
+                        unsandboxedGrants: runtime.ModuleUnsandboxedGrants,
+                        time: time))
                 : HostRuntime.RefusedModuleSet(runtime.ReleaseInventoryError);
             HostRuntime.RecordOfficialAddonState(loaded, officialAddons);
             // Publish the load observation before diagnostics, contribution application and plugin
@@ -452,6 +458,15 @@ internal static class LauncherGenerationFactory
                 generation.Revocations,
                 generation.RevocationError),
             ModuleMutations = new GenerationModuleMutationSource(
+                launcher.Runtime,
+                moduleDeployment,
+                generation.Services,
+                generation.CatalogSnapshot,
+                launcher.Time,
+                () => launcher.Core.State.Snapshot().CatalogGeneration,
+                reloadModuleInstall,
+                isModuleLoadedInCurrentGeneration),
+            UnsandboxedGrants = new GenerationModuleMutationSource(
                 launcher.Runtime,
                 moduleDeployment,
                 generation.Services,

@@ -44,10 +44,7 @@ either key. Both are deployment configuration; no previous key is shipped by def
 --out DIR --yes` validates two public P-256 anchors, writes normalized copies and a `rotation.env`
 that names the new current and old previous keys; it never touches a private key or an embedded
 anchor. The module role stages the ordered `RL_MODULE_TRUST_KEYS` set; the registry anchor has no
-key set and remains a release-only anchor. Signatures are admission control, not a sandbox: an
-in-process admitted module runs as trusted code in the launcher process, while a registry module
-carrying `sandbox.grants.json` is placed in the Linux x86-64 guest runtime and refused on
-unqualified platforms; see [`security.md`](security.md).
+key set and remains a release-only anchor. Signature verification is admission control, not a sandbox: an in-process admitted module runs as trusted code in the launcher process, and host placement policy (`modules.placement`, `RL_MODULE_PLACEMENT`: `official-guest` default, `official-in-process`, `force-guest`) places grants-bearing modules in the Linux x86-64 guest runtime or in-process. Publisher/third-party registry modules are guest-only by default, with an explicit per-module unsandboxed grant as the sole exception outside `force-guest` (backend/CLI/API; desktop UI pending); protected release members stay in-process and are not grant-eligible; on platforms without a guest runtime, `official-guest` resolves official add-ons in-process while publisher modules require a valid unsandboxed grant or refuse with `module.placement.guest-unavailable`; see [`security.md`](security.md).
 
 **Transition signatures.** A normal release writes `update.json.sig` and `SHA256SUMS.sig` with the
 current update key. A rotation release additionally writes `update.json.sig.next` and
@@ -205,8 +202,8 @@ install carries no archive, so restore names and refuses it.
 **Local packages.** `rl module install DIR|ARCHIVE` copies into staging, inspects it data-only
 (manifest, trust, revocation, ABI, entry metadata, declared dependencies and file tree), moves it
 into place and records the trust history. Package code does not execute during install, update,
-rollback, verify or registry mutation; the next startup loads an admitted module as trusted
-in-process code. `rl module verify` uses the same data-only inspection and never loads the
+rollback, verify or registry mutation; the next startup places an admitted module according to
+host placement policy. `rl module verify` uses the same data-only inspection and never loads the
 assembly.
 
 **Daemon reload.** A successful module mutation asks a running daemon to reload its module
@@ -221,10 +218,18 @@ offer from a signed registry, and require explicit grants for the applicable `Ne
 effects before a journaled install and daemon generation reload. An official add-on must match the
 current verified official-addon inventory and is promoted into the host-owned content-addressed
 store; a missing or stale inventory is refreshed through the host single-flight service as part of
-the consent-visible network preflight. Third-party executable packages are never activated
-in-process; a registry module carrying `sandbox.grants.json` is placed in the Linux x86-64 guest
-runtime when qualified and approved, and guest placement on unqualified platforms fails closed
-(`sandbox.unavailable`). After durable commit, the daemon reload runs under the operation lease
+the consent-visible network preflight. Third-party executable packages are guest-only by default,
+never activated in-process by the install path itself; the explicit dangerous per-module
+unsandboxed grant (`rl module unsandboxed plan|grant|revoke`, typed API; desktop UI pending) is the
+sole in-process exception outside `force-guest`, which ignores every grant and fails closed. A
+grants-bearing module is placed in the Linux x86-64 guest runtime when host placement policy
+selects the guest and it is qualified and approved; on platforms without a guest runtime,
+`official-guest` resolves admitted official add-ons in-process while publisher/third-party modules
+require a valid unsandboxed grant or refuse with `module.placement.guest-unavailable`. Official
+modules are placed by `modules.placement`; official
+packages are accepted with or without grants; official packages without grants are accepted in
+transition in-process only (not `force-guest` eligible), and in-process official code remains
+trusted. After durable commit, the daemon reload runs under the operation lease
 while the previous generation keeps serving; a reload failure leaves the previous generation,
 state identity and disk catalog pointer current and returns a typed installed-but-not-activated
 outcome.

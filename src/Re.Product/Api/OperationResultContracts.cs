@@ -34,6 +34,7 @@ public static class OperationResultContracts
         [typeof(AccountRefreshOutcome)] = new(Prefix + "account-refresh-outcome"),
         [typeof(AccountRemoveOutcome)] = new(Prefix + "account-remove-outcome"),
         [typeof(ModuleInstallOutcome)] = new(Prefix + "module-install-outcome"),
+        [typeof(ModuleUnsandboxedOutcome)] = new(Prefix + "module-unsandboxed-outcome"),
         [typeof(int)] = new(Prefix + "int32"),
         [typeof(long)] = new(Prefix + "int64"),
         [typeof(bool)] = new(Prefix + "boolean"),

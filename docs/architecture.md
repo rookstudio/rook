@@ -17,7 +17,7 @@ meets the product before the C# assembly list.
 | Host | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry and dispatcher. |
 | Product | Surface-neutral command contracts, product models, workflows, reconciliation, supervised launch, progress and operation submission. Domain runtime implementations stay with their owning modules. |
 | Surfaces | The terminal CLI (`Re.Cli`/`Re.Cli.App`), the typed daemon protocol/client library (`Re.Daemon.Protocol`/`Re.Daemon.Client`), and the in-tree Avalonia desktop shell (`apps/desktop/Rook.Desktop.App` over toolkit-neutral `Rook.Desktop.Core`). Payloads and command groups are generated from module declarations, not hardcoded per game. Desktop packaging is not yet available. |
-| Modules | Admission-controlled packages. Bundled release members and approved official add-ons without guest grants run as trusted in-process code; registry modules carrying `sandbox.grants.json` run in the Linux x86-64 guest runtime when controls and per-profile grant approval exist, and guest placement on unqualified platforms is refused. A game module adds one game's commands, status, adapters and launch behavior. The base archive bundles `library`, `library.local` and `sharing`, plus `proton` on Linux. `library` is a read model over every game contribution plus the user overlay; `library.local` contributes local recipes and their launchable subject. Optional registry providers add accounts, Steam, netplay, Discord presence and family game packs. |
+| Modules | Admission-controlled packages. Every game module — official and third-party — uses one authoring and integration model; official status changes admission, trust and placement only, never the API surface. Host placement policy `modules.placement` (`RL_MODULE_PLACEMENT`) selects `official-guest` (default: official with grants -> guest when the guest runtime is available, otherwise in-process; official without grants -> in-process; an explicit per-module unsandboxed grant overrides guest placement for that exact identity), `official-in-process` (official -> trusted in-process even with grants; a valid unsandboxed grant also authorizes an eligible publisher/third-party registry module in-process) or `force-guest` (all official and publisher-registry modules must run guest; packages without grants are refused with no in-process fallback; unsandboxed grants are ignored). Publisher/third-party registry modules are guest-only by default; an explicit per-module unsandboxed grant (CLI/API/backend; desktop UI pending) is the sole exception outside `force-guest`. Protected release members stay in-process and are not grant-eligible; guest placement is Linux x86-64 only, and platforms without a guest runtime resolve official add-ons in-process while publisher modules require a valid unsandboxed grant or refuse with `module.placement.guest-unavailable`. The generic contract extension-point lane, guest contribution proxies (share, server-browser, netplay, attachments, launch extensions), `IExternalHandoff` and `ISelectedFileAccess` are wired for both placements. A game module adds one game's commands, status, adapters and launch behavior. The base archive bundles `library`, `library.local` and `sharing`, plus `proton` on Linux. `library` is a read model over every game contribution plus the user overlay; `library.local` contributes local recipes and their launchable subject. Optional registry providers add accounts, Steam, netplay, Discord presence and family game packs. |
 
 ## Repositories
 
@@ -67,15 +67,37 @@ contracts; a game name does not appear in core or in the launcher's shared compo
    digests and, under pinned trust, the signature and revocation state. Bundled release members
    are admitted by the protected release inventory; optional first-party official add-ons are
    admitted only from the host-owned content-addressed store under `<user-modules>/.official/`
-   when an exact update-key-signed snapshot entry approves them. Registry modules carrying
-   `sandbox.grants.json` are placed in the Linux x86-64 guest runtime when the helper/profile
-   controls and per-profile grant approval are present; on unqualified platforms or missing
-   controls guest placement is refused and never falls back in-process. Other external executable
-   packages are refused.
+   when an exact update-key-signed snapshot entry approves them. Host placement policy
+   `modules.placement` then places modules: `sandbox.grants.json` is a signed capability
+   declaration for guest execution, not a module-selected mode or authority grant; official
+   packages are accepted with or without it. Publisher/third-party registry modules are guest-only
+   by default, with an explicit per-module unsandboxed grant (backend/CLI/API; desktop UI pending)
+   as the sole exception outside `force-guest`, where every grant is ignored; protected release
+   members stay in-process and are not grant-eligible. Guest placement is qualified on Linux
+   x86-64 only. On platforms without a guest runtime, `official-guest` resolves admitted official
+   add-ons in-process, publisher/third-party modules require a valid per-module unsandboxed grant
+   or refuse with `module.placement.guest-unavailable`, and `force-guest` refuses grants-bearing
+   modules with no in-process fallback. Missing guest controls on Linux fail closed
+   (`sandbox.unavailable`), never falling back in-process. Official packages without grants are accepted in
+   transition in-process only (not `force-guest` eligible); all new or migrated official games must
+   ship signed grants and pass guest acceptance. Sunrise, SS14, the HoYo family (Genshin, Honkai,
+   HSR, ZZZ), RimWorld, Terraria, Minecraft, Hytale and DRG are guest-migrated. DRG's required
+   `drg-codec` pak codec is a host-trusted component inside the single `drg` package
+   (`components.json`), reached through generic contract lanes and `ExtensionOperationScope`;
+   `force-guest` refuses/skips it, so DRG pak operations fail closed there while the main guest
+   module still loads. `drg-mint` is a separate optional package contributing through
+   `drg/integration@2` without modifying DRG source. Other
+   external executable packages are refused.
 3. An in-process module's `Configure` runs in the launcher process and contributes commands,
-   product plugins, game status and adapters. A guest module is registered through a fresh confined
-   worker and a host-side shim; its commands, status and supported plugin exports call the host
-   through the bounded host-call bridge, and no guest assembly loads into the launcher. A typed
+   product plugins, game status and adapters; this is a host placement adapter, not a second
+   module model, and in-process official code remains trusted. A guest module is registered through a fresh confined
+   worker and a host-side shim; its commands, status, supported contributions (game/status,
+   doctor probes, content-sort, share, netplay, server-browser+join, attachments, vocabulary, fixed
+   plugin exports), host-held `usage: http` credential header injection, host-proxied
+   `IAccountLaunchWorkflow` account materials (only explicit non-secret visible facts returned) and
+   contract extension points call the host through the bounded host-call bridge or validated
+   proxies, and no guest assembly loads into the launcher. Legacy CLR generic
+   extension points are rejected for guests (`guest.legacy-extension-point`). A typed
    module install is planned under a reviewed consent grant for its applicable network,
    store-write and in-process execution effects; after a durable install the host swaps
    generations while the previous generation keeps serving until its leases drain.

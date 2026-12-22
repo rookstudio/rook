@@ -413,7 +413,7 @@ public sealed class TypedModuleInstallHostTests
     }
 
     [Fact]
-    public async Task Module_install_plan_refuses_local_paths_unsigned_registry_third_party_unknown_and_platform()
+    public async Task Module_install_plan_accepts_signed_third_party_and_refuses_local_paths_unsigned_registry_unknown_and_platform()
     {
         using var fixture = new OfficialAddonHostFixture();
         var previous = SaveEnvironment();
@@ -446,10 +446,14 @@ public sealed class TypedModuleInstallHostTests
                 () => api.PlanModuleInstallAsync(new ModuleInstallRequest("missing-module")));
             unknown.Error.Code.Should().Be(ModuleErrorCodes.OfferNotFound);
 
-            var guest = await CaptureApiExceptionAsync(
-                () => api.PlanModuleInstallAsync(
-                    new ModuleInstallRequest("third-party-module", Version: "1.0.0")));
-            guest.Error.Code.Should().Be(ModuleErrorCodes.GuestOnly);
+            var thirdPartyPlan = await api.PlanModuleInstallAsync(
+                new ModuleInstallRequest("third-party-module", Version: "1.0.0"));
+            thirdPartyPlan.ModuleId.Should().Be("third-party-module");
+            thirdPartyPlan.OfficialAddon.Should().BeFalse();
+            thirdPartyPlan.CanApply.Should().BeTrue();
+            thirdPartyPlan.Effects.Should().Contain(effect =>
+                effect.Kind == EffectKind.Execute
+                && effect.Scope == "module:third-party-module/activation");
 
             var platformPackage = fixture.CreatePackage("platform-module", "1.0.0");
             var platformRegistry = fixture.WriteRegistry(
@@ -610,14 +614,17 @@ public sealed class TypedModuleInstallHostTests
     }
 
     [Fact]
-    public async Task Third_party_root_depending_on_approved_official_addon_requires_execute_and_keeps_root_inert()
+    public async Task Third_party_root_depending_on_approved_official_addon_activates_through_placement()
     {
         using var fixture = new OfficialAddonHostFixture();
         var previous = SaveEnvironment();
         try
         {
             fixture.Prepare([fixture.PackageDirectory], installIntoStore: false, writeCache: true);
-            var rootPackage = fixture.CreatePackage("third-party-root", "1.0.0");
+            var rootPackage = fixture.CreatePackage(
+                "fixture",
+                "1.0.0",
+                moduleType: typeof(Re.Sandbox.Guest.Fixture.InstallFixtureModule));
             var releasePackage = fixture.CreatePackage("release-only", "1.0.0");
             var registry = fixture.WriteRegistry(
                 "mixed-official",
@@ -625,7 +632,7 @@ public sealed class TypedModuleInstallHostTests
                 dependencies: new Dictionary<string, IReadOnlyList<ModuleRegistryDependency>>(
                     StringComparer.Ordinal)
                 {
-                    ["third-party-root"] =
+                    ["fixture"] =
                     [
                         new ModuleRegistryDependency(
                             OfficialAddonHostFixture.AddonId,
@@ -641,15 +648,16 @@ public sealed class TypedModuleInstallHostTests
                 profileRoot: fixture.Paths.ProfileRoot!,
                 keepProfileOnDispose: true);
 
-            var request = new ModuleInstallRequest("third-party-root", Version: "1.0.0");
+            var request = new ModuleInstallRequest("fixture", Version: "1.0.0");
             var plan = await host.Current.Api.PlanModuleInstallAsync(request);
-            plan.ModuleId.Should().Be("third-party-root");
+            plan.ModuleId.Should().Be("fixture");
             plan.OfficialAddon.Should().BeFalse();
             plan.Effects.Should().Contain(effect =>
                 effect.Kind == EffectKind.Execute
                 && effect.Scope == $"module:{OfficialAddonHostFixture.AddonId}/activation");
-            plan.Effects.Should().NotContain(effect =>
-                effect.Scope == "module:third-party-root/activation");
+            plan.Effects.Should().Contain(effect =>
+                effect.Kind == EffectKind.Execute
+                && effect.Scope == "module:fixture/activation");
             plan.RequiredGrants.Should().Contain(EffectKind.Execute);
 
             var handle = await host.Current.Api.InstallModuleAsync(
@@ -659,18 +667,18 @@ public sealed class TypedModuleInstallHostTests
             var outcome = await handle.WaitAsync().WaitAsync(TimeSpan.FromSeconds(15));
             outcome.Status.Should().Be(OperationStatus.Succeeded, outcome.Error?.Message);
             var value = outcome.Value!;
-            value.ModuleId.Should().Be("third-party-root");
+            value.ModuleId.Should().Be("fixture");
             value.Installed.Should().BeTrue();
             value.Changed.Should().BeTrue();
-            value.Activated.Should().BeFalse();
+            value.Activated.Should().BeTrue();
             value.RestartRequired.Should().BeFalse();
             value.OfficialAddon.Should().BeFalse();
-            value.Warnings.Should().Contain(warning =>
+            value.Warnings.Should().NotContain(warning =>
                 warning.Contains("guest-only", StringComparison.OrdinalIgnoreCase));
             Directory.Exists(Path.Combine(
                     host.Runtime.Paths.UserModules,
-                    "third-party-root"))
-                .Should().BeTrue("the third-party root stays a plain guest-only directory");
+                    "fixture"))
+                .Should().BeTrue("the third-party root stays in the user module root");
             OfficialAddonStore.TryReadActive(
                     host.Runtime.Paths.UserModules,
                     OfficialAddonHostFixture.AddonId,
@@ -680,7 +688,7 @@ public sealed class TypedModuleInstallHostTests
             active!.Version.Should().Be("1.0.0");
             host.Current.Modules.Modules.Select(module => module.Module.Id)
                 .Should().Contain(OfficialAddonHostFixture.AddonId)
-                .And.NotContain("third-party-root");
+                .And.Contain("fixture");
         }
         finally
         {
@@ -977,16 +985,19 @@ public sealed class TypedModuleInstallHostTests
     }
 
     [Fact]
-    public async Task Already_installed_guest_only_module_no_op_never_reports_activation_or_restart()
+    public async Task Already_installed_third_party_module_no_op_reports_activation_and_no_restart()
     {
         using var fixture = new OfficialAddonHostFixture();
         var previous = SaveEnvironment();
         try
         {
             fixture.Prepare([fixture.PackageDirectory], installIntoStore: false, writeCache: true);
-            var rootPackage = fixture.CreatePackage("guest-root", "1.0.0");
+            var rootPackage = fixture.CreatePackage(
+                "fixture",
+                "1.0.0",
+                moduleType: typeof(Re.Sandbox.Guest.Fixture.InstallFixtureModule));
             var releasePackage = fixture.CreatePackage("release-only", "1.0.0");
-            var registry = fixture.WriteRegistry("guest-only", [rootPackage]);
+            var registry = fixture.WriteRegistry("third-party", [rootPackage]);
             ApplyEnvironment(fixture, registry);
             ConfigureReleaseAuthority(fixture, "release-only", releasePackage);
             await using var host = await LauncherGenerationFixture.CreateAsync(
@@ -996,7 +1007,7 @@ public sealed class TypedModuleInstallHostTests
                 profileRoot: fixture.Paths.ProfileRoot!,
                 keepProfileOnDispose: true);
 
-            var request = new ModuleInstallRequest("guest-root", Version: "1.0.0");
+            var request = new ModuleInstallRequest("fixture", Version: "1.0.0");
             var initialPlan = await host.Current.Api.PlanModuleInstallAsync(request);
             var initial = await (await host.Current.Api.InstallModuleAsync(
                     request,
@@ -1010,7 +1021,7 @@ public sealed class TypedModuleInstallHostTests
             initial.Status.Should().Be(OperationStatus.Succeeded, initial.Error?.Message);
             initial.Value!.Installed.Should().BeTrue();
             initial.Value.Changed.Should().BeTrue();
-            initial.Value.Activated.Should().BeFalse();
+            initial.Value.Activated.Should().BeTrue();
             initial.Value.RestartRequired.Should().BeFalse();
             initial.Value.OfficialAddon.Should().BeFalse();
 
@@ -1027,7 +1038,7 @@ public sealed class TypedModuleInstallHostTests
             noOp.Status.Should().Be(OperationStatus.Succeeded, noOp.Error?.Message);
             noOp.Value!.Installed.Should().BeFalse();
             noOp.Value.Changed.Should().BeFalse();
-            noOp.Value.Activated.Should().BeFalse();
+            noOp.Value.Activated.Should().BeTrue();
             noOp.Value.RestartRequired.Should().BeFalse();
             noOp.Value.OfficialAddon.Should().BeFalse();
         }

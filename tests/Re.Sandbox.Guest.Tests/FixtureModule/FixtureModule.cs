@@ -73,6 +73,22 @@ public sealed class FixtureModule : ILauncherModule
     }
 }
 
+/// <summary>A dependency-free module used by in-process and typed-install placement tests. It
+/// contributes no product service, so it loads in either placement without host-specific setup.</summary>
+public sealed class InstallFixtureModule : ILauncherModule
+{
+    /// <inheritdoc />
+    public string Id => "fixture";
+
+    /// <inheritdoc />
+    public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+    /// <inheritdoc />
+    public void Configure(IModuleConfiguration builder)
+    {
+    }
+}
+
 /// <summary>A valid entry type that does not implement <see cref="ILauncherModule"/>.</summary>
 public sealed class NotAModule
 {

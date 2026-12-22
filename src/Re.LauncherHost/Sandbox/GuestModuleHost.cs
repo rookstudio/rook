@@ -108,7 +108,8 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         var hasGrants = File.Exists(
             Path.Combine(snapshotDirectory, ModuleSandboxGrantsFile.FileName));
         var grantId = role is not (ModulePlacementRole.HostRelease or ModulePlacementRole.Bundled)
-            && _placementPolicy != ModulePlacementPolicy.ForceGuest
+            && _placementPolicy is not (ModulePlacementPolicy.ForceGuest
+                or ModulePlacementPolicy.InProcess)
             && _unsandboxedGrants is not null
             ? FindMatchingGrant(manifest, snapshotDirectory, trust, includeTrust: true)
             : null;
@@ -123,12 +124,31 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             guestAvailable: _guestAvailable());
     }
 
+    public bool AdmitsExternalInProcessModule(ModuleManifest manifest, string directory)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(directory);
+        if (_placementPolicy == ModulePlacementPolicy.ForceGuest)
+            return false;
+        var hasGrants = File.Exists(
+            Path.Combine(directory, ModuleSandboxGrantsFile.FileName));
+        var decision = ModulePlacementRules.Decide(
+            _placementPolicy,
+            ModulePlacementRole.PublisherRegistry,
+            hasGrants,
+            manifest.Id,
+            hasValidUnsandboxedGrant: false,
+            guestAvailable: _guestAvailable());
+        return decision.Kind == ModulePlacementDecisionKind.InProcess;
+    }
+
     public bool AllowsHostComponents(
         ModuleManifest manifest,
         ModulePlacementRole role,
         string snapshotDirectory,
         bool placementGrantAuthorized,
-        bool developmentAuthorityFree)
+        bool developmentAuthorityFree,
+        bool guestPlacement)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(snapshotDirectory);
@@ -139,14 +159,17 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         return role is ModulePlacementRole.HostRelease
                 or ModulePlacementRole.Bundled
                 or ModulePlacementRole.OfficialAddon
-            || placementGrantAuthorized;
+            || placementGrantAuthorized
+            || _placementPolicy == ModulePlacementPolicy.InProcess
+            || !guestPlacement;
     }
 
     public bool AllowsGrantCandidate(ModuleManifest manifest, string directory)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(directory);
-        if (_placementPolicy == ModulePlacementPolicy.ForceGuest
+        if (_placementPolicy is ModulePlacementPolicy.ForceGuest
+                or ModulePlacementPolicy.InProcess
             || _unsandboxedGrants is null)
         {
             return false;

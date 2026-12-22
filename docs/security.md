@@ -9,45 +9,55 @@ manifest `execution` value `in-process`; the legacy `ModuleExecution.Isolated` /
 self-hosted worker path is removed.
 
 Every game module — official and third-party — uses one authoring and integration model:
-declarative commands/descriptors and typed host-owned capabilities/operations, and the same code
-must pass guest-runtime registration and acceptance. Official status changes admission, trust and
-placement only, never the module API surface; in-process official execution is a host placement
-adapter, not a second module model ([ADR 0009](adr/0009-unified-game-module-contract.md)).
+declarative commands/descriptors and typed host-owned capabilities/operations. Ungranted
+third-party modules run in-process by default with the same API; signed `sandbox.grants.json` opts
+a module into guest placement and acceptance. Official status changes admission, trust and
+placement only, never the module API surface; in-process execution is a host placement adapter,
+not a second module model ([ADR 0009](adr/0009-unified-game-module-contract.md)).
 Privileged effects (launch/process, content deploy, accounts/session material, HTTP and selected
 files) stay host-owned for both placements.
 
-Placement is host policy set by `modules.placement` (`RL_MODULE_PLACEMENT` environment override):
+Placement is host policy set by `modules.placement` (`RL_MODULE_PLACEMENT` environment override)
+and applies one ladder to official and third-party modules:
 
-- `official-guest` (default): official modules with grants are placed in the guest; official
-  modules without grants run in-process; an explicit per-module unsandboxed grant overrides guest
-  placement for that exact module identity.
+- `official-guest` (default): modules carrying `sandbox.grants.json` run in the guest when the
+  guest runtime is available; modules without grants, and granted modules on platforms without a
+  guest runtime, run in-process. A valid per-module unsandboxed grant overrides guest placement for
+  that exact module identity.
 - `official-in-process`: official modules run as trusted in-process code even when they carry
-  grants (fast path); a valid per-module unsandboxed grant also authorizes an eligible
-  publisher/third-party registry module in-process.
-- `force-guest` (emergency/strict): all official and publisher-registry modules must run as guests;
-  packages without grants are refused with no in-process fallback; every unsandboxed grant is
-  ignored.
+  grants (fast path); third-party modules keep the same grant/no-grant ladder as `official-guest`.
+- `in-process` (compatibility escape hatch): the guest sandbox is disabled for every admitted
+  module; every module runs in-process, grants are ignored for placement, and host-trusted package
+  components are allowed.
+- `force-guest` (emergency/strict): all official and third-party modules must carry signed grants
+  and run as guests; missing grants, missing guest runtime and every unsandboxed grant are refused
+  with no in-process fallback.
 
 `modules.placement` rules:
 
-- Publisher/third-party registry modules are guest-only by default: a registry module without a
-  grant declaration or accepted placement is refused before CLR probing, and the sole exception is
-  an explicit per-module unsandboxed grant outside `force-guest`. A declared `in-process` execution
-  field is not an admission bypass.
+- Third-party registry modules are not guest-only by default. An ungranted third-party package is
+  admitted and run in-process with the same admission, trust and revocation checks as an official
+  add-on; it is not a sandbox bypass because no guest policy was selected. Adding
+  `sandbox.grants.json` opts the package into guest placement and acceptance. A declared
+  `in-process` execution field is not an admission bypass.
+- Third-party packages may carry `components.json` host-trusted components. Components load
+  in-process when their package is placed in-process (ungranted default, guest-unavailable fallback
+  or `in-process` policy) or when a valid unsandboxed grant authorizes a granted package; a
+  third-party package with components that would run in the guest is refused unless granted
+  unsandboxed. Under `force-guest`, official components are skipped and third-party components are
+  refused.
 - Protected release members stay in-process as trusted startup code under the admission rules
   below and are not eligible for an unsandboxed grant.
 - `sandbox.grants.json` is a signed capability declaration for guest execution, not a
-  module-selected mode and not an authority grant. Official packages are accepted with or without
-  it; it declares least privilege and host consent, admission and placement decide whether and how
-  it is used. Unsandboxed grants do not enforce or require it.
+  module-selected mode and not an authority grant. Official and third-party packages are accepted
+  with or without it; it declares least privilege and host consent, admission and placement decide
+  whether and how it is used. Unsandboxed grants do not enforce or require it.
 - Guest placement is qualified on Linux x86-64 only. On platforms without a guest runtime
   (currently Windows and macOS), placement is resolved before dispatch: under `official-guest`,
-  admitted official add-ons run trusted in-process even with grants; publisher/third-party registry
-  modules require a valid per-module unsandboxed grant and otherwise refuse with
-  `module.placement.guest-unavailable`; `force-guest` refuses grants-bearing modules with no
-  in-process fallback. On Linux, when the helper, profile, cgroups, Landlock, seccomp or user
-  namespaces are unavailable, guest placement fails closed with `sandbox.unavailable`; a guest
-  dispatch failure never falls back to in-process loading.
+  granted and ungranted modules run trusted in-process; under `force-guest`, grants-bearing modules
+  are refused with no in-process fallback. On Linux, when the helper, profile, cgroups, Landlock,
+  seccomp or user namespaces are unavailable, guest placement fails closed with
+  `sandbox.unavailable`; a guest dispatch failure never falls back to in-process loading.
 - Policy is host-owned; no module or guest toggles placement. Changes apply on startup or the next
   generation, never per invocation.
 - Official packages without grants are accepted in transition (in-process only, not force-guest
@@ -405,14 +415,16 @@ drive the daemon.
 
 ## Consequences
 
-A third-party module is admitted as a Linux x86-64 guest with a signed `sandbox.grants.json`
-declaration, refused, or — only after an explicit per-module, per-profile unsandboxed grant with
-reviewed plan hash and double confirmation outside `force-guest` — run as trusted in-process code
-with full launcher-user rights. Official modules run under host placement policy: grants-bearing
-packages can run in-process under normal policy or in the guest under policy/emergency without a
-different codebase, while in-process official code remains equivalent to installing a program with
-the launcher's user account. The guest placement is the enforced boundary; signatures and grants
-are admission/consent evidence, not a sandbox. Install only code you trust.
+A third-party module is admitted like an official add-on and placed by the same host policy:
+ungranted packages run trusted in-process with full launcher-user rights, packages carrying a
+signed `sandbox.grants.json` declaration run as Linux x86-64 guests when the runtime is available,
+and a valid per-module, per-profile unsandboxed grant overrides guest placement for that exact
+identity outside `force-guest`. An operator can disable the guest sandbox for every admitted
+module with `modules.placement=in-process`, or require signature plus guest placement for every
+module with `modules.placement=force-guest`. In-process code — official or third-party — is
+equivalent to installing a program with the launcher's user account; the guest placement is the
+enforced boundary and signatures/grants are admission and consent evidence, not a sandbox. Install
+only code you trust.
 Contract 5 has no isolated-mode manifest label or self-hosted worker path; guest placement is a
 host decision backed by the helper/profile qualification above.
 

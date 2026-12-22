@@ -49,11 +49,13 @@ contains no game name or launch branch.
 | Zenless Zone Zero | Native, external launcher | Automated | A fake install, a fake HYP response and a fake process starter; a live Windows client run and the Sophon patch are unverified. Guest-migrated with signed grants and host-mediated process/external-handoff paths (explicit root settings). Steam ships the game since 2026-06-17 with app id `4162040`, but its library layout is unverified and the `LocalLow` company folder varies between builds, so neither Steam nor user-data paths are claimed and no `app.info` format is invented. Explicit-root discovery, the public HYP `nap_global` mandatory-version check, presence verification, log diagnostics and screenshots use HYP-published paths, and a consented HoYoPlay hand-off (`--direct` starts the client). Apply and repair refuse `NotOwned` and name `rl zzz update open --allow-launch`. |
 
 **Guest placement status.** Every game module — official and third-party — uses one authoring and
-integration model and must pass guest-runtime registration and acceptance; official status changes
-admission, trust and placement only, never the API surface. Guest placement is host policy
-(`modules.placement`: `official-guest` default, `official-in-process`, `force-guest`), not a
-module-selected mode, and `sandbox.grants.json` is a signed capability declaration for guest
-execution (official packages are accepted with or without it; it is not an authority grant).
+integration model; official status changes admission, trust and placement only, never the API
+surface. Third-party modules without `sandbox.grants.json` run in-process with the full
+`IModuleConfiguration` API by default; signed grants opt them into guest placement and acceptance.
+Guest placement is host policy (`modules.placement`: `official-guest` default,
+`official-in-process`, `in-process`, `force-guest`), not a module-selected mode, and
+`sandbox.grants.json` is a signed capability declaration for guest execution (official and
+third-party packages are accepted with or without it; it is not an authority grant).
 Sunrise, SS14, the HoYo family (Genshin, Honkai, HSR, ZZZ), RimWorld, Terraria, Minecraft, Hytale
 and DRG carry signed grants and guest tests. Hytale's `accounts.hytale` and SS14's `accounts.ss14`
 account providers are host-trusted components inside the single `hytale` and `ss14` packages. DRG's required `drg-codec` pak codec is a host-trusted
@@ -65,12 +67,14 @@ package contributing through `drg/integration@2`; it is not a component of `drg`
 single `hytale` and `ss14` game packages (`components.json`), not separate add-ons. Official packages
 without grants are accepted in
 transition in-process only and are not `force-guest` eligible; guest placement is Linux x86-64 only.
-On platforms without a guest runtime, `official-guest` resolves admitted official add-ons
-in-process, publisher/third-party modules require a valid per-module unsandboxed grant or refuse
-with `module.placement.guest-unavailable`, and `force-guest` refuses grants-bearing modules with no
-in-process fallback. Publisher/third-party registry modules are guest-only by default; an explicit
-per-module unsandboxed grant (CLI/API/backend/desktop UI) is the sole exception outside
-`force-guest`, and `force-guest` ignores every grant and fails closed. Persistent guest
+Third-party registry modules follow the same grant/no-grant ladder as official add-ons: ungranted
+packages run in-process with the full `IModuleConfiguration` API, granted packages run in the
+guest when available, `modules.placement=in-process` disables the guest sandbox for every admitted
+module, and `force-guest` requires signed grants and the guest runtime with no in-process
+fallback. On platforms without a guest runtime, granted and ungranted modules resolve in-process
+under the non-strict policies; `force-guest` refuses there with no in-process fallback. An explicit
+per-module unsandboxed grant (CLI/API/backend/desktop UI) overrides guest placement for a granted
+package outside `in-process`/`force-guest`; `force-guest` ignores every grant and fails closed. Persistent guest
 setup roots need explicit settings: RimWorld uses `RL_RIMWORLD_DIR`, `RL_RIMWORLD_CONFIG`;
 Terraria uses `RL_TERRARIA_DATA`; Minecraft uses `RL_PRISM_INSTANCES` for Prism discovery; Hytale
 uses `RL_HYTALE_ROOT`, `RL_HYTALE_GAME_DIR`, `RL_HYTALE_USER_DATA`; the HoYo family uses

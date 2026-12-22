@@ -44,7 +44,7 @@ either key. Both are deployment configuration; no previous key is shipped by def
 --out DIR --yes` validates two public P-256 anchors, writes normalized copies and a `rotation.env`
 that names the new current and old previous keys; it never touches a private key or an embedded
 anchor. The module role stages the ordered `RL_MODULE_TRUST_KEYS` set; the registry anchor has no
-key set and remains a release-only anchor. Signature verification is admission control, not a sandbox: an in-process admitted module runs as trusted code in the launcher process, and host placement policy (`modules.placement`, `RL_MODULE_PLACEMENT`: `official-guest` default, `official-in-process`, `force-guest`) places grants-bearing modules in the Linux x86-64 guest runtime or in-process. Publisher/third-party registry modules are guest-only by default, with an explicit per-module unsandboxed grant as the sole exception outside `force-guest` (backend/CLI/API/desktop UI); protected release members stay in-process and are not grant-eligible; on platforms without a guest runtime, `official-guest` resolves official add-ons in-process while publisher modules require a valid unsandboxed grant or refuse with `module.placement.guest-unavailable`; see [`security.md`](security.md).
+key set and remains a release-only anchor. Signature verification is admission control, not a sandbox: an in-process admitted module runs as trusted code in the launcher process, and host placement policy (`modules.placement`, `RL_MODULE_PLACEMENT`: `official-guest` default, `official-in-process`, `in-process`, `force-guest`) places granted modules in the Linux x86-64 guest runtime or in-process. Official and third-party registry modules follow the same grant/no-grant ladder: ungranted packages run in-process with the full API, granted packages run in the guest when available, `in-process` disables the guest sandbox for every admitted module, and `force-guest` requires signed grants and the guest runtime with no in-process fallback (every unsandboxed grant is ignored). The explicit per-module unsandboxed grant (backend/CLI/API/desktop UI) overrides guest placement for a granted package outside `in-process`/`force-guest`; protected release members stay in-process and are not grant-eligible. Missing guest controls on Linux fail closed (`sandbox.unavailable`), never falling back in-process. `sandbox.grants.json` is not a placement switch or authority grant; host consent, admission and placement decide its use.
 
 **Transition signatures.** A normal release writes `update.json.sig` and `SHA256SUMS.sig` with the
 current update key. A rotation release additionally writes `update.json.sig.next` and
@@ -214,21 +214,18 @@ not turn a completed on-disk install into a failed one.
 **Typed module install.** Over the typed application API, `IModulesApi.PlanModuleInstallAsync`
 and `InstallModuleAsync` accept only a module id plus optional exact version/range, resolve the
 offer from a signed registry, and require explicit grants for the applicable `Network`
-(registry/inventory fetch), `Write` (module store/receipts) and `Execute` (in-process activation)
+(registry/inventory fetch), `Write` (module store/receipts) and `Execute` (module activation)
 effects before a journaled install and daemon generation reload. An official add-on must match the
 current verified official-addon inventory and is promoted into the host-owned content-addressed
 store; a missing or stale inventory is refreshed through the host single-flight service as part of
-the consent-visible network preflight. Third-party executable packages are guest-only by default,
-never activated in-process by the install path itself; the explicit dangerous per-module
-unsandboxed grant (`rl module unsandboxed plan|grant|revoke`, typed API and desktop UI) is the
-sole in-process exception outside `force-guest`, which ignores every grant and fails closed. A
-grants-bearing module is placed in the Linux x86-64 guest runtime when host placement policy
-selects the guest and it is qualified and approved; on platforms without a guest runtime,
-`official-guest` resolves admitted official add-ons in-process while publisher/third-party modules
-require a valid unsandboxed grant or refuse with `module.placement.guest-unavailable`. Official
-modules are placed by `modules.placement`; official
-packages are accepted with or without grants; official packages without grants are accepted in
-transition in-process only (not `force-guest` eligible), and in-process official code remains
+the consent-visible network preflight. Signed third-party offers install and reload through the
+same path and report `Activated` from generation observation; host placement policy decides
+whether the reloaded module runs in-process or in the guest. The explicit dangerous per-module
+unsandboxed grant (`rl module unsandboxed plan|grant|revoke`, typed API and desktop UI) only
+changes a granted package from guest to in-process outside `in-process`/`force-guest`; `force-guest`
+ignores every grant and fails closed. Official and third-party packages are accepted with or
+without grants; official packages without grants are accepted in transition in-process only (not
+`force-guest` eligible).
 trusted. After durable commit, the daemon reload runs under the operation lease
 while the previous generation keeps serving; a reload failure leaves the previous generation,
 state identity and disk catalog pointer current and returns a typed installed-but-not-activated

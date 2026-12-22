@@ -13,8 +13,8 @@ using Re.Sandbox.Guest;
 namespace Re.Cli.Tests;
 
 /// <summary>End-to-end loader placement through the real host GuestModuleHost and a fake dispatcher.
-/// Official add-ons follow host placement policy; publisher registry packages remain guest-only;
-/// protected release members remain in-process.</summary>
+/// Official and publisher registry packages follow the same grant/no-grant ladder; the explicit
+/// in-process policy disables the guest and protected release members remain in-process.</summary>
 public sealed class ModulePlacementHostTests
 {
     private static readonly string[] EnvironmentVariables =
@@ -321,7 +321,84 @@ public sealed class ModulePlacementHostTests
     }
 
     [Fact]
-    public async Task PublisherWithGrantsIsRefusedWithoutUnsandboxedGrantWhenGuestUnavailable()
+    public async Task ThirdPartyModuleWithHostTrustedComponentLoadsComponentInProcessByDefault()
+    {
+        using var fixture = new OfficialAddonHostFixture();
+        var previous = SaveEnvironment();
+        try
+        {
+            fixture.Prepare([fixture.CreatePackage("dummy-official", "1.0.0")], installIntoStore: false);
+            fixture.SetEnvironment();
+            var thirdParty = fixture.CreatePackage(
+                "external-sample",
+                "1.0.0",
+                componentType: typeof(Re.Sandbox.Guest.Fixture.HostComponentFixtureModule));
+            var target = Path.Combine(fixture.Paths.UserModules, "third-party");
+            CopyDirectory(thirdParty, target);
+            using var runtime = await CreateRuntimeAsync(fixture);
+            var dispatcher = new RecordingDispatcher();
+
+            using var loaded = Load(
+                runtime,
+                dispatcher,
+                ModulePlacementPolicy.OfficialGuest,
+                new ThrowingGrantConsent());
+
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            var module = loaded.Modules.Should()
+                .ContainSingle(candidate => candidate.Module.Id == "external-sample").Subject;
+            module.Module.GetType().Name.Should().Be("ExternalModule");
+            loaded.Plugins.Select(plugin => plugin.Id.Value)
+                .Should().Contain("fixture.host-component");
+            loaded.AccountProviders.Select(provider => provider.Id)
+                .Should().Contain("fixture.account");
+            dispatcher.DispatchCount.Should().Be(0);
+        }
+        finally
+        {
+            RestoreEnvironment(previous);
+        }
+    }
+
+    [Fact]
+    public async Task GuestPlacedThirdPartyModuleWithComponentIsRefusedWithoutUnsandboxedGrant()
+    {
+        using var fixture = new OfficialAddonHostFixture();
+        var previous = SaveEnvironment();
+        try
+        {
+            fixture.Prepare([fixture.CreatePackage("dummy-official", "1.0.0")], installIntoStore: false);
+            fixture.SetEnvironment();
+            var thirdParty = fixture.CreatePackage(
+                "external-sample",
+                "1.0.0",
+                withGrants: true,
+                componentType: typeof(Re.Sandbox.Guest.Fixture.HostComponentFixtureModule));
+            var target = Path.Combine(fixture.Paths.UserModules, "third-party");
+            CopyDirectory(thirdParty, target);
+            using var runtime = await CreateRuntimeAsync(fixture);
+            var dispatcher = new RecordingDispatcher();
+
+            using var loaded = Load(
+                runtime,
+                dispatcher,
+                ModulePlacementPolicy.OfficialGuest,
+                new AllowAllGrantConsent());
+
+            loaded.Modules.Should().NotContain(module => module.Module.Id == "external-sample");
+            loaded.Errors.Should().Contain(message =>
+                message.Contains("host-trusted package components", StringComparison.Ordinal)
+                && message.Contains("unsandboxed grant", StringComparison.Ordinal));
+            dispatcher.DispatchCount.Should().Be(0);
+        }
+        finally
+        {
+            RestoreEnvironment(previous);
+        }
+    }
+
+    [Fact]
+    public async Task PublisherWithGrantsFallsBackToInProcessWhenGuestUnavailable()
     {
         using var fixture = new OfficialAddonHostFixture();
         var previous = SaveEnvironment();
@@ -333,7 +410,7 @@ public sealed class ModulePlacementHostTests
                 "fixture",
                 "1.0.0",
                 withGrants: true,
-                moduleType: typeof(Re.Sandbox.Guest.Fixture.FixtureModule));
+                moduleType: typeof(Re.Sandbox.Guest.Fixture.InstallFixtureModule));
             var target = Path.Combine(fixture.Paths.UserModules, "third-party");
             CopyDirectory(thirdParty, target);
             using var runtime = await CreateRuntimeAsync(fixture);
@@ -346,10 +423,83 @@ public sealed class ModulePlacementHostTests
                 new AllowAllGrantConsent(),
                 guestAvailable: () => false);
 
-            loaded.Modules.Should().NotContain(module => module.Module.Id == "fixture");
-            loaded.Errors.Should().Contain(message =>
-                message.Contains("guest runtime is unavailable", StringComparison.Ordinal)
-                && message.Contains("unsandboxed grant", StringComparison.Ordinal));
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            var module = loaded.Modules.Should()
+                .ContainSingle(candidate => candidate.Module.Id == "fixture").Subject;
+            module.Module.GetType().Name.Should().Be("InstallFixtureModule");
+            dispatcher.DispatchCount.Should().Be(0);
+        }
+        finally
+        {
+            RestoreEnvironment(previous);
+        }
+    }
+
+    [Fact]
+    public async Task PublisherWithoutGrantsLoadsInProcessUnderDefaultPolicy()
+    {
+        using var fixture = new OfficialAddonHostFixture();
+        var previous = SaveEnvironment();
+        try
+        {
+            fixture.Prepare([fixture.PackageDirectory]);
+            fixture.SetEnvironment();
+            var thirdParty = fixture.CreatePackage(
+                "fixture",
+                "1.0.0",
+                moduleType: typeof(Re.Sandbox.Guest.Fixture.InstallFixtureModule));
+            var target = Path.Combine(fixture.Paths.UserModules, "third-party");
+            CopyDirectory(thirdParty, target);
+            using var runtime = await CreateRuntimeAsync(fixture);
+            var dispatcher = new RecordingDispatcher();
+
+            using var loaded = Load(
+                runtime,
+                dispatcher,
+                ModulePlacementPolicy.OfficialGuest,
+                new ThrowingGrantConsent());
+
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            var module = loaded.Modules.Should()
+                .ContainSingle(candidate => candidate.Module.Id == "fixture").Subject;
+            module.Module.GetType().Name.Should().Be("InstallFixtureModule");
+            dispatcher.DispatchCount.Should().Be(0);
+        }
+        finally
+        {
+            RestoreEnvironment(previous);
+        }
+    }
+
+    [Fact]
+    public async Task InProcessPolicyDisablesGuestPlacementForThirdPartyModules()
+    {
+        using var fixture = new OfficialAddonHostFixture();
+        var previous = SaveEnvironment();
+        try
+        {
+            fixture.Prepare([fixture.PackageDirectory]);
+            fixture.SetEnvironment();
+            var thirdParty = fixture.CreatePackage(
+                "fixture",
+                "1.0.0",
+                withGrants: true,
+                moduleType: typeof(Re.Sandbox.Guest.Fixture.InstallFixtureModule));
+            var target = Path.Combine(fixture.Paths.UserModules, "third-party");
+            CopyDirectory(thirdParty, target);
+            using var runtime = await CreateRuntimeAsync(fixture);
+            var dispatcher = new RecordingDispatcher();
+
+            using var loaded = Load(
+                runtime,
+                dispatcher,
+                ModulePlacementPolicy.InProcess,
+                new ThrowingGrantConsent());
+
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            var module = loaded.Modules.Should()
+                .ContainSingle(candidate => candidate.Module.Id == "fixture").Subject;
+            module.Module.GetType().Name.Should().Be("InstallFixtureModule");
             dispatcher.DispatchCount.Should().Be(0);
         }
         finally

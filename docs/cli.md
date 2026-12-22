@@ -127,29 +127,28 @@ its profile snapshot and reports `unknown` until one exists.
 
 ### Guest modules, grants and process consent
 
-Host placement policy is set by `modules.placement` (`RL_MODULE_PLACEMENT`): `official-guest`
-(default: official modules with grants -> guest, official without grants -> in-process; an
-explicit per-module unsandboxed grant overrides guest placement for that exact identity),
-`official-in-process` (official -> trusted in-process even with grants; a valid unsandboxed grant
-also authorizes an eligible publisher/third-party registry module in-process) or `force-guest` (all
-official and publisher-registry modules must run guest; packages without grants are refused with no
-in-process fallback; unsandboxed grants are ignored). Publisher/third-party registry modules are
-guest-only by default, with an explicit per-module unsandboxed grant as the sole exception outside
-`force-guest`; protected release members stay in-process and are not grant-eligible; guest placement
-is Linux x86-64 only. `sandbox.grants.json` is a signed capability declaration for guest execution,
-not a module-selected mode and not an authority grant; official packages are accepted with or
-without it. A grants-bearing module is placed in the Linux x86-64 guest runtime when policy selects
-the guest, the helper/profile controls are available and the declaration is approved for the
-profile. On platforms without a guest runtime (Windows and macOS), `official-guest` resolves
-admitted official add-ons in-process, while publisher/third-party modules require a valid
-per-module unsandboxed grant or are refused with `module.placement.guest-unavailable`;
-`force-guest` refuses grants-bearing modules with no in-process fallback. On Linux, a missing
-control or absent approval fails closed (`sandbox.unavailable` or
-`sandbox.grant-consent-required`), and a guest dispatch failure never falls back in-process. Policy
-is host-owned; no module or guest toggles placement, and changes apply on startup or the next
-generation, never per invocation. `rl settings set modules.placement <value>`
-stores the policy (the `RL_MODULE_PLACEMENT` environment override wins over the stored value); see
-also `rl settings get modules.placement`. Official packages without grants are accepted in
+Host placement policy is set by `modules.placement` (`RL_MODULE_PLACEMENT`) and applies the same
+ladder to official and third-party modules: `official-guest` (default: granted modules -> guest
+when the guest runtime is available; ungranted modules and granted modules without a guest runtime
+-> in-process; an explicit per-module unsandboxed grant overrides guest placement for that exact
+identity), `official-in-process` (official add-ons -> trusted in-process even with grants;
+third-party modules keep the grant/no-grant ladder), `in-process` (compatibility escape hatch: the
+guest sandbox is disabled for every admitted module; grants are ignored for placement) or
+`force-guest` (all official and third-party modules must carry signed grants and run guest;
+packages without grants, missing guest runtime and unsandboxed grants are refused with no
+in-process fallback). Third-party registry modules are not guest-only by default: ungranted
+packages run in-process with the full `IModuleConfiguration` API, and signed grants opt them into
+guest placement and acceptance. Protected release members stay in-process and are not
+grant-eligible; guest placement is Linux x86-64 only. `sandbox.grants.json` is a signed capability
+declaration for guest execution, not a module-selected mode and not an authority grant; official
+and third-party packages are accepted with or without it. A grants-bearing module is placed in the
+Linux x86-64 guest runtime when policy selects the guest, the helper/profile controls are
+available and the declaration is approved for the profile. On Linux, a missing control or absent
+approval fails closed (`sandbox.unavailable` or `sandbox.grant-consent-required`), and a guest
+dispatch failure never falls back in-process. Policy is host-owned; no module or guest toggles
+placement, and changes apply on startup or the next generation, never per invocation.
+`rl settings set modules.placement <value>` stores the policy (the `RL_MODULE_PLACEMENT`
+environment override wins over the stored value); see also `rl settings get modules.placement`. Official packages without grants are accepted in
 transition in-process only and are not `force-guest` eligible. Sunrise, SS14, the HoYo family
 (Genshin, Honkai, HSR, ZZZ), RimWorld, Terraria, Minecraft, Hytale and DRG are guest-migrated;
 all new/migrated official games must ship signed grants and pass guest acceptance, with CI covering

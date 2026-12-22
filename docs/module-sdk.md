@@ -20,36 +20,36 @@ provider-owned under `rook-modules/libs/Re.Steam`.
 It is a **compile and shape boundary**, not a sandbox by itself. Manifest `execution` accepts only
 `in-process` (or absent/empty); `ModuleExecution.Isolated`, `RL_MODULE_WORKER` and the legacy
 self-hosted worker protocol were removed at contract 5. Execution placement is host-owned policy,
-not a module choice: `modules.placement` (`RL_MODULE_PLACEMENT`) selects `official-guest` (default:
-official with grants -> guest, official without grants -> in-process; an explicit per-module
-unsandboxed grant overrides guest placement for that exact identity), `official-in-process`
-(official -> trusted in-process even with grants, fast path; a valid unsandboxed grant also
-authorizes an eligible publisher/third-party registry module in-process) or `force-guest` (all
-official and publisher-registry modules must run guest; packages without grants are refused with
-no in-process fallback; unsandboxed grants are ignored). Publisher/third-party registry modules are
-guest-only by default, with the explicit per-module unsandboxed grant as the sole exception outside
-`force-guest`; protected release members stay in-process and are not grant-eligible; guest placement
-is qualified on Linux x86-64 only. On platforms without a guest runtime (Windows/macOS),
-`official-guest` resolves admitted official add-ons in-process, while publisher/third-party modules
-require a valid per-module unsandboxed grant and otherwise refuse with
-`module.placement.guest-unavailable`; `force-guest` refuses grants-bearing modules with no
-in-process fallback. Missing guest controls on Linux fail closed with `sandbox.unavailable` and a
-guest dispatch failure never falls back in-process; registry modules without accepted placement are
-refused. Policy changes apply on startup or the next generation, never per invocation.
+not a module choice. `modules.placement` (`RL_MODULE_PLACEMENT`) applies the same placement ladder
+to official add-ons and third-party registry modules:
+
+| Value | Placement |
+|---|---|
+| `official-guest` (default) | Modules carrying `sandbox.grants.json` run in the guest when the guest runtime is available; modules without grants, and granted modules on platforms without a guest runtime, run in-process. A valid per-module unsandboxed grant overrides guest placement for that exact identity. |
+| `official-in-process` | Official add-ons run trusted in-process even when they carry grants (fast path); third-party modules keep the same grant/no-grant ladder as `official-guest`. |
+| `in-process` | Compatibility escape hatch: the guest sandbox is disabled and every admitted module runs in-process. Grants are ignored for placement and host-trusted components are allowed. |
+| `force-guest` | Strict mode: every official and third-party module must carry signed `sandbox.grants.json` and run in the guest; missing grants, missing guest runtime and unsandboxed grants are refused with no in-process fallback. |
+
+Protected release members stay in-process and are not grant-eligible. Guest placement is qualified
+on Linux x86-64 only; a guest dispatch failure never falls back in-process. On Linux, missing guest
+controls fail closed with `sandbox.unavailable`, and an absent grant approval fails closed with
+`sandbox.grant-consent-required`. Policy changes apply on startup or the next generation, never per
+invocation.
 
 Every game module — official and third-party — uses one authoring and integration model:
-declarative commands and descriptors plus typed host-owned capabilities and operations, and the
-same code must pass guest-runtime registration and acceptance. Official status changes admission,
-trust and placement only, never the module API surface; in-process official execution is a host
-placement adapter, not a second module model ([ADR 0009](adr/0009-unified-game-module-contract.md)).
-Privileged effects (launch/process, content deploy, accounts/session material, HTTP and selected
-files) stay host-owned for both placements. `sandbox.grants.json` is a signed capability
-declaration for guest execution, not a module-selected mode and not an authority grant; official
-packages are accepted with or without it, and host consent/admission/placement decide use. Official
-packages without grants are accepted in transition in-process only (not force-guest eligible), but
-all new/migrated official games must ship signed grants and pass guest acceptance, and CI must
-exercise both placements for grants-bearing official games. Sunrise, SS14, the HoYo family
-(Genshin, Honkai, HSR, ZZZ), RimWorld, Terraria, Minecraft, Hytale and DRG are guest-migrated.
+declarative commands and descriptors plus typed host-owned capabilities and operations. Official
+status changes admission, trust and placement only, never the module API surface
+([ADR 0009](adr/0009-unified-game-module-contract.md)). Third-party modules without
+`sandbox.grants.json` run in-process with the full `IModuleConfiguration` API by default; guest
+placement is optional and requires signed grants plus guest acceptance. Privileged effects
+(launch/process, content deploy, accounts/session material, HTTP and selected files) stay
+host-owned through the same seams for both placements. `sandbox.grants.json` is a signed capability
+declaration for guest execution, not a module-selected mode and not an authority grant; host
+consent/admission/placement decide use. Official packages without grants are accepted in transition
+in-process only (not force-guest eligible), but all new/migrated official games must ship signed
+grants and pass guest acceptance, and CI must exercise both placements for grants-bearing official
+games. Sunrise, SS14, the HoYo family (Genshin, Honkai, HSR, ZZZ), RimWorld, Terraria, Minecraft,
+Hytale and DRG are guest-migrated.
 DRG's required `drg-codec` host-trusted component travels inside the
 single `drg` package (`components.json`) as a contract provider (no grants); `force-guest`
 refuses/skips it. Hytale's `accounts.hytale` and SS14's `accounts.ss14` account providers are
@@ -66,12 +66,45 @@ the confined worker and host-call bridge; secrets and configuration are attenuat
 
 ## Status
 
-Rook's module architecture and SDK are public for inspection and experimentation. External module
-development is **experimental, not a supported workflow** at this stage: the host contract is
-stabilizing, breaking changes should be expected, and there is no compatibility, migration or
-official-registry guarantee for third-party modules. This page documents the current contract so
-that experiments and first-party modules use the same surface. See
-[`../STATUS.md`](../STATUS.md).
+External module development is **supported** through the same contract, SDK, test host, scaffold
+and packaging workflow as official modules. Official status changes admission, trust and placement
+only; it never unlocks a private API. Contract version 5 is the current authoring contract; guest
+placement is optional, requires signed `sandbox.grants.json`, and is qualified on Linux x86-64.
+See [`../STATUS.md`](../STATUS.md) for repository status.
+
+## Quick start for module authors and agents
+
+Start with the scaffold; it creates a buildable module, tests, manifest and an `AGENTS.md` contract:
+
+```bash
+rl module new Acme.Game --output ~/src                 # game module
+rl module new Acme.Plugin --output ~/src --template extension
+cd ~/src/Acme.Game
+rl module check . --tests --load
+rl module pack . --key publisher.pem
+rl module install ./artifacts/modules/acme-game-1.0.0.tar.gz
+```
+
+A generated module ships **without** `sandbox.grants.json`. Under the default `official-guest`
+policy it therefore runs in-process with the full `IModuleConfiguration` API and no sandbox
+approval. `IModuleConfiguration` is identical for official and third-party modules:
+
+| Configuration call | In-process | Guest |
+|---|---|---|
+| `AddPlugin`, `AddGame`, `AddDoctorProbe`, `AddContentSortProvider`, `AddLaunchExtension`, `AddShareGame` | yes | yes |
+| contract extension points (`DefineExtensionPoint` / `Contribute`) | yes | yes |
+| `AddAccountProvider` | yes | no — in-process only |
+| `AddStoreIntegration` | yes | no — in-process only |
+| `AddDaemonHandler` | yes | no — in-process only |
+| legacy CLR `DefineExtensionPoint<T>` / `Contribute<T>` | yes | no — `guest.legacy-extension-point` |
+
+To opt into guest isolation, add `sandbox.grants.json` with explicit nouns, prove guest acceptance
+with the host tests, and keep the default policy (or set `force-guest` to require sandboxing for
+every module). To disable the guest sandbox when it causes trouble, set
+`modules.placement=in-process` (or `RL_MODULE_PLACEMENT=in-process`); this is the explicit
+compatibility switch and applies to every admitted module. The desktop Modules screen also exposes
+per-module reviewed unsandboxed grants/revocations. See [module sandbox](module-sandbox.md)
+and `samples/Re.Sample.ExternalModule` for a compiled example.
 
 ## Contract version
 
@@ -774,9 +807,12 @@ A digest mismatch, a missing archive and an apply request naming another archive
 rl module new Acme.Game --output ~/src
 ```
 
-The default `--template game` writes `<Name>.csproj`, `module.json`, the module class, a README and
-a test project under `tests/<Name>.Tests`. The module project also carries the build-only
-`Re.Module.Analyzers` reference (a package normally, the sibling project with
+The default `--template game` writes `<Name>.csproj`, `module.json`, the module class, a README,
+an `AGENTS.md` authoring contract and a test project under `tests/<Name>.Tests`. The scaffold
+deliberately ships **without** `sandbox.grants.json`: under the default policy the new module runs
+in-process with the full `IModuleConfiguration` API and no sandbox approval. Add signed grants
+later only when opting into guest placement and acceptance. The module project also carries the
+build-only `Re.Module.Analyzers` reference (a package normally, the sibling project with
 `--contracts-project`), so `ROOK1001`, `ROOK1002`, `ROOK1010` and `ROOK0001` fail the first build.
 
 The manifest is schema 5, package format 2 and signature version 6, claims `kind: "game"`, derives
@@ -785,7 +821,9 @@ declares `contributes.games` with `eco:<id>` matching `GameStatus.Id`.
 
 Use `--template extension` for an account provider, store/library provider or another shared
 capability. The extension manifest has `kind: "extension"`, no `contributes.games`, no game status,
-and the same conformance and host-test shape. The extension scaffold also emits a bounded
+and the same conformance and host-test shape. It has the full `IModuleConfiguration` surface
+in-process, including `AddAccountProvider`, `AddStoreIntegration` and `AddDaemonHandler`; do not add
+`sandbox.grants.json` for those in-process-only families. The extension scaffold also emits a bounded
 `<Stem>Contract.cs` sample declaring and contributing a contract extension point, plus a host test
 that resolves and invokes it through `IExtensionContractRuntime`:
 
@@ -906,9 +944,10 @@ third-party adapter must declare the matching root to be composed for that comma
 `execution` accepts only `in-process` (or absent/empty). `isolated`, `ModuleExecution.Isolated`,
 `RL_MODULE_WORKER` and the legacy self-hosted worker protocol are refused at the contract 5 cut;
 there is no manifest execution label that claims to be a sandbox. Guest placement is a separate
-host policy decision based on module origin, `sandbox.grants.json` and `modules.placement`; on
-platforms without a guest runtime, `official-guest` resolves admitted official add-ons in-process
-while publisher/third-party modules require a valid unsandboxed grant. A replaced module binary is
+host policy decision based on admission role, `sandbox.grants.json` and `modules.placement`:
+modules with grants run in the guest when available, modules without grants and granted modules on
+platforms without a guest runtime run in-process, and `modules.placement=in-process` disables the
+guest sandbox for every admitted module. A replaced module binary is
 picked up by the next command invocation. A running daemon drains command and operation sessions, loads a
 fresh module generation, activates its plugins and services, then unloads the previous collectible
 load context in the same process. The old generation and its private dependencies are therefore
@@ -1298,7 +1337,7 @@ rl module registry verify --registry ./index.json
 rl module registry check registries/acme --trust-key keys/acme-public.pem
 ```
 
-The typed daemon application API also exposes a plan-first official module install:
+The typed daemon application API also exposes a plan-first module install for official add-ons and signed third-party offers:
 `IModulesApi.PlanModuleInstallAsync` resolves the signed registry offer and reports the applicable
 `Network` (registry/inventory fetch), `Write` (content-addressed module store and receipts) and
 `Execute` (in-process module activation) effects, while `InstallModuleAsync` validates the matching
@@ -1309,15 +1348,17 @@ The same typed API exposes `IModulesApi.QueryApplicationInstallTriggersAsync`, r
 ordinal-sorted snapshot of detected closed trigger tokens with its observation time and cache flag;
 the host detector probes lazily only when queried or explicitly refreshed and never exposes paths,
 commands or per-probe observations over the API.
-Third-party executable packages are refused from ordinary in-process activation and are guest-only
-by default; the explicit dangerous per-module unsandboxed grant (reviewed plan hash + explicit
-confirmation, bound to exact identity/profile, ignored by `force-guest`) is the sole exception
-outside `force-guest`. A grants-bearing module is placed in the Linux x86-64 guest runtime when host
-placement policy selects the guest and it is qualified and approved; on platforms without a guest
-runtime, `official-guest` resolves admitted official add-ons in-process while publisher modules
-require a valid unsandboxed grant or refuse with `module.placement.guest-unavailable`. Official
-modules are placed by `modules.placement` and are accepted with or without grants; official
-packages without grants are accepted in transition in-process only (not force-guest eligible).
+The typed install path accepts signed registry offers for official add-ons and third-party modules
+alike, commits them through the same journaled management path, reloads the generation and reports
+`Activated` from the reloaded module observation. Host placement policy decides whether the
+reloaded module runs in-process or in the guest: ungranted modules and granted modules without a
+guest runtime run in-process, granted modules run in the guest when available, `in-process`
+disables the guest for every module, and `force-guest` refuses ungranted packages. The dangerous
+per-module unsandboxed grant (reviewed plan hash + explicit confirmation, bound to exact
+identity/profile, ignored by `force-guest`) only changes a granted package from guest to
+in-process outside `in-process`/`force-guest`. Official and third-party packages are both accepted
+with or without grants; official packages without grants are accepted in transition in-process only
+(not force-guest eligible).
 
 `check` is the publisher gate, not an install: it validates every source entry against the exact
 archive bytes, manifest, ABI, provenance and signature without loading module code. The official

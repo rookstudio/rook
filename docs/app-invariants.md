@@ -40,16 +40,18 @@ x86-64 guest runtime when host placement policy selects the guest and it is qual
 - **Direction.** `rook-core` never references `rook`. `rook` may reference core contracts.
 - **Module admission and placement are separate.** Signatures and manifests control admission, not
   process isolation. Every game module — official and third-party — uses one authoring and
-  integration model, and the same code must pass guest-runtime registration and acceptance.
-  Official status changes admission, trust and placement only, never the module API surface; host
-  policy `modules.placement` (`RL_MODULE_PLACEMENT`) selects `official-guest` (default),
-  `official-in-process` or `force-guest`. Publisher/third-party registry modules are guest-only by
-  default; protected release members stay in-process; guest placement is Linux x86-64 only. On
-  platforms without a guest runtime, `official-guest` resolves admitted official add-ons
-  in-process while publisher/third-party modules require a valid per-module unsandboxed grant or
-  refuse with `module.placement.guest-unavailable`. `sandbox.grants.json` is a signed capability
-  declaration for guest execution, not a module-selected mode. The boundary and its limits are
-  restated in [`security.md`](security.md).
+  integration model and the same `IModuleConfiguration` API. Ungranted third-party modules run
+  in-process by default; a module opts into guest placement with signed `sandbox.grants.json` and
+  guest-runtime acceptance. Official status changes admission, trust and placement only, never the
+  module API surface; host
+  policy `modules.placement` (`RL_MODULE_PLACEMENT`) selects `official-guest` (default: grants ->
+  guest when available, otherwise in-process), `official-in-process`, `in-process` (disable the
+  guest sandbox for every admitted module) or `force-guest` (strict: signed grants and guest
+  runtime required with no in-process fallback). Third-party registry modules follow the same
+  grant/no-grant ladder as official add-ons and run in-process with the full API when ungranted;
+  protected release members stay in-process; guest placement is Linux x86-64 only.
+  `sandbox.grants.json` is a signed capability declaration for guest execution, not a
+  module-selected mode. The boundary and its limits are restated in [`security.md`](security.md).
 - **Declarations, not UI branches.** Commands, forms, game workspaces and payloads are generated
   from module declarations. A new game must not require a desktop page or a core command group.
 - **Durable effects.** Filesystem, network and process effects cross the kernel's declared,

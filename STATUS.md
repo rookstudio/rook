@@ -36,17 +36,16 @@ several live game and desktop paths remain manual or unverified. See
 
 ## Extension status
 
-External module development is **experimental, not supported**:
+External module development is **supported** through the same contract and workflow:
 
-- The host contract is stabilizing; breaking changes should be expected.
-- There is no compatibility, migration or official-registry guarantee for third-party modules.
-- Bundled release members and approved official add-ons without guest grants run as trusted
-  in-process code; registry modules carrying `sandbox.grants.json` run in the Linux x86-64 guest
-  runtime when its controls and per-profile grant approval are present. On platforms without a
-  guest runtime, `official-guest` resolves admitted official add-ons in-process while
-  publisher/third-party modules require a valid unsandboxed grant or refuse with
-  `module.placement.guest-unavailable`. Signatures are admission
-  control, not isolation; residual guest limits are in [`docs/known-gaps.md`](docs/known-gaps.md).
-  See [`docs/security.md`](docs/security.md).
+- External module development uses the same contract, SDK, scaffold, test host and packaging
+  workflow as official modules; official status changes admission, trust and placement only.
+- Bundled release members and ungranted modules run in-process as trusted code by default.
+  Signed `sandbox.grants.json` opts a module into the Linux x86-64 guest runtime when its controls
+  and per-profile grant approval are present; `modules.placement=in-process` disables the guest
+  sandbox for every admitted module, while `force-guest` requires signed grants and the guest
+  runtime with no in-process fallback. Third-party packages without grants are not guest-only by
+  default. Signatures are admission control, not isolation; residual guest limits are in
+  [`docs/known-gaps.md`](docs/known-gaps.md). See [`docs/security.md`](docs/security.md).
 
-First-party integrations are the path that stabilizes the contracts.
+First-party integrations and the external scaffold/sample exercise the same contracts; guest placement and sandboxing remain opt-in for early third-party deployments.

@@ -6,8 +6,9 @@ using Re.Modules;
 namespace Re.Modules.Tests;
 
 /// <summary>Host placement policy is evaluated by the loader after verified admission role is
-/// known. Official add-ons follow modules.placement; publisher registry packages stay guest-only
-/// and protected release members stay in-process.</summary>
+/// known. Official add-ons and publisher registry packages follow the same grant/no-grant ladder;
+/// the explicit in-process policy disables the guest for every admitted module and protected
+/// release members stay in-process.</summary>
 public sealed class ModulePlacementLoaderTests
 {
     [Fact]
@@ -143,6 +144,113 @@ public sealed class ModulePlacementLoaderTests
     }
 
     [Fact]
+    public void PublisherRegistryModuleWithoutGrantsLoadsInProcessByDefault()
+    {
+        using var support = new OfficialAddonTestSupport();
+        var package = support.CreatePackage("external-sample");
+        var moduleRoot = Directory.CreateDirectory(
+            Path.Combine(support.BaseRoot, "publisher")).FullName;
+        OfficialAddonTestSupport.CopyDirectory(package, Path.Combine(moduleRoot, "external-sample"));
+        var guest = new FakeGuestHost(ModulePlacementPolicy.OfficialGuest);
+
+        using var loaded = LauncherModuleLoader.Load(
+            moduleRoot,
+            Services(),
+            authority: null,
+            trustPolicy: support.Policy,
+            snapshotCacheRoot: null,
+            officialAddonAuthority: null,
+            guestHost: guest);
+
+        loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+        loaded.Modules.Should().ContainSingle()
+            .Which.Module.GetType().Name.Should().Be("ExternalModule");
+        guest.CreateGuestCount.Should().Be(0);
+        guest.Roles.Should().Equal(ModulePlacementRole.PublisherRegistry);
+    }
+
+    [Fact]
+    public void PublisherRegistryModuleWithGrantsLoadsInProcessWhenGuestUnavailable()
+    {
+        using var support = new OfficialAddonTestSupport();
+        var package = support.CreatePackage("external-sample", withGrants: true);
+        var moduleRoot = Directory.CreateDirectory(
+            Path.Combine(support.BaseRoot, "publisher")).FullName;
+        OfficialAddonTestSupport.CopyDirectory(package, Path.Combine(moduleRoot, "external-sample"));
+        var guest = new FakeGuestHost(
+            ModulePlacementPolicy.OfficialGuest,
+            guestAvailable: false);
+
+        using var loaded = LauncherModuleLoader.Load(
+            moduleRoot,
+            Services(),
+            authority: null,
+            trustPolicy: support.Policy,
+            snapshotCacheRoot: null,
+            officialAddonAuthority: null,
+            guestHost: guest);
+
+        loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+        loaded.Modules.Should().ContainSingle()
+            .Which.Module.GetType().Name.Should().Be("ExternalModule");
+        guest.CreateGuestCount.Should().Be(0);
+        guest.Roles.Should().Equal(ModulePlacementRole.PublisherRegistry);
+    }
+
+    [Fact]
+    public void InProcessPolicyDisablesGuestPlacementForGrantedPublisherModules()
+    {
+        using var support = new OfficialAddonTestSupport();
+        var package = support.CreatePackage("external-sample", withGrants: true);
+        var moduleRoot = Directory.CreateDirectory(
+            Path.Combine(support.BaseRoot, "publisher")).FullName;
+        OfficialAddonTestSupport.CopyDirectory(package, Path.Combine(moduleRoot, "external-sample"));
+        var guest = new FakeGuestHost(ModulePlacementPolicy.InProcess);
+
+        using var loaded = LauncherModuleLoader.Load(
+            moduleRoot,
+            Services(),
+            authority: null,
+            trustPolicy: support.Policy,
+            snapshotCacheRoot: null,
+            officialAddonAuthority: null,
+            guestHost: guest);
+
+        loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+        loaded.Modules.Should().ContainSingle()
+            .Which.Module.GetType().Name.Should().Be("ExternalModule");
+        guest.CreateGuestCount.Should().Be(0);
+        guest.Roles.Should().Equal(ModulePlacementRole.PublisherRegistry);
+    }
+
+    [Fact]
+    public void PublisherRegistryModuleWithoutGrantsInForceGuestIsRefused()
+    {
+        using var support = new OfficialAddonTestSupport();
+        var package = support.CreatePackage("external-sample");
+        var moduleRoot = Directory.CreateDirectory(
+            Path.Combine(support.BaseRoot, "publisher")).FullName;
+        OfficialAddonTestSupport.CopyDirectory(package, Path.Combine(moduleRoot, "external-sample"));
+        var guest = new FakeGuestHost(ModulePlacementPolicy.ForceGuest);
+
+        using var loaded = LauncherModuleLoader.Load(
+            moduleRoot,
+            Services(),
+            authority: null,
+            trustPolicy: support.Policy,
+            snapshotCacheRoot: null,
+            officialAddonAuthority: null,
+            guestHost: guest);
+
+        loaded.Modules.Should().BeEmpty();
+        loaded.Errors.Should().Contain(message =>
+            message.Contains("force-guest", StringComparison.Ordinal)
+            && message.Contains(ModuleSandboxGrantsFile.FileName, StringComparison.Ordinal));
+        guest.CreateGuestCount.Should().Be(0);
+        guest.Roles.Should().Equal(ModulePlacementRole.PublisherRegistry);
+    }
+
+    [Fact]
     public void ProtectedHostReleaseMemberStaysInProcessUnderForceGuestEvenWithGrants()
     {
         using var support = new OfficialAddonTestSupport();
@@ -206,9 +314,12 @@ public sealed class ModulePlacementLoaderTests
         return services;
     }
 
-    private sealed class FakeGuestHost(ModulePlacementPolicy policy) : IModuleGuestHost
+    private sealed class FakeGuestHost(
+        ModulePlacementPolicy policy,
+        bool guestAvailable = true) : IModuleGuestHost
     {
         private readonly ModulePlacementPolicy _policy = policy;
+        private readonly bool _guestAvailable = guestAvailable;
 
         internal List<ModulePlacementRole> Roles { get; } = [];
 
@@ -222,7 +333,12 @@ public sealed class ModulePlacementLoaderTests
             Roles.Add(role);
             var hasGrants = File.Exists(
                 Path.Combine(snapshotDirectory, ModuleSandboxGrantsFile.FileName));
-            return ModulePlacementRules.Decide(_policy, role, hasGrants, manifest.Id);
+            return ModulePlacementRules.Decide(
+                _policy,
+                role,
+                hasGrants,
+                manifest.Id,
+                guestAvailable: _guestAvailable);
         }
 
         public ILauncherModule CreateGuestModule(

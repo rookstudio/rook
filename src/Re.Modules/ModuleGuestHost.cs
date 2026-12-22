@@ -3,23 +3,35 @@ using Re.Module.Sdk;
 
 namespace Re.Modules;
 
-/// <summary>Host-owned placement policy for official add-on modules. Publisher/third-party
-/// registry packages are guest-only by default (with a valid per-module unsandboxed grant as the
-/// exception) and protected release members stay in-process. The policy is resolved by composition
-/// from product settings, never by a module, guest or per-invocation toggle.</summary>
+/// <summary>Host-owned placement policy for all module roles. Publishing authority changes admission
+/// and trust only; official and third-party modules share the placement ladder. A third-party module
+/// without sandbox grants runs in-process like an official add-on without grants, and the explicit
+/// <see cref="InProcess"/> policy disables the guest runtime for every admitted module. The policy
+/// is resolved by composition from product settings, never by a module, guest or per-invocation
+/// toggle.</summary>
 internal enum ModulePlacementPolicy
 {
-    /// <summary>Official add-ons with sandbox grants run in the guest; official add-ons without
-    /// grants run in-process (the default).</summary>
+    /// <summary>Default: modules with signed sandbox grants run in the guest when the guest
+    /// runtime is available; modules without grants and packages on platforms without a guest
+    /// runtime run in-process. A valid per-module unsandboxed grant overrides guest placement for
+    /// that exact identity.</summary>
     OfficialGuest,
 
     /// <summary>Official add-ons run trusted in-process even when they carry sandbox grants, as
-    /// the fast path.</summary>
+    /// the fast path; third-party modules follow the same grant/no-grant ladder as the default
+    /// policy.</summary>
     OfficialInProcess,
 
-    /// <summary>Official add-ons must run in the guest; a package without sandbox grants is
+    /// <summary>Strict mode: every official and third-party module must run in the guest with
+    /// signed sandbox grants; missing grants, missing guest runtime and unsandboxed grants are
     /// refused with no in-process fallback.</summary>
     ForceGuest,
+
+    /// <summary>Compatibility escape hatch: every admitted module runs in-process and the guest
+    /// sandbox is disabled. Grants are ignored for placement and host-trusted components are
+    /// allowed. Use when the guest runtime is causing problems or while third-party modules are
+    /// being ported; keep <see cref="ForceGuest"/> for a sandboxed deployment.</summary>
+    InProcess,
 }
 
 /// <summary>The canonical product-setting tokens for <see cref="ModulePlacementPolicy"/>.</summary>
@@ -28,9 +40,10 @@ internal static class ModulePlacementPolicyText
     internal const string OfficialGuest = "official-guest";
     internal const string OfficialInProcess = "official-in-process";
     internal const string ForceGuest = "force-guest";
+    internal const string InProcess = "in-process";
 
     internal static readonly IReadOnlyList<string> Allowed =
-        [OfficialGuest, OfficialInProcess, ForceGuest];
+        [OfficialGuest, OfficialInProcess, InProcess, ForceGuest];
 
     internal static ModulePlacementPolicy Parse(string value) =>
         value switch
@@ -38,6 +51,7 @@ internal static class ModulePlacementPolicyText
             OfficialGuest => ModulePlacementPolicy.OfficialGuest,
             OfficialInProcess => ModulePlacementPolicy.OfficialInProcess,
             ForceGuest => ModulePlacementPolicy.ForceGuest,
+            InProcess => ModulePlacementPolicy.InProcess,
             _ => throw new InvalidOperationException(
                 $"Module placement policy '{value}' is not valid. Expected one of: "
                 + string.Join(", ", Allowed) + "."),
@@ -80,7 +94,6 @@ internal enum ModulePlacementDecisionKind
 internal static class ModulePlacementRefusalCodes
 {
     internal const string ForceGuestNoGrants = "module.placement.force-guest-no-grants";
-    internal const string PublisherGrantsRequired = "module.placement.grants-required";
     internal const string GuestUnavailable = "module.placement.guest-unavailable";
 }
 
@@ -106,7 +119,10 @@ internal enum ModulePlacementReason
     OfficialGuestWithoutGrants,
     OfficialGuestWithGrants,
     OfficialInProcess,
-    PublisherGuestOnly,
+    InProcessPolicy,
+    PublisherGuestWithGrants,
+    PublisherInProcessWithoutGrants,
+    PublisherGuestUnavailableInProcess,
     PublisherDevelopmentAdmission,
     ForceGuestGrants,
     ForceGuestNoGrants,
@@ -152,8 +168,10 @@ internal sealed record ModulePlacementDecision(
 }
 
 /// <summary>Host-owned placement rules that separate admission role from policy. Official add-ons
-/// are governed by <c>policy</c>; protected release members are always in-process and
-/// publisher/third-party registry roles are guest-only whenever they declare sandbox grants.</summary>
+/// and publisher/third-party registry roles use the same placement ladder: signed sandbox grants
+/// select guest placement when available, no grants select in-process, and unsandboxed grants
+/// override guest placement outside <c>force-guest</c>. The <c>in-process</c> policy disables the
+/// guest runtime for every admitted module; protected release members are always in-process.</summary>
 internal static class ModulePlacementRules
 {
     internal static ModulePlacementDecision Decide(
@@ -205,6 +223,8 @@ internal static class ModulePlacementRules
                 ModulePlacementDecision.InProcess(ModulePlacementReason.OfficialGuestWithoutGrants),
             ModulePlacementPolicy.OfficialInProcess =>
                 ModulePlacementDecision.InProcess(ModulePlacementReason.OfficialInProcess),
+            ModulePlacementPolicy.InProcess =>
+                ModulePlacementDecision.InProcess(ModulePlacementReason.InProcessPolicy),
             ModulePlacementPolicy.ForceGuest when hasGrants && guestAvailable =>
                 ModulePlacementDecision.Guest(ModulePlacementReason.ForceGuestGrants),
             ModulePlacementPolicy.ForceGuest when hasGrants =>
@@ -237,6 +257,8 @@ internal static class ModulePlacementRules
         bool guestAvailable) =>
         policy switch
         {
+            ModulePlacementPolicy.InProcess =>
+                ModulePlacementDecision.InProcess(ModulePlacementReason.InProcessPolicy),
             // Under force-guest every grant is ignored and the module must either run guest
             // with a signed sandbox declaration or be refused. No in-process path exists.
             ModulePlacementPolicy.ForceGuest when hasGrants && guestAvailable =>
@@ -261,27 +283,17 @@ internal static class ModulePlacementRules
                 ModulePlacementDecision.InProcess(ModulePlacementReason.UnsandboxedGrant, grantId),
             ModulePlacementPolicy.OfficialGuest or ModulePlacementPolicy.OfficialInProcess
                 when hasGrants && guestAvailable =>
-                ModulePlacementDecision.Guest(ModulePlacementReason.PublisherGuestOnly),
+                ModulePlacementDecision.Guest(ModulePlacementReason.PublisherGuestWithGrants),
             ModulePlacementPolicy.OfficialGuest or ModulePlacementPolicy.OfficialInProcess
                 when hasGrants =>
-                ModulePlacementDecision.Refuse(
-                    $"Module '{moduleId}' is a third-party registry package that requires guest "
-                    + "placement, but the guest runtime is unavailable on this platform; apply a "
-                    + "per-module unsandboxed grant for this exact module identity to run it "
-                    + "in-process, or refuse admission.",
-                    ModulePlacementRefusalCodes.GuestUnavailable,
-                    ModulePlacementReason.GuestUnavailable),
+                ModulePlacementDecision.InProcess(
+                    ModulePlacementReason.PublisherGuestUnavailableInProcess),
             ModulePlacementPolicy.OfficialGuest or ModulePlacementPolicy.OfficialInProcess
                 when developmentAuthorityFree =>
                 ModulePlacementDecision.InProcess(ModulePlacementReason.PublisherDevelopmentAdmission),
             ModulePlacementPolicy.OfficialGuest or ModulePlacementPolicy.OfficialInProcess =>
-                ModulePlacementDecision.Refuse(
-                    $"Module '{moduleId}' is a third-party registry package without a valid "
-                    + "unsandboxed grant or signed "
-                    + $"{ModuleSandboxGrantsFile.FileName} declaration; refusing instead of "
-                    + "running in-process.",
-                    ModulePlacementRefusalCodes.PublisherGrantsRequired,
-                    ModulePlacementReason.PublisherGuestOnly),
+                ModulePlacementDecision.InProcess(
+                    ModulePlacementReason.PublisherInProcessWithoutGrants),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(policy), policy, "Unknown module placement policy."),
         };
@@ -322,20 +334,30 @@ internal interface IModuleGuestHost
         bool developmentAuthorityFree) =>
         DecidePlacement(manifest, role, snapshotDirectory, developmentAuthorityFree);
 
+    /// <summary>Returns true when the host placement policy admits an unlisted third-party package
+    /// directory outside the release root as an in-process module. Policies that would place it in
+    /// the guest and <c>force-guest</c> refuse here; grants-bearing guest packages continue through
+    /// the signed guest declaration path. This is an admission seam only: normal trust, revocation,
+    /// ABI and snapshot checks still run after the directory is read.</summary>
+    bool AdmitsExternalInProcessModule(ModuleManifest manifest, string directory) => false;
+
     /// <summary>Returns true only when host-trusted package components may be loaded in-process
     /// for this admitted package. Official trusted roles are accepted unless strict guest policy
-    /// forbids in-process execution; publisher packages require a valid per-module unsandboxed
-    /// grant. A false result never loads the component assembly.</summary>
+    /// forbids in-process execution; third-party packages may load components when placed
+    /// in-process, or when a valid per-module unsandboxed grant authorizes them. A false result
+    /// never loads the component assembly.</summary>
     bool AllowsHostComponents(
         ModuleManifest manifest,
         ModulePlacementRole role,
         string snapshotDirectory,
         bool placementGrantAuthorized,
-        bool developmentAuthorityFree) =>
+        bool developmentAuthorityFree,
+        bool guestPlacement) =>
         role is ModulePlacementRole.HostRelease
             or ModulePlacementRole.Bundled
             or ModulePlacementRole.OfficialAddon
-        || placementGrantAuthorized;
+        || placementGrantAuthorized
+        || !guestPlacement;
 
     /// <summary>Returns true only when the host's placement policy allows the grant exception and
     /// an active grant matches the pre-snapshot package identity for a non-reserved candidate

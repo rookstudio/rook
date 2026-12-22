@@ -33,13 +33,18 @@ lifetime management and best-effort GC, not revocation.
 Registry modules carrying `sandbox.grants.json` are placed in the Linux x86-64 guest runtime
 (fresh confined worker through the native helper, private mount root, namespaces, Landlock,
 seccomp, delegated cgroup v2 limits and rlimits) when the host controls are available and the
-grant declaration is approved per profile. On platforms without a guest runtime (currently
-Windows and macOS), `official-guest` resolves admitted official add-ons in-process even with
-grants; publisher/third-party registry modules require a valid per-module unsandboxed grant or
-refuse with `module.placement.guest-unavailable`; `force-guest` refuses grants-bearing modules with
-no in-process fallback. On Linux, a missing required control still refuses with
-`sandbox.unavailable` and never falls back to in-process loading. Registry modules without
-accepted placement are refused.
+grant declaration is approved per profile. Modules without grants, and granted modules on
+platforms without a guest runtime (currently Windows and macOS), run in-process under the default
+policy for both official and third-party modules. `modules.placement=in-process` explicitly
+disables the guest sandbox for every admitted module; `modules.placement=force-guest` requires
+signed grants and the guest runtime and refuses with no in-process fallback (ungranted packages,
+missing guest runtime and unsandboxed grants are all refused). On Linux, a missing required
+control still refuses with `sandbox.unavailable` and never falls back to in-process loading.
+Third-party registry modules are not guest-only by default: ungranted packages run in-process with
+the full module API and signed grants opt them into guest placement and acceptance. Third-party
+host-trusted package components load when the package runs in-process or holds a valid unsandboxed
+grant; a component-bearing third-party package that would run in the guest is refused unless
+granted unsandboxed.
 
 The guest boundary has documented limits: no in-flight storage/filesystem quota (post-dispatch
 budget checks only; concurrent overrun is possible), a restricted process-helper syscall allowlist

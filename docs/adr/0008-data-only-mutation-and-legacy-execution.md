@@ -34,5 +34,6 @@ or report `sandbox.unavailable`.
 
 Refinement (ADR 0009): official first-party optional packages are admitted through the signed
 official-addon snapshot, and host placement policy `modules.placement` selects guest versus
-in-process for official packages. Publisher/third-party executable packages remain guest-only,
-and protected release members remain in-process.
+in-process for all admitted modules. Third-party packages use the same grant/no-grant ladder as
+official add-ons, and `modules.placement=in-process` disables the guest sandbox for every admitted
+module. Protected release members remain in-process.

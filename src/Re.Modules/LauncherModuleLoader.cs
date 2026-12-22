@@ -673,6 +673,20 @@ public static class LauncherModuleLoader
                         if (!reservedOfficial
                             && guestHost is not null
                             && match.Reason == ReleaseInventoryReason.OutsideReleaseRoot
+                            && TryReadInProcessExternalDirectory(
+                                directory,
+                                authority,
+                                officialAddonAuthority,
+                                guestHost,
+                                out var inProcessManifest))
+                        {
+                            manifests.Add(inProcessManifest);
+                            continue;
+                        }
+
+                        if (!reservedOfficial
+                            && guestHost is not null
+                            && match.Reason == ReleaseInventoryReason.OutsideReleaseRoot
                             && TryReadExternalGuestDirectory(
                                 directory,
                                 out var externalGuestManifest))
@@ -1436,21 +1450,6 @@ public static class LauncherModuleLoader
                 LauncherModuleSet.TryDeleteDirectory(snapshot);
                 continue;
             }
-            if ((externalGuest
-                    || (manifest.IsRegistryOnly
-                        && !hostRelease
-                        && !officialAddon
-                        && !allowAuthorityFreeRegistryModules))
-                && !guest
-                && !placementGrantAuthorized)
-            {
-                result.Errors.Add(
-                    $"Module '{manifest.Id}' is a registry package without accepted guest "
-                    + "placement; registry modules must run sandboxed or hold a valid unsandboxed "
-                    + "grant and are never loaded in-process.");
-                LauncherModuleSet.TryDeleteDirectory(snapshot);
-                continue;
-            }
             var hostComponentsAllowed = components.Count == 0
                 || (guestHost is not null
                     ? guestHost.AllowsHostComponents(
@@ -1458,7 +1457,8 @@ public static class LauncherModuleLoader
                         placementRole,
                         snapshotDirectory,
                         placementGrantAuthorized,
-                        allowAuthorityFreeRegistryModules)
+                        allowAuthorityFreeRegistryModules,
+                        guest)
                     : placementRole is ModulePlacementRole.HostRelease
                         or ModulePlacementRole.Bundled
                         or ModulePlacementRole.OfficialAddon);
@@ -1468,9 +1468,10 @@ public static class LauncherModuleLoader
                     or ModulePlacementRole.PublisherRegistry)
             {
                 result.Errors.Add(
-                    $"Module '{manifest.Id}' declares host-trusted package components but has "
-                    + "no accepted per-module unsandboxed grant; refusing admission rather than "
-                    + "loading its component assemblies in-process.");
+                    $"Module '{manifest.Id}' declares host-trusted package components but is "
+                    + "placed in the guest without a valid per-module unsandboxed grant; remove "
+                    + $"{ModuleSandboxGrantsFile.FileName}, set modules.placement=in-process, or "
+                    + "grant this exact module unsandboxed execution.");
                 LauncherModuleSet.TryDeleteDirectory(snapshot);
                 continue;
             }
@@ -2408,6 +2409,43 @@ public static class LauncherModuleLoader
                     failure));
                 changed = true;
             }
+        }
+    }
+
+    /// <summary>Admits a plain third-party registry directory outside the release root when host
+    /// placement policy elects in-process execution for it. Reserved release and official-addon
+    /// ids, symlinks and non-registry packages never enter through this path; normal trust,
+    /// revocation, ABI, dependency and snapshot checks still run afterwards.</summary>
+    private static bool TryReadInProcessExternalDirectory(
+        string directory,
+        ModuleReleaseAuthority authority,
+        OfficialAddonAuthority? officialAddonAuthority,
+        IModuleGuestHost guestHost,
+        out ModuleManifest manifest)
+    {
+        manifest = new ModuleManifest();
+        try
+        {
+            if (new DirectoryInfo(directory).LinkTarget is not null)
+                return false;
+            if (!ModuleManifestReader.TryRead(directory, out var parsed, out _))
+                return false;
+            if (!parsed.IsRegistryOnly
+                || authority.IsReservedId(parsed.Id)
+                || officialAddonAuthority?.IsReservedOfficialId(parsed.Id) == true)
+            {
+                return false;
+            }
+            if (!guestHost.AdmitsExternalInProcessModule(parsed, directory))
+                return false;
+            manifest = parsed;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            return false;
         }
     }
 

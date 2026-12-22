@@ -10,10 +10,12 @@ public static class ProductSettingKeys
     /// <summary>Module trust policy at startup: <c>permissive</c> or <c>pinned</c>.</summary>
     public const string TrustMode = "modules.trust-mode";
 
-    /// <summary>Host-owned placement policy for official add-on modules: <c>official-guest</c>
-    /// (default), <c>official-in-process</c> or <c>force-guest</c>. Publisher/third-party registry
-    /// packages are always guest-only and protected host release members always stay in-process.
-    /// Policy changes apply at startup or the next daemon generation, never per invocation.</summary>
+    /// <summary>Host-owned placement policy for all modules: <c>official-guest</c> (default:
+    /// grants-bearing modules run in the guest when available, ungranted modules run in-process),
+    /// <c>official-in-process</c>, <c>in-process</c> (guest sandbox disabled for every module) or
+    /// <c>force-guest</c> (strict: every module needs signed grants and the guest runtime).
+    /// Protected host release members always stay in-process. Policy changes apply at startup or
+    /// the next daemon generation, never per invocation.</summary>
     public const string ModulePlacement = "modules.placement";
 
     /// <summary>Registry index URL; empty means the official primary and mirror.</summary>

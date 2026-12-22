@@ -366,15 +366,16 @@ because a dotted string comparison puts `26.4-snapshot-10` before `26.4-snapshot
 ### 5.5 Session durability
 
 Modules are admission-controlled and placed by host policy: `modules.placement`
-(`RL_MODULE_PLACEMENT`) selects `official-guest` (default: official with grants -> guest, official
-without grants -> in-process; an explicit per-module unsandboxed grant overrides guest placement
-for that exact identity), `official-in-process` or `force-guest`; publisher/third-party registry
-modules are guest-only by default with an explicit per-module unsandboxed grant as the sole
-exception outside `force-guest`, protected release members stay in-process and are not
-grant-eligible; on platforms without a guest runtime, official add-ons resolve in-process while
-publisher/third-party modules require an unsandboxed grant. `sandbox.grants.json` is
-a signed capability declaration for guest execution, not a module-selected mode or authority grant.
-In-process official code remains trusted; the guest placement is the enforced boundary. Guest
+(`RL_MODULE_PLACEMENT`) selects `official-guest` (default: granted modules -> guest when available;
+ungranted modules and granted modules without a guest runtime -> in-process), `official-in-process`,
+`in-process` (guest sandbox disabled for every admitted module) or `force-guest` (signed grants
+and guest runtime required with no in-process fallback). Official and third-party registry modules
+follow the same grant/no-grant ladder; ungranted third-party modules run in-process with the full
+API, and signed grants opt them into guest placement. An explicit per-module unsandboxed grant
+overrides guest placement for a granted package outside `force-guest`; protected release members
+stay in-process and are not grant-eligible. `sandbox.grants.json` is a signed capability
+declaration for guest execution, not a module-selected mode or authority grant. In-process code
+remains trusted; the guest placement is the enforced boundary. Guest
 netplay adapters are forwarded through a host proxy (`GuestNetplayGameProxy`); discovery and join
 launch each dispatch a fresh confined worker, and join launch supplies host-created one-shot
 dispatch consent. The guest adapter never receives the host execution context. A background netplay sidecar

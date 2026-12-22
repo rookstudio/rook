@@ -210,8 +210,6 @@ public static partial class ModuleTemplate
             [Path.Combine(root, "module.json")] = game
                 ? GameManifest(name, id, entryType, group)
                 : ExtensionManifest(name, id, entryType, group),
-            [Path.Combine(root, ModuleSandboxGrantsFile.FileName)] =
-                "{\n  \"schemaVersion\": 1\n}\n",
             [Path.Combine(root, $"{className}.cs")] = game
                 ? GameModuleSource(name, className, id, group)
                 : ExtensionModuleSource(name, className, id, group),
@@ -290,30 +288,37 @@ public static partial class ModuleTemplate
           `Re.Module.Sdk`. A base change is a separate reviewed change.
         - Keep `distribution: "registry"`, schema 5 and `minHostApi: {{MinimumHostApi}}`.
         - Register commands only under `{{group}}`; do not claim another module's root.
-        - Every game module, official or third-party, uses one authoring and integration model
-          and must pass guest-runtime acceptance; there is no official-only API model. Official
-          status changes admission, trust and placement only.
-        - Keep `sandbox.grants.json` explicit and declare nouns only (`state`, `cache`, `roots`,
-          `origins`, `credentials`, `launchables`, `endpoints`, `exports`), with no wildcards.
-          It is a signed capability declaration for guest execution, not a placement mode
-          switch. Host policy (`modules.placement`: `official-guest` default,
-          `official-in-process`, `force-guest`) decides placement: publisher/third-party
-          registry modules are guest-only by default, while official modules may run trusted
-          in-process or in the guest depending on policy and permission. Guest placement is
-          Linux x86-64 only. On platforms without a guest runtime, official add-ons run
-          in-process under the default policy while third-party modules require a per-module
-          unsandboxed grant. The host resolves declared paths, targets and origins and applies
-          its consent policy.
-        - Use the generic host seams: bounded launch arguments, host-owned account launch
-          material handles, `IExternalHandoff` for declared store-app/external-uri handoffs,
-          `ISelectedFileAccess` for exact selected-file staging/export, and host-owned
+        - Every game module, official or third-party, uses the same `ILauncherModule`,
+          `IModuleConfiguration`, `IPluginBuilder` and host seams. Official status changes
+          admission, trust and placement only; there is no official-only API model. You have the
+          full configuration surface here: `AddPlugin`, `AddGame`, `AddAccountProvider`,
+          `AddShareGame`, `AddContentSortProvider`, `AddLaunchExtension`, `AddStoreIntegration`,
+          `AddDoctorProbe` and daemon-handler registration (plus contract-lane extension points; see docs/module-sdk.md).
+        - Placement is host policy (`modules.placement`, env `RL_MODULE_PLACEMENT`), never a
+          module or manifest choice. Default `official-guest` runs modules carrying
+          `sandbox.grants.json` in the Linux x86-64 guest when available and all others
+          in-process; `official-in-process` runs official add-ons in-process; `in-process`
+          disables the guest sandbox for every admitted module; `force-guest` requires signed
+          grants for every module and refuses with no in-process fallback. The module is
+          shipped without `sandbox.grants.json` on purpose: it starts in-process with the full
+          API and no extra approval. Add `sandbox.grants.json` only when you are ready to make
+          the module guest-compatible and want guest placement. Keep its nouns explicit
+          (`state`, `cache`, `roots`, `origins`, `credentials`, `launchables`, `endpoints`,
+          `exports`, no wildcards): it is a signed capability declaration, not an authority
+          grant, and the host resolves its values and applies consent. Guest placement supports
+          commands, games/status, doctor probes, content-sort, share, netplay, server-browser,
+          attachments, launch extensions, vocabulary, plugin exports and bounded contract-lane
+          extension points; account providers, store integrations and daemon handlers run only
+          in-process (do not ship grants for a module that needs them).
+        - Use host seams for privileged effects: bounded launch arguments, host-owned account
+          launch handles (`IAccountLaunchWorkflow`), `IExternalHandoff`,
+          `ISelectedFileAccess`, `IImportStaging`, HTTP credential bindings and host-owned
           contribution proxies. Define or contribute extension points through the contract lane
-          (`DefineExtensionPoint` / `Contribute` with bounded strict JSON operations); legacy
-          CLR live extension points remain in-process only.
-        - The dangerous per-module unsandboxed opt-in exists only through explicit host
-          plan/consent (`rl module unsandboxed plan|grant|revoke`, or the typed API) and is
-          marked UNSANDBOXED. It is not a scaffold default; desktop UI wiring may not be
-          available yet.
+          (`DefineExtensionPoint(ExtensionPointContractDeclaration, …)` / `Contribute(...,
+          ExtensionContractContribution, …)` with bounded strict JSON operations); legacy CLR
+          live extension points (`DefineExtensionPoint<T>`/`Contribute<T>`) remain in-process
+          only. See `docs/module-sdk.md` in the Rook repository for the full guide and examples
+          (including `samples/Re.Sample.ExternalModule`).
         - A test must prove the conformance surface and at least one host journey. A refusal path
           is part of the behavior, not an afterthought.
         - Never commit a secret or a machine path. A generated `nuget.config` points at the
@@ -513,7 +518,8 @@ public static partial class ModuleTemplate
           <ItemGroup>
             <Compile Remove="tests/**/*.cs" />
             <None Include="module.json" CopyToOutputDirectory="PreserveNewest" />
-            <None Include="sandbox.grants.json" CopyToOutputDirectory="PreserveNewest" />
+            <None Include="sandbox.grants.json" Condition="Exists('sandbox.grants.json')"
+                  CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
         """;
@@ -889,31 +895,34 @@ public static partial class ModuleTemplate
         declares the game catalog entry `eco:{{id}}`; keep those aligned with `GameStatus.Id`.
 
         All game modules, official and third-party, use one authoring and integration model and
-        must pass guest-runtime acceptance; there is no official-only API model. Official status
+        the same `IModuleConfiguration` API; there is no official-only API model. Official status
         changes admission, trust and placement only. Privileged effects (launch/process, content
-        deploy, accounts/session material, HTTP and selected files) stay host-owned for both
-        placements.
+        deploy, accounts/session material, HTTP and selected files) stay host-owned through the
+        same seams whether the host runs the module in-process or in the guest.
 
-        `sandbox.grants.json` is a signed capability declaration for guest execution, not a
-        placement mode switch. Keep it limited to the nouns `state`, `cache`, `roots`, `origins`,
-        `credentials`, `launchables`, `endpoints` and `exports`, with no wildcards; the host
-        resolves declared paths, targets and origins and applies its consent policy. Placement
-        is host policy (`modules.placement`: `official-guest` default, `official-in-process`,
-        `force-guest`): publisher/third-party registry modules are guest-only by default, while
-        official modules may run trusted in-process or in the guest depending on policy and
-        permission. Guest placement is Linux x86-64 only. On platforms without a guest runtime,
-        official add-ons run in-process under the default policy while third-party modules
-        require a per-module unsandboxed grant.
+        Placement is host policy (`modules.placement`, overridden by `RL_MODULE_PLACEMENT`):
+        `official-guest` (default) runs modules carrying `sandbox.grants.json` in the Linux
+        x86-64 guest when available and all others in-process; `official-in-process` runs
+        official add-ons in-process; `in-process` disables the guest sandbox for every admitted
+        module; `force-guest` requires signed grants for every module and refuses with no
+        in-process fallback. This scaffold deliberately ships no `sandbox.grants.json`: it
+        starts in-process with the full API and no extra approval. Add `sandbox.grants.json`
+        only when the module is ready for guest placement and guest acceptance. It is a signed
+        capability declaration (nouns `state`, `cache`, `roots`, `origins`, `credentials`,
+        `launchables`, `endpoints`, `exports`, no wildcards), not an authority or placement
+        switch. Guest placement supports commands, games/status, doctor probes, content-sort,
+        share, netplay, server-browser, attachments, launch extensions, vocabulary, plugin
+        exports and bounded contract-lane extension points; account providers, store
+        integrations and daemon handlers remain in-process only.
 
         Use the generic host seams: bounded launch arguments, host-owned account launch material
-        handles, `IExternalHandoff` for declared store-app/external-uri handoffs, `ISelectedFileAccess`
-        for exact selected-file staging/export, and host-owned contribution proxies. Define or
-        contribute extension points through the contract lane (`DefineExtensionPoint` /
+        handles (`IAccountLaunchWorkflow`), `IExternalHandoff`, `ISelectedFileAccess`,
+        `IImportStaging`, HTTP credential bindings and host-owned contribution proxies. Define
+        or contribute extension points through the contract lane (`DefineExtensionPoint` /
         `Contribute` with bounded strict JSON operations); legacy CLR live extension points
         remain in-process only. The dangerous per-module unsandboxed opt-in exists only through
-        explicit host plan/consent (`rl module unsandboxed plan|grant|revoke`, or the typed API),
-        is marked UNSANDBOXED, and is not a scaffold default; desktop UI wiring may not be
-        available yet.
+        explicit host plan/consent (`rl module unsandboxed plan|grant|revoke`, typed API or the
+        desktop Modules screen), is marked UNSANDBOXED, and is not a scaffold default.
 
         ## Build and test
 
@@ -944,11 +953,13 @@ public static partial class ModuleTemplate
         The next `rl` invocation admits the module; a running daemon reloads after the current
         command session. Contract 5 accepts only `in-process` as the manifest execution
         declaration; placement is host policy (`modules.placement`), not a manifest or module
-        choice. Publisher/third-party registry modules are guest-only by default; an explicit
-        per-module unsandboxed opt-in is available only through the host CLI/API
-        (`rl module unsandboxed plan|grant|revoke`) and is marked UNSANDBOXED. The manifest is
-        unsigned by default. To distribute it under pinned trust, add the canonical v6 descriptor
-        signature and files as described in `docs/module-sdk.md`.
+        choice. Without `sandbox.grants.json` the module runs in-process under the default
+        policy; add grants for guest placement or set `modules.placement=force-guest` to require
+        sandboxing. An explicit per-module unsandboxed opt-in is available through host CLI/API
+        (`rl module unsandboxed plan|grant|revoke`), the desktop Modules screen, and is marked
+        UNSANDBOXED. The manifest is unsigned by default. To distribute it under pinned trust,
+        add the canonical v6 descriptor signature and files as described in
+        `docs/module-sdk.md`.
 
         ## Next steps
 
@@ -971,30 +982,37 @@ public static partial class ModuleTemplate
         no game card, and has no reference to the launcher app or GUI. The manifest uses schema 5 (package format 2, signature version 6),
         `kind: "extension"` and no `contributes.games` block.
 
-        Extensions share the module authoring and integration model and guest-runtime acceptance;
-        there is no official-only API model. Privileged effects (launch/process, content deploy,
-        accounts/session material, HTTP and selected files) stay host-owned for both placements.
+        Extensions share the module authoring and integration model and the full
+        `IModuleConfiguration` API with official modules; there is no official-only API model.
+        `AddAccountProvider`, `AddStoreIntegration`, daemon-handler registration, `AddGame`,
+        `AddShareGame`, `AddContentSortProvider`, `AddLaunchExtension`, `AddDoctorProbe` and
+        plugins all work in-process. Privileged effects (launch/process, content deploy,
+        accounts/session material, HTTP and selected files) stay host-owned through the same
+        seams whether the host runs in-process or in the guest.
 
-        `sandbox.grants.json` is a signed capability declaration for guest execution, not a
-        placement mode switch. Keep it limited to the nouns `state`, `cache`, `roots`, `origins`,
-        `credentials`, `launchables`, `endpoints` and `exports`, with no wildcards; the host
-        resolves declared paths, targets and origins and applies its consent policy. Placement
-        is host policy (`modules.placement`: `official-guest` default, `official-in-process`,
-        `force-guest`): publisher/third-party registry modules are guest-only by default, while
-        official modules may run trusted in-process or in the guest depending on policy and
-        permission. Guest placement is Linux x86-64 only. On platforms without a guest runtime,
-        official add-ons run in-process under the default policy while third-party modules
-        require a per-module unsandboxed grant.
+        Placement is host policy (`modules.placement`, overridden by `RL_MODULE_PLACEMENT`):
+        `official-guest` (default) runs modules carrying `sandbox.grants.json` in the Linux
+        x86-64 guest when available and all others in-process; `official-in-process` runs
+        official add-ons in-process; `in-process` disables the guest sandbox for every admitted
+        module; `force-guest` requires signed grants for every module and refuses with no
+        in-process fallback. This scaffold deliberately ships no `sandbox.grants.json`: it
+        starts in-process with the full API and no extra approval. Add `sandbox.grants.json`
+        only when the extension is ready for guest placement (commands, plugins, doctor probes,
+        content-sort, share, netplay, server-browser, attachments, launch extensions,
+        vocabulary, plugin exports and contract-lane points). `accountProvider`,
+        `storeIntegration` and `daemonHandler` are in-process-only: do not ship grants for an
+        extension that registers them. Grants are a signed capability declaration (nouns
+        `state`, `cache`, `roots`, `origins`, `credentials`, `launchables`, `endpoints`,
+        `exports`, no wildcards), not an authority or placement switch.
 
         Use the generic host seams: bounded launch arguments, host-owned account launch material
-        handles, `IExternalHandoff` for declared store-app/external-uri handoffs, `ISelectedFileAccess`
-        for exact selected-file staging/export, and host-owned contribution proxies. Define or
-        contribute extension points through the contract lane (`DefineExtensionPoint` /
+        handles (`IAccountLaunchWorkflow`), `IExternalHandoff`, `ISelectedFileAccess`,
+        `IImportStaging`, HTTP credential bindings and host-owned contribution proxies. Define
+        or contribute extension points through the contract lane (`DefineExtensionPoint` /
         `Contribute` with bounded strict JSON operations); legacy CLR live extension points
         remain in-process only. The dangerous per-module unsandboxed opt-in exists only through
-        explicit host plan/consent (`rl module unsandboxed plan|grant|revoke`, or the typed API),
-        is marked UNSANDBOXED, and is not a scaffold default; desktop UI wiring may not be
-        available yet.
+        explicit host plan/consent (`rl module unsandboxed plan|grant|revoke`, typed API or the
+        desktop Modules screen), is marked UNSANDBOXED, and is not a scaffold default.
 
         ## Contract extension point
 
@@ -1042,8 +1060,11 @@ public static partial class ModuleTemplate
 
         The next `rl` invocation admits the module; a running daemon reloads after the current
         command session. Placement follows host policy (`modules.placement`), not the manifest or
-        module code. Use this shape for account providers, store providers, library providers
-        and other shared capabilities. Do not add a game card unless the module is a compiled game.
+        module code. Without `sandbox.grants.json` the extension runs in-process under the
+        default policy, including account providers, store integrations, share/library providers,
+        daemon handlers and arbitrary plugins; add grants only for guest-compatible extensions,
+        or set `modules.placement=force-guest` to require sandboxing. Do not add a game card
+        unless the module is a compiled game.
 
         ## Next steps
 

@@ -313,16 +313,16 @@ The account core stores only the name. Each game derives its own local identity:
   `hytale` and `ss14` game packages (`components.json`); shared Microsoft/Ely.by providers remain
   `rook-modules` add-ons. When admitted under the signed official add-on inventory they run as
   trusted in-process code under host placement policy. Guest placement is selected by host policy
-  (`modules.placement`: `official-guest` default, `official-in-process`, `force-guest`), not by
-  `sandbox.grants.json` alone; `sandbox.grants.json` is a signed capability declaration for guest
-  execution, not a mode switch or authority grant. Publisher/third-party registry modules are
-  guest-only by default, with an explicit per-module unsandboxed grant as the sole exception
-  outside `force-guest` (CLI/API/backend/desktop UI; `force-guest` ignores every grant and fails
-  closed). Account providers remain an unsupported guest contribution family (`accountProvider`),
-  recorded and unavailable in the guest; third-party host-backed providers use a host-trusted
-  package component with an unsandboxed grant. On platforms without a guest runtime,
-  `official-guest` resolves admitted official add-ons in-process while publisher/third-party
-  modules require a valid unsandboxed grant or refuse with `module.placement.guest-unavailable`.
+  (`modules.placement`: `official-guest` default, `official-in-process`, `in-process`,
+  `force-guest`), not by `sandbox.grants.json` alone; `sandbox.grants.json` is a signed capability
+  declaration for guest execution, not a mode switch or authority grant. Third-party registry
+  modules follow the same grant/no-grant ladder as official add-ons: ungranted packages run
+  in-process with the full API, `in-process` disables the guest sandbox for every admitted module,
+  and `force-guest` ignores every grant and fails closed. Account providers remain an unsupported
+  guest contribution family (`accountProvider`), recorded and unavailable in the guest;
+  third-party host-backed providers use a host-trusted package component and run in-process when
+  the package is placed in-process or holds an unsandboxed grant. Provider source libraries are
+  host-trusted packages, not guest modules.
   In-process official code remains
   trusted and can technically bypass API conventions; the guest placement is the enforced boundary.
   A running daemon hot-unloads a module generation; a one-shot process exits. Permissions are

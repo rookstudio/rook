@@ -47,8 +47,10 @@ internal sealed record ModuleInstallReloadObservation(
 /// the verified official-addon authority (refreshing a missing or stale inventory through the
 /// single-flight host service as a consent-visible network preflight), reuses the existing
 /// <see cref="ModuleManagementOperations"/> staging/transaction/commit path and triggers the
-/// daemon generation reload after durable commit. It never accepts paths or arbitrary URLs and
-/// refuses to activate third-party executable packages in-process.</summary>
+/// daemon generation reload after durable commit. It never accepts paths or arbitrary URLs.
+/// Third-party modules are installed and activated through the same path as official add-ons;
+/// host placement policy decides whether the reloaded generation runs them in-process or in the
+/// guest.</summary>
 internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IModuleUnsandboxedGrantSource
 {
     private readonly HostRuntime _runtime;
@@ -124,9 +126,8 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
 
             if (planned.AlreadyInstalled)
             {
-                var loaded = planned.OfficialAddon
-                    && _isLoadedInCurrentGeneration(
-                        planned.Observation.ModuleId, planned.Observation.ResolvedVersion);
+                var loaded = _isLoadedInCurrentGeneration(
+                    planned.Observation.ModuleId, planned.Observation.ResolvedVersion);
                 var noOp = new ModuleInstallOutcome(
                     planned.Observation.ModuleId,
                     planned.Observation.ResolvedVersion,
@@ -182,9 +183,8 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
 
             if (!changed)
             {
-                var loaded = planned.OfficialAddon
-                    && _isLoadedInCurrentGeneration(
-                        planned.Observation.ModuleId, planned.Observation.ResolvedVersion);
+                var loaded = _isLoadedInCurrentGeneration(
+                    planned.Observation.ModuleId, planned.Observation.ResolvedVersion);
                 var skippedOutcome = new ModuleInstallOutcome(
                     planned.Observation.ModuleId,
                     planned.Observation.ResolvedVersion,
@@ -220,16 +220,6 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
             }
 
             var selections = planned.Observation.Selections;
-            var nonOfficialSelections = selections.Count > 0
-                ? selections.Where(selection => !selection.OfficialAddon).ToArray()
-                : planned.OfficialAddon
-                    ? []
-                    : [new ModuleInstallSelection(
-                        planned.Observation.ModuleId,
-                        planned.Observation.ResolvedVersion,
-                        planned.Observation.PackageSha256,
-                        OfficialAddon: false,
-                        ActivateInProcess: false)];
             var activatingSelections = selections.Count > 0
                 ? selections.Where(selection => selection.ActivateInProcess).ToArray()
                 : planned.OfficialAddon && !planned.AlreadyInstalled
@@ -252,41 +242,6 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                         ["changedModules"] = string.Join(",", reload.ChangedModules),
                     }),
             };
-            var leaked = nonOfficialSelections.FirstOrDefault(selection =>
-                reload.Find(selection.ModuleId) is not null);
-            if (leaked is not null)
-            {
-                var observed = reload.Find(leaked.ModuleId)!;
-                var details = new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["moduleId"] = leaked.ModuleId,
-                    ["version"] = observed.Version,
-                    ["generation"] = reload.CatalogGeneration,
-                    ["healthState"] = observed.HealthState ?? "unknown",
-                };
-                var diagnostic = new ApiDiagnostic(
-                    ModuleErrorCodes.GuestOnly,
-                    ApiSeverity.Error,
-                    "A third-party executable package was loaded in-process after a guest-only install; this is refused.",
-                    Details: details);
-                reloadDiagnostics.Add(diagnostic);
-                var leakedOutcome = new ModuleInstallOutcome(
-                    planned.Observation.ModuleId,
-                    planned.Observation.ResolvedVersion,
-                    planned.InstalledVersion,
-                    Installed: installed,
-                    Changed: changed,
-                    Activated: true,
-                    RestartRequired: false,
-                    OfficialAddon: planned.OfficialAddon,
-                    CatalogGeneration: reload.CatalogGeneration,
-                    ReloadDiagnostics: reloadDiagnostics,
-                    Warnings: warnings);
-                return new ModuleInstallExecution(
-                    leakedOutcome,
-                    new ApiError(ModuleErrorCodes.GuestOnly, diagnostic.Message, details, [diagnostic]));
-            }
-
             var activationFailures = activatingSelections
                 .Where(selection => !IsActivated(reload, selection.ModuleId, selection.Version))
                 .ToArray();
@@ -333,18 +288,11 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                         [diagnostic]));
             }
 
-            if (!planned.OfficialAddon
-                || nonOfficialSelections.Length > 0)
-            {
-                var guestWarning =
-                    "The signed third-party package is installed guest-only and is not activated in-process.";
-                warnings = MergeWarnings(warnings, [guestWarning]);
-            }
             var rootActivated = IsActivated(
                 reload,
                 planned.Observation.ModuleId,
                 planned.Observation.ResolvedVersion);
-            var activated = planned.OfficialAddon && rootActivated;
+            var activated = rootActivated;
             var outcome = new ModuleInstallOutcome(
                 planned.Observation.ModuleId,
                 planned.Observation.ResolvedVersion,
@@ -946,15 +894,6 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                     $"Official add-on '{selection.Id}' is not approved by the current verified "
                     + "official add-on inventory; refusing the install.");
             }
-            else if (_runtime.ReleaseAuthority is null)
-            {
-                throw Refusal(
-                    ModuleErrorCodes.GuestOnly,
-                    $"Module '{selection.Id}' is not an approved official add-on. Third-party "
-                    + "executable packages are guest-only and this host has no protected release "
-                    + "inventory to keep the package inert, so the typed install refuses to activate "
-                    + "it in-process.");
-            }
             var installedSame = installed.TryGetValue(selection.Id, out var selectionInstalled)
                 && string.Equals(selectionInstalled, selection.Version, StringComparison.Ordinal);
             selections.Add(new ModuleInstallSelection(
@@ -962,7 +901,7 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                 selection.Version,
                 selection.Entry.Package.Sha256,
                 selectionOfficial,
-                ActivateInProcess: selectionOfficial && !installedSame));
+                ActivateInProcess: !installedSame));
         }
 
         var official = officialEntries.ContainsKey(id);
@@ -991,11 +930,6 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
             warnings.Add(ApiRedaction.RedactText(feed.Warning!));
         if (resolution.Stale)
             warnings.Add("The signed registry is accepted within its configured offline grace window.");
-        if (selections.Any(selection => !selection.OfficialAddon))
-        {
-            warnings.Add(
-                "Third-party signed packages are installed guest-only and are not activated in-process.");
-        }
         var diagnostics = new List<ApiDiagnostic>();
         if (alreadyInstalled)
         {
@@ -1032,7 +966,7 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
             rootSelection.Version,
             rootSelection.Entry.Package.Sha256,
             packageIdentity,
-            official ? "official" : "guest",
+            official ? "official" : "third-party",
             officialEntries.Count > 0
                 ? authority.Inventory.Generation.ToString(CultureInfo.InvariantCulture)
                 : string.Empty,

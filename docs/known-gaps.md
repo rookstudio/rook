@@ -122,23 +122,23 @@ supported.
   local files only; their importer does not fetch remote artwork URLs by itself.
 - Modules are admitted by signature/digest and placed by host policy. Every game module —
   official and third-party — uses one authoring and integration model (declarative
-  commands/descriptors and typed host-owned capabilities/operations) and the same code must pass
-  guest-runtime registration and acceptance. Official status changes admission, trust and
-  placement only, never the module API surface. `modules.placement` (`RL_MODULE_PLACEMENT`)
-  selects `official-guest` (default: official with grants -> guest, official without grants ->
-  in-process), `official-in-process` (official -> trusted in-process even with grants) or
-  `force-guest` (all official and publisher-registry modules must run guest; packages without
-  grants are refused with no in-process fallback; unsandboxed grants are ignored). Publisher/
-  third-party registry modules are guest-only by default; the explicit per-module unsandboxed
-  grant is the sole exception outside `force-guest`. Protected release members stay in-process and
-  are not grant-eligible; guest placement is qualified on Linux x86-64 only. On platforms without a
-  guest runtime, `official-guest` resolves admitted official add-ons in-process, publisher/
-  third-party modules require a valid per-module unsandboxed grant or refuse with
-  `module.placement.guest-unavailable`, and `force-guest` refuses grants-bearing modules with no
-  in-process fallback. Policy is host-owned, there is no module or guest toggle, and changes apply
-  on startup or the next generation, never per invocation. `sandbox.grants.json` is a signed
-  capability declaration for guest execution, not a module-selected mode and not an authority
-  grant; official packages are accepted with or without it. `usage: http` credential grants are
+  commands/descriptors and typed host-owned capabilities/operations). Official status changes
+  admission, trust and placement only, never the module API surface. Third-party modules without
+  `sandbox.grants.json` run in-process with the full `IModuleConfiguration` API by default; signed
+  grants opt them into guest placement and acceptance. `modules.placement` (`RL_MODULE_PLACEMENT`)
+  selects `official-guest` (default: granted modules -> guest when available; ungranted modules and
+  granted modules without a guest runtime -> in-process), `official-in-process` (official add-ons
+  -> trusted in-process even with grants; third-party modules keep the grant/no-grant ladder),
+  `in-process` (compatibility escape hatch: the guest sandbox is disabled for every admitted
+  module) or `force-guest` (all official and third-party modules must carry signed grants and run
+  guest; missing grants, missing guest runtime and unsandboxed grants are refused with no
+  in-process fallback). The explicit per-module unsandboxed grant overrides guest placement for a
+  granted package outside `in-process`/`force-guest`; protected release members stay in-process and
+  are not grant-eligible; guest placement is qualified on Linux x86-64 only. Policy is host-owned,
+  there is no module or guest toggle, and changes apply on startup or the next generation, never
+  per invocation. `sandbox.grants.json` is a signed capability declaration for guest execution,
+  not a module-selected mode and not an authority grant; official and third-party packages are
+  accepted with or without it. `usage: http` credential grants are
   host-resolved header bindings; `usage: launch`/`usage: tool` remain declaration-only/unsupported
   in the guest profile. A grants-bearing module runs in the guest only when placement policy
   selects the guest and its fingerprint is approved; missing Linux controls fail closed with
@@ -177,9 +177,10 @@ supported.
   NuGet Trusted Publishing using the configured policy, `NUGET_USER`, and the matching `sdk-vX.Y.Z`
   tag. Isolated execution and the self-hosted worker protocol are removed at contract 5; there is
   no manifest execution label that acts as a sandbox. Guest placement is a separate host policy
-  decision based on module origin, `sandbox.grants.json` and `modules.placement`; on platforms
-  without a guest runtime, official add-ons resolve in-process under `official-guest` while
-  publisher/third-party modules require a valid unsandboxed grant.
+  decision based on admission role, `sandbox.grants.json` and `modules.placement`; ungranted
+  modules and granted modules without a guest runtime run in-process for official and third-party
+  packages alike, while `modules.placement=in-process` disables the guest sandbox for every
+  admitted module.
 - A module implements `ILauncherModule.Configure(IModuleConfiguration)`; commands are declared with
   `[Command]` and typed payloads. The legacy `IModuleBuilder`/`Register` names, schema 1-4
   manifests, package format other than 2 and signature versions other than 6 are refused. The
@@ -251,16 +252,17 @@ supported.
   guest and the helper/profile controls and per-profile grant approval are present; on Linux,
   missing controls or approval fail closed (`sandbox.unavailable` or
   `sandbox.grant-consent-required`) and the module is refused, never loaded in-process. On
-  platforms without a guest runtime, `official-guest` resolves admitted official add-ons
-  in-process, publisher/third-party modules require a valid per-module unsandboxed grant or refuse
-  with `module.placement.guest-unavailable`, and `force-guest` refuses grants-bearing modules with
-  no in-process fallback. Publisher/third-party registry modules are guest-only by default and are
-  refused without accepted guest placement; the explicit per-module unsandboxed grant is the sole
-  exception outside `force-guest` (backend/CLI/API/desktop UI). Protected release members
-  stay in-process as trusted code and are not grant-eligible.
+  platforms without a guest runtime, granted and ungranted modules resolve in-process under the
+  non-strict policies, while `force-guest` refuses grants-bearing modules with no in-process
+  fallback. Third-party registry modules are not guest-only by default: ungranted packages run
+  in-process with the full API, and signed grants opt them into guest placement and acceptance.
+  An explicit per-module unsandboxed grant overrides guest placement for a granted package outside
+  `force-guest` (backend/CLI/API/desktop UI), while `in-process` disables the guest sandbox for
+  every admitted module. Protected release members stay in-process as trusted code and are not
+  grant-eligible.
   Official modules are admitted through the signed
-  official-addon inventory/snapshot and then placed by `modules.placement`: one signed official
-  package carrying grants can run in-process under normal policy (`official-in-process`) or in the
+  official-addon inventory/snapshot and then placed by `modules.placement`: a signed official
+  package carrying grants can run in-process under `in-process`/`official-in-process` or in the
   guest under policy/emergency (`official-guest` with grants or `force-guest`) without a
   different codebase. Official packages without grants are accepted in transition in-process only
   and are not force-guest eligible; all new or migrated official games must ship signed grants and

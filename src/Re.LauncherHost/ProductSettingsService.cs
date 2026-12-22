@@ -46,16 +46,17 @@ internal sealed class ProductSettingsService(IStore store, ProductPaths? paths =
             ProductSettingKeys.ModulePlacement,
             ModulePlacementPolicyText.OfficialGuest,
             "RL_MODULE_PLACEMENT",
-            "Host-owned placement policy for official add-on modules. official-guest places "
-            + "official add-ons with sandbox.grants.json in the guest when the guest runtime is "
-            + "available and others in-process; on platforms without a guest runtime, official "
-            + "add-ons run in-process. official-in-process runs official add-ons in-process even "
-            + "with grants; force-guest requires granted packages to run in the guest and refuses "
-            + "them with no in-process fallback when the guest runtime is unavailable. "
-            + "Publisher/third-party registry packages are guest-only by default, require a valid "
-            + "per-module unsandboxed grant when the guest runtime is unavailable, and protected "
-            + "host release members are always in-process. Changes apply on startup or the next "
-            + "daemon generation, never per invocation.",
+            "Host-owned placement policy for all modules. official-guest (default) places any "
+            + "module with sandbox.grants.json in the guest when the guest runtime is available "
+            + "and all others in-process; on platforms without a guest runtime, granted modules "
+            + "run in-process too. official-in-process runs official add-ons in-process even with "
+            + "grants while third-party modules keep the grant/no-grant ladder. in-process is the "
+            + "compatibility escape hatch: the guest sandbox is disabled and every admitted module "
+            + "runs in-process, ignoring grants for placement. force-guest requires signed grants "
+            + "for every module and refuses missing grants, missing guest controls or unsandboxed "
+            + "grants with no in-process fallback. Protected host release members are always "
+            + "in-process. Changes apply on startup or the next daemon generation, never per "
+            + "invocation.",
             ModulePlacementPolicyText.Allowed),
         new(
             ProductSettingKeys.RegistryUrl,

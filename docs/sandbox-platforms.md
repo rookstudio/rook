@@ -8,10 +8,9 @@ input or configuration reaches the runner. Only the Linux x86-64 managed profile
 qualified for production guest placement; the other profiles are engineering targets, not platform
 support claims. See [current platforms](../STATUS.md) and [known gaps](known-gaps.md).
 Platforms without a qualified guest runtime resolve placement before dispatch: under
-`official-guest`, admitted official add-ons run in-process even with grants; publisher/third-party
-modules require a valid per-module unsandboxed grant and otherwise refuse with
-`module.placement.guest-unavailable`; `force-guest` refuses grants-bearing modules with no
-in-process fallback.
+`official-guest`, granted and ungranted official and third-party modules run in-process;
+`modules.placement=in-process` disables the guest sandbox for every admitted module; `force-guest`
+refuses grants-bearing modules with no in-process fallback.
 
 ## Qualification precedes feature migration
 

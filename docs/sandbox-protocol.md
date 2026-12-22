@@ -10,21 +10,18 @@ intended closed contract rather than public SDK types.
 ## Current implementation notes
 
 - Modules are placed by host policy `modules.placement` (`RL_MODULE_PLACEMENT`): `official-guest`
-  (default: official with grants -> guest, official without grants -> in-process; an explicit
-  per-module unsandboxed grant overrides guest placement for that exact identity),
-  `official-in-process` (official -> trusted in-process even with grants; a valid unsandboxed grant
-  also authorizes an eligible publisher/third-party registry module in-process) or `force-guest`
-  (all official and publisher-registry modules must run guest; packages without grants are refused
-  with no in-process fallback; unsandboxed grants are ignored). Publisher/third-party registry
-  modules are guest-only by default, with the explicit per-module unsandboxed grant as the sole
-  exception outside `force-guest`; protected release members stay in-process and are not
-  grant-eligible; guest placement is qualified on Linux x86-64 only. On platforms without a guest
-  runtime, `official-guest` resolves admitted official add-ons in-process, publisher/third-party
-  modules require a valid per-module unsandboxed grant or refuse with
-  `module.placement.guest-unavailable`, and `force-guest` refuses grants-bearing modules with no
-  in-process fallback. `sandbox.grants.json` is a signed capability declaration for guest
-  execution, not a module-selected mode or authority grant; official packages are accepted with or
-  without it. A grants-bearing module placed in the guest runs as a fresh confined worker per
+  (default: granted modules -> guest when available; ungranted modules and granted modules without
+  a guest runtime -> in-process), `official-in-process` (official add-ons -> trusted in-process;
+  third-party modules keep the grant/no-grant ladder), `in-process` (compatibility escape hatch:
+  the guest sandbox is disabled for every admitted module) or `force-guest` (all official and
+  third-party modules must carry signed grants and run guest; missing grants, missing guest runtime
+  and unsandboxed grants are refused with no in-process fallback). Third-party registry modules
+  are not guest-only by default: ungranted packages run in-process with the full
+  `IModuleConfiguration` API and signed grants opt them into guest placement and acceptance.
+  Protected release members stay in-process and are not grant-eligible; guest placement is
+  qualified on Linux x86-64 only. `sandbox.grants.json` is a signed capability declaration for
+  guest execution, not a module-selected mode or authority grant; official and third-party
+  packages are accepted with or without it. A grants-bearing module placed in the guest runs as a fresh confined worker per
   invocation through the native helper and `Re.Sandbox.ModuleWorker`. Missing guest controls on
   Linux refuse with `sandbox.unavailable`; a guest dispatch failure has no unconfined fallback. The
   dangerous per-module unsandboxed opt-in (`rl module unsandboxed plan|grant|revoke` and typed API

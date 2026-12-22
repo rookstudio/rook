@@ -26,7 +26,8 @@ public sealed record ModuleInstallObservation(
 }
 
 /// <summary>One resolved package identity bound into a typed module install plan. Activation is
-/// true only for selections the host will load in-process after a durable commit.</summary>
+/// true when the host expects the selection to load after a durable commit through host placement
+/// (in-process or guest); the flag name is retained for wire compatibility.</summary>
 public sealed record ModuleInstallSelection(
     string ModuleId,
     string Version,

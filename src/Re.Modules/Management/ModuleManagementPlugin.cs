@@ -231,10 +231,12 @@ internal sealed record ModuleSchemaInput(
         + "Report the declared grant count and noun-scoped summary lines, or use --schema to print "
         + "the embedded module-grants JSON Schema (draft 2020-12) to stdout or write the same bytes "
         + "with --schema --output. The declaration is not self-granted authority: the host resolves "
-        + "declared paths, targets and origins and asks for approval where required. Registry "
-        + "modules carrying the declaration run in the Linux x86-64 guest runtime when available; "
-        + "on platforms without a guest runtime, official add-ons run in-process under the default "
-        + "policy while third-party modules require a per-module unsandboxed grant.",
+        + "declared paths, targets and origins and asks for approval where required. Modules "
+        + "carrying the declaration run in the Linux x86-64 guest runtime when available; modules "
+        + "without it and granted modules on platforms without a guest runtime run in-process "
+        + "under the default policy for both official and third-party modules. The explicit "
+        + "modules.placement=in-process policy disables the sandbox for every admitted module, "
+        + "while force-guest requires signed grants and the guest runtime.",
     Examples = new[]
     {
         "rl module grants ./Acme.Game",
@@ -265,11 +267,13 @@ internal sealed record ModuleGrantsInput(
         + "trust policy, revocation, assembly ABI, entry metadata, declared dependencies and "
         + "sealed file tree. No package code executes during installation. Only a package that "
         + "passes inspection becomes installed; the next launcher startup places it according to "
-        + "admission policy. Registry modules carrying sandbox.grants.json run in the Linux x86-64 "
-        + "guest runtime when available; on platforms without a guest runtime, official add-ons "
-        + "run in-process while third-party modules require a per-module unsandboxed grant. "
-        + "Bundled release members and approved official add-ons run as trusted in-process code, "
-        + "and bundled modules cannot be replaced this way.",
+        + "host placement policy. Registry modules carrying sandbox.grants.json run in the Linux "
+        + "x86-64 guest runtime when available; modules without grants, and granted modules on "
+        + "platforms without a guest runtime, run in-process alike for official and third-party "
+        + "modules. modules.placement=in-process disables the guest sandbox for every admitted "
+        + "module, while modules.placement=force-guest requires signed grants and the guest "
+        + "runtime with no in-process fallback. Bundled release members and approved official "
+        + "add-ons run as trusted in-process code, and bundled modules cannot be replaced this way.",
     Examples = new[]
     {
         "rl module install ./Re.Sample.ExternalModule",

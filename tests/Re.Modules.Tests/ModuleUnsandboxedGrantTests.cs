@@ -180,14 +180,16 @@ public sealed class ModuleUnsandboxedGrantTests
             "third-party");
         publisherWithoutGrant.Kind.Should().Be(ModulePlacementDecisionKind.Guest);
 
-        // A publisher package without grants or a grant is a typed refusal, never in-process.
-        var refusedPublisher = ModulePlacementRules.Decide(
+        // A publisher package without grants uses the same in-process default as an ungranted
+        // official add-on: the API surface is identical, only admission authority differs.
+        var inProcessPublisher = ModulePlacementRules.Decide(
             officialGuest,
             ModulePlacementRole.PublisherRegistry,
             hasGrants: false,
             "third-party");
-        refusedPublisher.Kind.Should().Be(ModulePlacementDecisionKind.Refused);
-        refusedPublisher.RefusalCode.Should().Be(ModulePlacementRefusalCodes.PublisherGrantsRequired);
+        inProcessPublisher.Kind.Should().Be(ModulePlacementDecisionKind.InProcess);
+        inProcessPublisher.Reason
+            .Should().Be(ModulePlacementReason.PublisherInProcessWithoutGrants);
 
         // Explicit development authority-free admission remains in-process.
         var developerPublisher = ModulePlacementRules.Decide(
@@ -352,7 +354,7 @@ public sealed class ModuleUnsandboxedGrantTests
                 "third-party",
                 guestAvailable: true);
             publisherAvailable.Kind.Should().Be(ModulePlacementDecisionKind.Guest);
-            publisherAvailable.Reason.Should().Be(ModulePlacementReason.PublisherGuestOnly);
+            publisherAvailable.Reason.Should().Be(ModulePlacementReason.PublisherGuestWithGrants);
 
             var publisherUnavailable = ModulePlacementRules.Decide(
                 officialGuest,
@@ -360,11 +362,9 @@ public sealed class ModuleUnsandboxedGrantTests
                 hasGrants: true,
                 "third-party",
                 guestAvailable: false);
-            publisherUnavailable.Kind.Should().Be(ModulePlacementDecisionKind.Refused);
-            publisherUnavailable.RefusalCode
-                .Should().Be(ModulePlacementRefusalCodes.GuestUnavailable);
-            publisherUnavailable.Error.Should().Contain("guest runtime is unavailable");
-            publisherUnavailable.Error.Should().Contain("unsandboxed grant");
+            publisherUnavailable.Kind.Should().Be(ModulePlacementDecisionKind.InProcess);
+            publisherUnavailable.Reason
+                .Should().Be(ModulePlacementReason.PublisherGuestUnavailableInProcess);
 
             var publisherGrantedUnavailable = ModulePlacementRules.Decide(
                 officialInProcess,
@@ -399,9 +399,9 @@ public sealed class ModuleUnsandboxedGrantTests
                 "third-party",
                 guestAvailable: false);
             publisherNoGrantsUnavailable.Kind
-                .Should().Be(ModulePlacementDecisionKind.Refused);
-            publisherNoGrantsUnavailable.RefusalCode
-                .Should().Be(ModulePlacementRefusalCodes.PublisherGrantsRequired);
+                .Should().Be(ModulePlacementDecisionKind.InProcess);
+            publisherNoGrantsUnavailable.Reason
+                .Should().Be(ModulePlacementReason.PublisherInProcessWithoutGrants);
 
             var publisherForceGuestAvailable = ModulePlacementRules.Decide(
                 forceGuest,
@@ -457,6 +457,29 @@ public sealed class ModuleUnsandboxedGrantTests
                 "bundled",
                 guestAvailable: false)
             .Kind.Should().Be(ModulePlacementDecisionKind.InProcess);
+
+        // The explicit in-process policy disables the guest sandbox for every role, even when
+        // packages carry grants or an unsandboxed grant exists.
+        var inProcess = ModulePlacementPolicy.InProcess;
+        foreach (var role in new[]
+                 {
+                     ModulePlacementRole.OfficialAddon,
+                     ModulePlacementRole.PublisherRegistry,
+                     ModulePlacementRole.ExternalGuest,
+                 })
+        {
+            var disabled = ModulePlacementRules.Decide(
+                inProcess,
+                role,
+                hasGrants: true,
+                "module",
+                hasValidUnsandboxedGrant: true,
+                grantId: "grant-1",
+                guestAvailable: true);
+            disabled.Kind.Should().Be(ModulePlacementDecisionKind.InProcess);
+            disabled.Reason.Should().Be(ModulePlacementReason.InProcessPolicy);
+            disabled.IsGrantAuthorized.Should().BeFalse();
+        }
     }
 
     private static ModuleUnsandboxedGrantIdentity Identity(string moduleId) =>

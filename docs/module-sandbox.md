@@ -22,19 +22,20 @@ Host placement is policy, not a module choice (`modules.placement`, overridden b
 
 | Value | Behavior |
 |---|---|
-| `official-guest` (default) | Official modules with grants are placed in the guest when the guest runtime is available; otherwise official modules run in-process; an explicit per-module unsandboxed grant overrides guest placement for that exact module identity. |
-| `official-in-process` | Official modules run trusted in-process even with grants (fast path); a valid per-module unsandboxed grant also authorizes an eligible publisher/third-party registry module in-process. |
-| `force-guest` | Emergency/strict: all official and publisher-registry modules must run in the guest; packages without grants are refused with no in-process fallback; every unsandboxed grant is ignored. |
+| `official-guest` (default) | Modules with grants are placed in the guest when the guest runtime is available; modules without grants, and granted modules on platforms without a guest runtime, run in-process. A valid per-module unsandboxed grant overrides guest placement for that exact module identity. |
+| `official-in-process` | Official modules run trusted in-process even with grants (fast path); third-party modules keep the same grant/no-grant ladder as `official-guest`. |
+| `in-process` | Compatibility escape hatch: the guest sandbox is disabled and every admitted module runs in-process, ignoring grants for placement; host-trusted components are allowed. |
+| `force-guest` | Emergency/strict: all official and third-party modules must carry signed grants and run in the guest; packages without grants, missing guest runtime and unsandboxed grants are refused with no in-process fallback. |
 
-Publisher/third-party registry modules are guest-only by default; an explicit per-module
-unsandboxed grant is the sole exception outside `force-guest`. Protected release members stay
-in-process and are not grant-eligible. Guest placement is qualified on Linux x86-64 only. On
-platforms without a guest runtime (Windows/macOS), `official-guest` resolves admitted official
-add-ons in-process, while publisher/third-party modules require a valid unsandboxed grant or are
-refused with `module.placement.guest-unavailable`; `force-guest` refuses grants-bearing modules
-with no in-process fallback. Missing guest controls on Linux still fail closed
-(`sandbox.unavailable`). Policy is host-owned; no module or guest can toggle placement, and changes
-apply on startup or the next generation, never per invocation.
+The placement ladder is the same for official add-ons and third-party registry modules:
+ungranted third-party packages run in-process with the full module API by default, while signed
+grants opt them into guest placement and acceptance. Protected release members stay in-process and
+are not grant-eligible. Guest placement is qualified on Linux x86-64 only, so on Windows/macOS
+granted packages fall back in-process under the non-strict policies; `force-guest` refuses there
+with no in-process fallback. Missing guest controls on Linux fail closed
+(`sandbox.unavailable`), and a guest dispatch failure never falls back in-process. Policy is
+host-owned; no module or guest can toggle placement, and changes apply on startup or the next
+generation, never per invocation.
 
 The dangerous per-module unsandboxed opt-in is implemented in the backend, CLI, typed API and
 desktop UI: `rl module unsandboxed plan|grant|revoke` and `IModulesApi.Plan/Grant/RevokeModuleUnsandboxed*`.
@@ -150,14 +151,16 @@ Check the designated role before placement. A mismatching or missing release ent
 including an attempted downgrade from host to guest. Apply publisher checks to shipped guests.
 
 Placement is a separate host policy decision after admission. Official modules are admitted through
-the protected release inventory or the signed official-addon snapshot, then placed by
-`modules.placement`; a grants-bearing official package can run in-process under
-`official-in-process` or in the guest under `official-guest`/`force-guest` with the same
-descriptors and host-owned privileged operations. Publisher/third-party registry modules are
-guest-only by default; the explicit per-module unsandboxed grant is the dangerous exception outside
-`force-guest` (backend/CLI/API/desktop UI), while `force-guest` ignores every grant and
-fails closed. In-process official code remains trusted and can technically bypass API conventions;
-the guest placement is the enforced boundary.
+the protected release inventory or the signed official-addon snapshot; third-party modules are
+admitted through the registry/package trust policy and the same placement seam. Both follow
+`modules.placement`: a grants-bearing package can run in-process under `in-process` or
+`official-in-process`, or in the guest under `official-guest`/`force-guest`, with the same
+descriptors and host-owned privileged operations. Ungranted modules run in-process with the full
+API, so sandboxing is opt-in through signed grants rather than a blanket third-party restriction.
+The explicit per-module unsandboxed grant is the dangerous override for a granted package outside
+`force-guest` (backend/CLI/API/desktop UI), while `force-guest` ignores every grant and fails
+closed. In-process code remains trusted and can technically bypass API conventions; guest placement
+is the enforced boundary.
 
 A passive recipe containing a launch instruction still needs the same host checks as a guest
 proposal. Never interpret scripts, expressions with

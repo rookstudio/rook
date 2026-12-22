@@ -207,7 +207,9 @@ public static class ModuleErrorCodes
     /// <summary>The package bytes do not match the signed registry offer or verified inventory.</summary>
     public const string PackageTampered = "module.package-tampered";
 
-    /// <summary>Third-party executable packages are guest-only and cannot activate in-process.</summary>
+    /// <summary>Legacy guest-only refusal code retained for wire compatibility. Current placement
+    /// allows ungranted third-party packages in-process and placement/generation activation failures
+    /// use <see cref="ActivationFailed"/>.</summary>
     public const string GuestOnly = "module.guest-only";
 
     /// <summary>The verified official add-on inventory is missing or stale and cannot be refreshed.</summary>

@@ -40,7 +40,7 @@ public sealed class ModuleUnsandboxedHostTests
     ];
 
     [Fact]
-    public async Task Loader_admits_granted_local_module_outside_release_root_and_revocation_removes_it()
+    public async Task Loader_admits_third_party_module_with_grant_override_and_revocation_restores_guest()
     {
         using var fixture = new OfficialAddonHostFixture();
         var previous = SaveEnvironment();
@@ -58,8 +58,13 @@ public sealed class ModuleUnsandboxedHostTests
                 OfficialAddonHost.Rid);
             var inventoryPath = Path.Combine(fixture.Work, "release-inventory.json");
             inventory.Write(inventoryPath);
-            var target = Path.Combine(fixture.Paths.UserModules, "external-sample");
-            CopyDirectory(fixture.PackageDirectory, target);
+            var thirdParty = fixture.CreatePackage(
+                "fixture",
+                "1.0.0",
+                withGrants: true,
+                moduleType: typeof(Re.Sandbox.Guest.Fixture.InstallFixtureModule));
+            var target = Path.Combine(fixture.Paths.UserModules, "fixture");
+            CopyDirectory(thirdParty, target);
             fixture.SetEnvironment();
             Environment.SetEnvironmentVariable("RL_RELEASE_INVENTORY", inventoryPath);
             Environment.SetEnvironmentVariable("RL_RELEASE_ROOT", releaseRoot);
@@ -69,11 +74,12 @@ public sealed class ModuleUnsandboxedHostTests
             var services = Services(runtime);
             var dispatcher = new RecordingDispatcher();
 
-            using (var refused = Load(runtime, services, dispatcher, ModulePlacementPolicy.OfficialGuest))
+            using (var beforeGrant = Load(runtime, services, dispatcher, ModulePlacementPolicy.OfficialGuest))
             {
-                refused.Modules.Should().NotContain(module => module.Module.Id == "external-sample");
-                refused.Errors.Should().Contain(error =>
-                    error.Contains("outside the verified release image", StringComparison.Ordinal));
+                beforeGrant.Errors.Should().BeEmpty(string.Join("; ", beforeGrant.Errors));
+                beforeGrant.Modules.Should().ContainSingle(
+                    candidate => candidate.Module.Id == "fixture")
+                    .Which.Module.Should().BeOfType<GuestModuleShim>();
             }
 
             var management = new ModuleManagementOperations(
@@ -81,7 +87,7 @@ public sealed class ModuleUnsandboxedHostTests
                 services,
                 runtime.StartupRevocations);
             var planned = (await management.BuildUnsandboxedPlanCoreAsync(
-                "external-sample", false, CancellationToken.None)).Plan;
+                "fixture", false, CancellationToken.None)).Plan;
             planned.CanApply.Should().BeTrue(planned.RefusalMessage);
             planned.Role.Should().Be("publisher-registry");
             planned.Policy.Should().Be("official-guest");
@@ -90,27 +96,27 @@ public sealed class ModuleUnsandboxedHostTests
             applied.Succeeded.Should().BeTrue(applied.ErrorMessage);
             applied.GrantId.Should().NotBeNullOrWhiteSpace();
 
-            // Under force-guest the grant is ignored at candidate admission and the package is refused.
-            using (var forced = Load(runtime, services, dispatcher, ModulePlacementPolicy.ForceGuest))
-            {
-                forced.Modules.Should().NotContain(module => module.Module.Id == "external-sample");
-                forced.Errors.Should().Contain(error =>
-                    error.Contains("outside the verified release image", StringComparison.Ordinal));
-            }
-
             using (var admitted = Load(runtime, services, dispatcher, ModulePlacementPolicy.OfficialGuest))
             {
                 admitted.Errors.Should().BeEmpty(string.Join("; ", admitted.Errors));
                 var module = admitted.Modules.Should()
-                    .ContainSingle(candidate => candidate.Module.Id == "external-sample").Subject;
-                module.Module.GetType().Name.Should().Be("ExternalModule");
+                    .ContainSingle(candidate => candidate.Module.Id == "fixture").Subject;
+                module.Module.GetType().Name.Should().Be("InstallFixtureModule");
                 module.Module.Should().NotBeOfType<GuestModuleShim>();
             }
-            dispatcher.DispatchCount.Should().Be(0);
 
-            // Revocation leaves a durable tombstone and the same local directory is refused again.
+            // Under force-guest the grant is ignored and the signed package stays in the guest.
+            using (var forced = Load(runtime, services, dispatcher, ModulePlacementPolicy.ForceGuest))
+            {
+                forced.Errors.Should().BeEmpty(string.Join("; ", forced.Errors));
+                forced.Modules.Should().ContainSingle(
+                    candidate => candidate.Module.Id == "fixture")
+                    .Which.Module.Should().BeOfType<GuestModuleShim>();
+            }
+
+            // Revocation leaves a durable tombstone and the package returns to guest placement.
             var revokePlan = (await management.BuildUnsandboxedPlanCoreAsync(
-                "external-sample", true, CancellationToken.None)).Plan;
+                "fixture", true, CancellationToken.None)).Plan;
             revokePlan.CanApply.Should().BeTrue(revokePlan.RefusalMessage);
             var revoked = await management.ApplyUnsandboxedRevokeAsync(
                 revokePlan, "test", CancellationToken.None);
@@ -118,9 +124,10 @@ public sealed class ModuleUnsandboxedHostTests
 
             using (var afterRevoke = Load(runtime, services, dispatcher, ModulePlacementPolicy.OfficialGuest))
             {
-                afterRevoke.Modules.Should().NotContain(module => module.Module.Id == "external-sample");
-                afterRevoke.Errors.Should().Contain(error =>
-                    error.Contains("outside the verified release image", StringComparison.Ordinal));
+                afterRevoke.Errors.Should().BeEmpty(string.Join("; ", afterRevoke.Errors));
+                afterRevoke.Modules.Should().ContainSingle(
+                    candidate => candidate.Module.Id == "fixture")
+                    .Which.Module.Should().BeOfType<GuestModuleShim>();
             }
             var stored = await runtime.ModuleUnsandboxedGrants.ReadAsync(planned.ProfileScope);
             stored.Record!.Grants!.Should().ContainSingle()
@@ -133,7 +140,7 @@ public sealed class ModuleUnsandboxedHostTests
     }
 
     [Fact]
-    public async Task Daemon_generation_reloads_grant_and_revocation_and_force_guest_ignores_grant()
+    public async Task Daemon_generation_applies_force_guest_and_in_process_policy_reloads()
     {
         using var fixture = new OfficialAddonHostFixture();
         var previous = SaveEnvironment();
@@ -147,16 +154,20 @@ public sealed class ModuleUnsandboxedHostTests
                 Path.Combine(releaseRoot, "release-member"));
             var inventory = ModuleReleaseInventory.Generate(
                 releaseRoot,
-                "grant-daemon-release",
+                "placement-daemon-release",
                 OfficialAddonHost.Rid);
             var inventoryPath = Path.Combine(fixture.Work, "release-inventory.json");
             inventory.Write(inventoryPath);
             var profileRoot = fixture.Paths.ProfileRoot!;
             var paths = ProductPaths.FromProfileRoot(profileRoot);
             Directory.CreateDirectory(paths.UserModules);
+            var thirdParty = fixture.CreatePackage(
+                "fixture",
+                "1.0.0",
+                moduleType: typeof(Re.Sandbox.Guest.Fixture.InstallFixtureModule));
             CopyDirectory(
-                fixture.PackageDirectory,
-                Path.Combine(paths.UserModules, "external-sample"));
+                thirdParty,
+                Path.Combine(paths.UserModules, "fixture"));
             fixture.SetEnvironment();
             Environment.SetEnvironmentVariable("RL_RELEASE_INVENTORY", inventoryPath);
             Environment.SetEnvironmentVariable("RL_RELEASE_ROOT", releaseRoot);
@@ -176,58 +187,46 @@ public sealed class ModuleUnsandboxedHostTests
                     return Task.CompletedTask;
                 });
 
-            host.Current.Modules.Modules.Should().NotContain(
-                module => module.Module.Id == "external-sample");
-
-            var plan = await host.Current.Api.PlanModuleUnsandboxedGrantAsync("external-sample");
-            plan.CanApply.Should().BeTrue(plan.RefusalMessage);
-            plan.RequiredGrants.Should().Equal(EffectKind.Write, EffectKind.Execute);
-            var consent = new ConsentGrant(plan.PlanId, plan.PlanHash, plan.RequiredGrants);
-            var grantOutcome = await (await host.Current.Api.GrantModuleUnsandboxedAsync(
-                    "external-sample", consent, "grant-fixture"))
-                .WaitAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            grantOutcome.Status.Should().Be(OperationStatus.Succeeded, grantOutcome.Error?.Message);
-            grantOutcome.Value!.Granted.Should().BeTrue();
-            grantOutcome.Value.Activated.Should().BeTrue();
+            // An ungranted third-party module runs in-process by default under the same policy
+            // ladder as official add-ons.
+            host.Current.Modules.Errors.Should().BeEmpty(string.Join("; ", host.Current.Modules.Errors));
             host.Current.Modules.Modules.Should().ContainSingle(
-                module => module.Module.Id == "external-sample")
-                .Which.Module.GetType().Name.Should().Be("ExternalModule");
+                module => module.Module.Id == "fixture", string.Join("; ", host.Current.Modules.Errors))
+                .Which.Module.GetType().Name.Should().Be("InstallFixtureModule");
 
-            // Force-guest is read at generation prepare: the active grant is ignored and the
-            // registry module without sandbox grants is refused, never in-process.
+            // force-guest is strict: an ungranted package is refused with no in-process fallback.
             await host.Runtime.ProductSettings.SetAsync(
                 ProductSettingKeys.ModulePlacement,
                 "force-guest",
                 CancellationToken.None);
             var forced = await host.Launcher.Generations.ReloadAsync();
             forced.Modules.Modules.Should().NotContain(
-                module => module.Module.Id == "external-sample");
+                module => module.Module.Id == "fixture");
             forced.Modules.Errors.Should().Contain(error =>
-                error.Contains("outside the verified release image", StringComparison.Ordinal)
-                || error.Contains("force-guest", StringComparison.Ordinal));
+                error.Contains("force-guest", StringComparison.Ordinal)
+                || error.Contains("outside the verified release image", StringComparison.Ordinal));
+
+            // in-process is the explicit compatibility switch: the guest sandbox is disabled
+            // for every admitted module.
+            await host.Runtime.ProductSettings.SetAsync(
+                ProductSettingKeys.ModulePlacement,
+                "in-process",
+                CancellationToken.None);
+            var inProcess = await host.Launcher.Generations.ReloadAsync();
+            inProcess.Modules.Errors.Should().BeEmpty(string.Join("; ", inProcess.Modules.Errors));
+            inProcess.Modules.Modules.Should().ContainSingle(
+                module => module.Module.Id == "fixture")
+                .Which.Module.GetType().Name.Should().Be("InstallFixtureModule");
 
             await host.Runtime.ProductSettings.SetAsync(
                 ProductSettingKeys.ModulePlacement,
                 "official-guest",
                 CancellationToken.None);
             var restored = await host.Launcher.Generations.ReloadAsync();
+            restored.Modules.Errors.Should().BeEmpty(string.Join("; ", restored.Modules.Errors));
             restored.Modules.Modules.Should().ContainSingle(
-                module => module.Module.Id == "external-sample");
-
-            var revokePlan = await host.Current.Api.PlanModuleUnsandboxedRevokeAsync("external-sample");
-            revokePlan.CanApply.Should().BeTrue(revokePlan.RefusalMessage);
-            var revokeOutcome = await (await host.Current.Api.RevokeModuleUnsandboxedAsync(
-                    "external-sample",
-                    new ConsentGrant(revokePlan.PlanId, revokePlan.PlanHash, revokePlan.RequiredGrants),
-                    "revoke-third-party"))
-                .WaitAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            revokeOutcome.Status.Should().Be(OperationStatus.Succeeded, revokeOutcome.Error?.Message);
-            revokeOutcome.Value!.Revoked.Should().BeTrue();
-            host.Current.Modules.Modules.Should().NotContain(
-                module => module.Module.Id == "external-sample");
-            var stored = await host.Runtime.ModuleUnsandboxedGrants.ReadAsync(plan.ProfileScope);
-            stored.Record!.Grants!.Should().ContainSingle()
-                .Which.State.Should().Be("revoked");
+                module => module.Module.Id == "fixture")
+                .Which.Module.GetType().Name.Should().Be("InstallFixtureModule");
         }
         finally
         {

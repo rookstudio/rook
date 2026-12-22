@@ -19,6 +19,7 @@ public sealed class PlannedActionViewModel<TPlan, TResult> : OperationActionView
     private readonly PlanConsentCoordinator _consent;
     private readonly Func<CancellationToken, Task<TPlan>> _planAsync;
     private readonly Func<TPlan, ConsentGrant, string, CancellationToken, Task<OperationHandle<TResult>>> _applyAsync;
+    private readonly bool _requirePlanHashAcknowledgement;
     private readonly object _gate = new();
     private PlanReview<TPlan>? _review;
     private CancellationTokenSource? _planCts;
@@ -28,12 +29,15 @@ public sealed class PlannedActionViewModel<TPlan, TResult> : OperationActionView
     /// <summary>Creates a plan-first action over the shared consent coordinator and operation
     /// board. The plan callback returns the host's read-only preflight; the apply callback re-runs
     /// the effectful host call with the exact constructed grant and this action's stable
-    /// idempotency key, reused across explicit re-plans and retries of the same logical action.</summary>
+    /// idempotency key, reused across explicit re-plans and retries of the same logical action.
+    /// Dangerous unsandboxed plans additionally require explicit acknowledgement of the exact
+    /// reviewed plan hash; that requirement is enforced by the consent coordinator.</summary>
     public PlannedActionViewModel(
         PlanConsentCoordinator consent,
         OperationBoard board,
         Func<CancellationToken, Task<TPlan>> planAsync,
-        Func<TPlan, ConsentGrant, string, CancellationToken, Task<OperationHandle<TResult>>> applyAsync)
+        Func<TPlan, ConsentGrant, string, CancellationToken, Task<OperationHandle<TResult>>> applyAsync,
+        bool requirePlanHashAcknowledgement = false)
         : base(board)
     {
         ArgumentNullException.ThrowIfNull(consent);
@@ -42,8 +46,14 @@ public sealed class PlannedActionViewModel<TPlan, TResult> : OperationActionView
         _consent = consent;
         _planAsync = planAsync;
         _applyAsync = applyAsync;
+        _requirePlanHashAcknowledgement = requirePlanHashAcknowledgement
+            || typeof(TPlan) == typeof(ModuleUnsandboxedPlanView);
         IdempotencyKey = "act_" + Guid.NewGuid().ToString("n");
     }
+
+    /// <summary>Whether applying this plan requires explicit acknowledgement of the exact
+    /// reviewed <see cref="EffectPlanView.PlanHash"/>.</summary>
+    public bool RequiresPlanHashAcknowledgement => _requirePlanHashAcknowledgement;
 
     /// <summary>Stable idempotency key for this logical action, reused across explicit re-plans
     /// and retries so an ambiguous transport failure cannot start a duplicate host operation.</summary>
@@ -145,7 +155,10 @@ public sealed class PlannedActionViewModel<TPlan, TResult> : OperationActionView
 
         try
         {
-            var review = await _consent.ReviewAsync(_planAsync, cts.Token).ConfigureAwait(false);
+            var review = await _consent.ReviewAsync(
+                _planAsync,
+                cts.Token,
+                _requirePlanHashAcknowledgement).ConfigureAwait(false);
             bool current;
             lock (_gate)
             {

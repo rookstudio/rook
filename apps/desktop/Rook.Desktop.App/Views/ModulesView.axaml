@@ -71,14 +71,20 @@
         </StackPanel>
         <TextBlock Text="Module Manager" Classes="page-title" />
       </DockPanel>
-      <TextBlock Text="Read-only inspection of installed modules and verified registry offers."
+      <TextBlock Text="Inspect installed modules and verified registry offers; plan per-module unsandboxed grant or revoke for a selected installed module."
                  Classes="muted" TextWrapping="Wrap" />
       <Border Classes="rook-notice">
         <StackPanel Spacing="2">
-          <TextBlock Text="Read-only module surface" FontWeight="SemiBold" />
+          <TextBlock Text="Module capabilities" FontWeight="SemiBold" />
           <TextBlock Text="{Binding ReadOnlyNotice}" TextWrapping="Wrap" />
-          <TextBlock Text="Install, update, remove and enable/disable actions are unavailable until the typed module mutation API exists; this screen never invokes a CLI fallback."
+          <TextBlock Text="Generic install, update, remove and enable/disable controls remain unavailable until the typed module mutation API exposes them. Per-module unsandboxed grant and revoke are available for the selected installed module through reviewed plan and consent; this screen never invokes a CLI fallback."
                      Classes="muted" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+      <Border Classes="subtle" IsVisible="{Binding HasLastUnsandboxedResult}">
+        <StackPanel Spacing="2">
+          <TextBlock Text="Last unsandboxed module action" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding LastUnsandboxedOutcomeText}" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
 
@@ -222,6 +228,19 @@
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </StackPanel>
+                  <Border Classes="subtle">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="Unsandboxed execution (dangerous)" FontWeight="SemiBold" />
+                      <TextBlock Text="Per-module, per-profile grants run this exact module in-process with full launcher-user rights. Each action opens a reviewed plan that requires acknowledging the exact plan hash and confirming both Write and Execute effects before applying."
+                                 Classes="muted" TextWrapping="Wrap" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Plan unsandboxed grant"
+                                Command="{Binding RequestUnsandboxedGrantCommand}" />
+                        <Button Content="Plan unsandboxed revoke"
+                                Command="{Binding RequestUnsandboxedRevokeCommand}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
                 </StackPanel>
               </StackPanel>
             </Border>

@@ -10,6 +10,7 @@ using Rook.Desktop.App.Theme;
 using Rook.Desktop.App.Threading;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Library;
+using Rook.Desktop.Core.Modules;
 using Rook.Desktop.Core.Navigation;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Preferences;
@@ -125,7 +126,9 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
             shell.Modules,
             ScheduleRefresh,
             ReportErrorAsync,
-            CreateError);
+            CreateError,
+            moduleId => _shell.Modules.RequestUnsandboxedGrant(moduleId),
+            moduleId => _shell.Modules.RequestUnsandboxedRevoke(moduleId));
         Library = new LibraryScreenViewModel(
             shell.Library,
             OpenLibraryRow,
@@ -195,6 +198,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         shell.Library.Changed += OnCoreChanged;
         shell.Library.InstallRequested += OnLibraryInstallRequested;
         shell.Modules.Changed += OnCoreChanged;
+        shell.Modules.UnsandboxedRequested += OnModuleUnsandboxedRequested;
         shell.OperationsList.Changed += OnCoreChanged;
         shell.Settings.Changed += OnCoreChanged;
         shell.Doctor.Changed += OnCoreChanged;
@@ -858,6 +862,85 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         ShowConsentDialog(dialog);
     }
 
+    private void OnModuleUnsandboxedRequested(ModuleUnsandboxedRequest request)
+    {
+        if (_disposed)
+            return;
+        if (_gate.CheckAccess)
+        {
+            ShowModuleUnsandboxed(request);
+            return;
+        }
+        _gate.Post(() =>
+        {
+            if (!_disposed)
+                ShowModuleUnsandboxed(request);
+        });
+    }
+
+    private void ShowModuleUnsandboxed(ModuleUnsandboxedRequest request)
+    {
+        if (_disposed || ConsentDialog is not null || HasPromptDialog)
+            return;
+        var isGrant = request.Action == ModuleUnsandboxedAction.Grant;
+        var action = isGrant
+            ? _shell.ModuleActions.CreateUnsandboxedGrant(request.ModuleId)
+            : _shell.ModuleActions.CreateUnsandboxedRevoke(request.ModuleId);
+        var dialog = ConsentDialogViewModel.ForModuleUnsandboxed(
+            action,
+            _gate,
+            CreateError,
+            title: isGrant
+                ? $"Grant unsandboxed execution to {request.ModuleId}"
+                : $"Revoke unsandboxed grant from {request.ModuleId}",
+            description: isGrant
+                ? "Review the unsandboxed execution plan, acknowledge the exact plan hash and confirm each required Write and Execute effect before applying."
+                : "Review the unsandboxed revocation plan, acknowledge the exact plan hash and confirm each required Write and Execute effect before applying.");
+        dialog.OperationStarted += session => _ = ObserveModuleUnsandboxedTerminalAsync(session);
+        ShowConsentDialog(dialog);
+    }
+
+    private async Task ObserveModuleUnsandboxedTerminalAsync(OperationSession session)
+    {
+        try
+        {
+            await session.WaitForTerminalAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return;
+        }
+        if (_disposed)
+            return;
+        _gate.Post(() =>
+        {
+            if (_disposed)
+                return;
+            var typed = session.TypedOutcome as OperationOutcome<ModuleUnsandboxedOutcome>;
+            var outcome = typed?.Value;
+            var error = session.Error ?? typed?.Error;
+            Modules.ShowUnsandboxedOutcome(outcome, error);
+            _ = RefreshModulesAfterUnsandboxedMutationAsync();
+        });
+    }
+
+    private async Task RefreshModulesAfterUnsandboxedMutationAsync()
+    {
+        try
+        {
+            await _shell.Modules.RefreshAsync().ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception) when (!_disposed && exception is not OutOfMemoryException)
+        {
+            await ReportErrorAsync(exception).ConfigureAwait(true);
+        }
+        if (!_disposed)
+            ScheduleRefresh();
+    }
+
     /// <summary>Starts explicit daemon start; Core maps missing launcher/incompatible outcome to typed state.</summary>
     public async Task StartDaemonAsync()
     {
@@ -1090,6 +1173,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         Play.Deactivate();
         _shell.Library.InstallRequested -= OnLibraryInstallRequested;
         _shell.Modules.Changed -= OnCoreChanged;
+        _shell.Modules.UnsandboxedRequested -= OnModuleUnsandboxedRequested;
         _shell.OperationsList.Changed -= OnCoreChanged;
         _shell.Settings.Changed -= OnCoreChanged;
         _shell.Doctor.Changed -= OnCoreChanged;

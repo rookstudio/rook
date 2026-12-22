@@ -19,10 +19,13 @@ public sealed class PlanConsentCoordinator
     }
 
     /// <summary>Requests one read-only plan and wraps it in a review bound to the state stamp at
-    /// planning time. A state change during planning marks the review stale immediately.</summary>
+    /// planning time. A state change during planning marks the review stale immediately. When
+    /// <paramref name="requirePlanHashAcknowledgement"/> is true the approval must additionally
+    /// carry the exact reviewed plan hash.</summary>
     public async Task<PlanReview<TPlan>> ReviewAsync<TPlan>(
         Func<CancellationToken, Task<TPlan>> planAsync,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool requirePlanHashAcknowledgement = false)
         where TPlan : EffectPlanView
     {
         ArgumentNullException.ThrowIfNull(planAsync);
@@ -45,7 +48,8 @@ public sealed class PlanConsentCoordinator
             beforeReset,
             phase,
             changed ? "state.changed" : null,
-            _state);
+            _state,
+            requirePlanHashAcknowledgement);
     }
 
     /// <summary>Validates exact approval and plan freshness, constructs the exact consent grant and

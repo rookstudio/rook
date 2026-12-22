@@ -28,6 +28,48 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </StackPanel>
+        <StackPanel Spacing="2" IsVisible="{Binding HasUnsandboxedPlan}">
+          <TextBlock Text="Unsandboxed module plan" FontWeight="SemiBold" />
+          <ItemsControl ItemsSource="{Binding UnsandboxedFacts}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ConsentPlanFactViewModel">
+                <Grid ColumnDefinitions="190,*" Margin="0,1">
+                  <TextBlock Text="{Binding Label}" Classes="muted" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Spacing="2" Margin="0,4,0,0">
+            <TextBlock Text="Risks" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding UnsandboxedRisks}" IsVisible="{Binding HasUnsandboxedRisks}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="None" Classes="muted" IsVisible="{Binding !HasUnsandboxedRisks}" />
+          </StackPanel>
+          <StackPanel Spacing="2" Margin="0,4,0,0">
+            <TextBlock Text="Warnings" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding UnsandboxedWarnings}" IsVisible="{Binding HasUnsandboxedWarnings}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="None" Classes="muted" IsVisible="{Binding !HasUnsandboxedWarnings}" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Spacing="4" IsVisible="{Binding ShowPlanHashAcknowledgement}">
+          <TextBlock Text="Explicit plan-hash acknowledgement" FontWeight="SemiBold" />
+          <CheckBox IsChecked="{Binding IsPlanHashAcknowledged, Mode=TwoWay}"
+                    AutomationProperties.Name="{Binding PlanHashAcknowledgementText}">
+            <TextBlock Text="{Binding PlanHashAcknowledgementText}" TextWrapping="Wrap" />
+          </CheckBox>
+        </StackPanel>
         <StackPanel Spacing="4">
           <TextBlock Text="Required grants (confirm each explicitly)" FontWeight="SemiBold" />
           <ItemsControl ItemsSource="{Binding Grants}">

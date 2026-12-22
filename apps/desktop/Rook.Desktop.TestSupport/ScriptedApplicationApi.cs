@@ -21,6 +21,10 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
     public Func<ModulesQuery, CancellationToken, Task<ModulesPage>>? QueryModules { get; set; }
     public Func<string, CancellationToken, Task<ModuleDetail>>? GetModule { get; set; }
     public Func<ModuleRegistryQuery, CancellationToken, Task<ModuleRegistryPage>>? QueryModuleRegistry { get; set; }
+    public Func<string, CancellationToken, Task<ModuleUnsandboxedPlanView>>? PlanModuleUnsandboxedGrant { get; set; }
+    public Func<string, ConsentGrant, string?, CancellationToken, Task<OperationHandle<ModuleUnsandboxedOutcome>>>? GrantModuleUnsandboxed { get; set; }
+    public Func<string, CancellationToken, Task<ModuleUnsandboxedPlanView>>? PlanModuleUnsandboxedRevoke { get; set; }
+    public Func<string, ConsentGrant, string?, CancellationToken, Task<OperationHandle<ModuleUnsandboxedOutcome>>>? RevokeModuleUnsandboxed { get; set; }
     public Func<OverviewQuery?, CancellationToken, Task<OverviewSnapshot>>? GetOverview { get; set; }
     public Func<string, CancellationToken, Task<GameCard>>? GetGame { get; set; }
     public Func<TargetsQuery, CancellationToken, Task<Page<GameTarget>>>? QueryTargets { get; set; }
@@ -376,4 +380,39 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
         ModuleRegistryQuery? query = null, CancellationToken ct = default) =>
         QueryModuleRegistry?.Invoke(query ?? new ModuleRegistryQuery(), ct)
         ?? throw new NotSupportedException("QueryModuleRegistryAsync is not configured.");
+
+    public Task<ModuleUnsandboxedPlanView> PlanModuleUnsandboxedGrantAsync(
+        string moduleId, CancellationToken ct = default) =>
+        PlanModuleUnsandboxedGrant?.Invoke(moduleId, ct)
+        ?? throw UnsandboxedUnavailable();
+
+    public Task<OperationHandle<ModuleUnsandboxedOutcome>> GrantModuleUnsandboxedAsync(
+        string moduleId,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default) =>
+        GrantModuleUnsandboxed?.Invoke(moduleId, consent, idempotencyKey, ct)
+        ?? throw UnsandboxedUnavailable();
+
+    public Task<ModuleUnsandboxedPlanView> PlanModuleUnsandboxedRevokeAsync(
+        string moduleId, CancellationToken ct = default) =>
+        PlanModuleUnsandboxedRevoke?.Invoke(moduleId, ct)
+        ?? throw UnsandboxedUnavailable();
+
+    public Task<OperationHandle<ModuleUnsandboxedOutcome>> RevokeModuleUnsandboxedAsync(
+        string moduleId,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default) =>
+        RevokeModuleUnsandboxed?.Invoke(moduleId, consent, idempotencyKey, ct)
+        ?? throw UnsandboxedUnavailable();
+
+    private static ApiException UnsandboxedUnavailable() =>
+        new(new ApiError(
+            ApiErrorCodes.CapabilityUnavailable,
+            "Per-module unsandboxed grants are not provided by this scripted application API.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["capability"] = "modules",
+            }));
 }

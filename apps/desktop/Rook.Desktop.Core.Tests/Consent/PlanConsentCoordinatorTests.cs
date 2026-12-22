@@ -401,6 +401,74 @@ public sealed class PlanConsentCoordinatorTests
     }
 
     [Fact]
+    public async Task Plan_hash_acknowledgement_requires_the_exact_reviewed_hash_and_grants()
+    {
+        var coordinator = new PlanConsentCoordinator();
+        var plan = Plan();
+        var review = await coordinator.ReviewAsync(
+            _ => Task.FromResult(plan),
+            requirePlanHashAcknowledgement: true);
+        review.RequiresPlanHashAcknowledgement.Should().BeTrue();
+        review.Phase.Should().Be(PlanConsentPhase.ReadyForConsent);
+
+        var applyCalls = 0;
+        ConsentGrant? capturedGrant = null;
+        Task<OperationHandle<int>> Apply(
+            EffectPlanView reviewed,
+            ConsentGrant grant,
+            string key,
+            CancellationToken ct)
+        {
+            applyCalls++;
+            capturedGrant = grant;
+            return Task.FromResult(Handle());
+        }
+
+        var missingGrant = await FluentActions.Awaiting(() => coordinator.ApplyAsync(
+                review,
+                new PlanApproval(true, [EffectKind.Write], plan.PlanHash),
+                Apply))
+            .Should().ThrowAsync<ApiException>();
+        missingGrant.Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+        applyCalls.Should().Be(0);
+
+        var missingHash = await FluentActions.Awaiting(() => coordinator.ApplyAsync(
+                review,
+                new PlanApproval(true, [EffectKind.Write, EffectKind.Process]),
+                Apply))
+            .Should().ThrowAsync<ApiException>();
+        missingHash.Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+        missingHash.Which.Error.Details!["required"].Should().Be("plan-hash-acknowledgement");
+        applyCalls.Should().Be(0);
+
+        var wrongHash = await FluentActions.Awaiting(() => coordinator.ApplyAsync(
+                review,
+                new PlanApproval(true, [EffectKind.Write, EffectKind.Process], "other-hash"),
+                Apply))
+            .Should().ThrowAsync<ApiException>();
+        wrongHash.Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+        applyCalls.Should().Be(0);
+
+        var handle = await coordinator.ApplyAsync(
+            review,
+            new PlanApproval(true, [EffectKind.Write, EffectKind.Process], plan.PlanHash),
+            Apply);
+        handle.OperationId.Should().Be("op-1");
+        applyCalls.Should().Be(1);
+        capturedGrant!.PlanId.Should().Be(plan.PlanId);
+        capturedGrant.PlanHash.Should().Be(plan.PlanHash);
+        capturedGrant.Granted.Should().Equal(EffectKind.Write, EffectKind.Process);
+
+        var again = await FluentActions.Awaiting(() => coordinator.ApplyAsync(
+                review,
+                new PlanApproval(true, [EffectKind.Write, EffectKind.Process], plan.PlanHash),
+                Apply))
+            .Should().ThrowAsync<ApiException>();
+        again.Which.Error.Code.Should().Be(DesktopErrorCodes.PlanAlreadyApplied);
+        applyCalls.Should().Be(1);
+    }
+
+    [Fact]
     public void Single_step_grant_requires_confirmation_and_contains_exactly_required_kinds()
     {
         var unconfirmed = FluentActions.Invoking(() => PlanConsentCoordinator.CreateSingleStepGrant(

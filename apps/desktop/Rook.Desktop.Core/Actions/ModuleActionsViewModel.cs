@@ -5,10 +5,12 @@ using Rook.Desktop.Core.Operations;
 namespace Rook.Desktop.Core.Actions;
 
 /// <summary>Typed effectful module journeys over the application API. Every factory captures one
-/// concrete install request and returns a plan-first action; the consent grant is constructed only
-/// from the reviewed plan's approved effects, so a surface can never smuggle an arbitrary grant.
-/// When the host API does not provide the module mutation capability, planning fails closed with
-/// the API's typed <c>api.capability-unavailable</c> refusal captured on the action.</summary>
+/// concrete request or module id and returns a plan-first action; the consent grant is constructed
+/// only from the reviewed plan's approved effects, so a surface can never smuggle an arbitrary
+/// grant. Unsandboxed grant/revoke additionally require explicit plan-hash acknowledgement plus
+/// the host-required Write and Execute effects. When the host API does not provide the module
+/// mutation or unsandboxed capability, planning fails closed with the API's typed
+/// <c>api.capability-unavailable</c> refusal captured on the action.</summary>
 public sealed class ModuleActionsViewModel
 {
     private readonly IApplicationApi _api;
@@ -44,5 +46,39 @@ public sealed class ModuleActionsViewModel
             _board,
             ct => _api.PlanModuleInstallAsync(request, ct),
             (_, grant, key, ct) => _api.InstallModuleAsync(request, grant, key, ct));
+    }
+
+    /// <summary>Creates a plan-first per-module unsandboxed grant action. Planning calls the
+    /// read-only <see cref="IModulesApi.PlanModuleUnsandboxedGrantAsync"/> preflight for the exact
+    /// module id; apply calls <see cref="IModulesApi.GrantModuleUnsandboxedAsync"/> with the
+    /// reviewed plan's exact id/hash and Write/Execute grant. Core additionally requires explicit
+    /// acknowledgement of the exact plan hash before apply.</summary>
+    public PlannedActionViewModel<ModuleUnsandboxedPlanView, ModuleUnsandboxedOutcome>
+        CreateUnsandboxedGrant(string moduleId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        return new PlannedActionViewModel<ModuleUnsandboxedPlanView, ModuleUnsandboxedOutcome>(
+            _consent,
+            _board,
+            ct => _api.PlanModuleUnsandboxedGrantAsync(moduleId, ct),
+            (_, grant, key, ct) => _api.GrantModuleUnsandboxedAsync(moduleId, grant, key, ct),
+            requirePlanHashAcknowledgement: true);
+    }
+
+    /// <summary>Creates a plan-first per-module unsandboxed revocation action. Planning calls the
+    /// read-only <see cref="IModulesApi.PlanModuleUnsandboxedRevokeAsync"/> preflight for the
+    /// exact module id; apply calls <see cref="IModulesApi.RevokeModuleUnsandboxedAsync"/> with
+    /// the reviewed plan's exact id/hash and Write/Execute grant. A durable revocation remains
+    /// truthful in the terminal outcome even when the daemon reload fails.</summary>
+    public PlannedActionViewModel<ModuleUnsandboxedPlanView, ModuleUnsandboxedOutcome>
+        CreateUnsandboxedRevoke(string moduleId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        return new PlannedActionViewModel<ModuleUnsandboxedPlanView, ModuleUnsandboxedOutcome>(
+            _consent,
+            _board,
+            ct => _api.PlanModuleUnsandboxedRevokeAsync(moduleId, ct),
+            (_, grant, key, ct) => _api.RevokeModuleUnsandboxedAsync(moduleId, grant, key, ct),
+            requirePlanHashAcknowledgement: true);
     }
 }

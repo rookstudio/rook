@@ -33,19 +33,23 @@ public enum PlanConsentPhase
 }
 
 /// <summary>Explicit person approval for a reviewed plan. Required grants must be confirmed
-/// individually; approval never adds effect kinds that the plan did not require.</summary>
+/// individually; plans that require explicit plan-hash acknowledgement additionally bind the
+/// approval to the exact reviewed plan hash. Approval never adds effect kinds that the plan did
+/// not require.</summary>
 public sealed record PlanApproval(
     bool Confirmed,
-    IReadOnlyList<EffectKind>? ConfirmedGrants = null)
+    IReadOnlyList<EffectKind>? ConfirmedGrants = null,
+    string? AcknowledgedPlanHash = null)
 {
     /// <summary>An unconfirmed approval that cannot authorize any apply.</summary>
     public static PlanApproval NotApproved { get; } = new(false);
 
-    /// <summary>Confirms every required grant of a review.</summary>
+    /// <summary>Confirms every required grant of a review and explicitly acknowledges the exact
+    /// reviewed plan hash.</summary>
     public static PlanApproval Confirm(EffectPlanView plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        return new PlanApproval(true, plan.RequiredGrants.ToArray());
+        return new PlanApproval(true, plan.RequiredGrants.ToArray(), plan.PlanHash);
     }
 
     /// <summary>Confirms exactly the supplied required grants for a planless single-step action.
@@ -66,6 +70,7 @@ public sealed class PlanReview<TPlan> : IDisposable
     private readonly object _gate = new();
     private readonly ApplicationStateCoordinator? _state;
     private readonly long _resetVersion;
+    private readonly bool _requiresPlanHashAcknowledgement;
     private PlanConsentPhase _phase;
     private string? _staleReason;
     private ApiError? _error;
@@ -80,7 +85,8 @@ public sealed class PlanReview<TPlan> : IDisposable
         long resetVersion,
         PlanConsentPhase phase,
         string? staleReason,
-        ApplicationStateCoordinator? state)
+        ApplicationStateCoordinator? state,
+        bool requiresPlanHashAcknowledgement = false)
     {
         Plan = plan;
         Stamp = stamp;
@@ -88,6 +94,7 @@ public sealed class PlanReview<TPlan> : IDisposable
         _phase = phase;
         _staleReason = staleReason;
         _state = state;
+        _requiresPlanHashAcknowledgement = requiresPlanHashAcknowledgement;
         IdempotencyKey = "act_" + Guid.NewGuid().ToString("n");
         if (phase is PlanConsentPhase.ReadyForConsent or PlanConsentPhase.CannotApply)
             Subscribe();
@@ -114,6 +121,10 @@ public sealed class PlanReview<TPlan> : IDisposable
 
     /// <summary>Structured plan diagnostics.</summary>
     public IReadOnlyList<ApiDiagnostic> Diagnostics => Plan.Diagnostics;
+
+    /// <summary>Whether apply additionally requires explicit acknowledgement of the exact
+    /// <see cref="EffectPlanView.PlanHash"/> in <see cref="PlanApproval.AcknowledgedPlanHash"/>.</summary>
+    public bool RequiresPlanHashAcknowledgement => _requiresPlanHashAcknowledgement;
 
     /// <summary>Current review phase.</summary>
     public PlanConsentPhase Phase
@@ -244,6 +255,20 @@ public sealed class PlanReview<TPlan> : IDisposable
                         failure = new ApiException(new ApiError(
                             ApiErrorCodes.ConsentRequired,
                             "The approval does not confirm every required effect kind.",
+                            details));
+                        break;
+                    }
+                    if (_requiresPlanHashAcknowledgement
+                        && !string.Equals(
+                            approval.AcknowledgedPlanHash,
+                            Plan.PlanHash,
+                            StringComparison.Ordinal))
+                    {
+                        var details = PlanDetails();
+                        details["required"] = "plan-hash-acknowledgement";
+                        failure = new ApiException(new ApiError(
+                            ApiErrorCodes.ConsentRequired,
+                            "The approval must explicitly acknowledge the exact reviewed plan hash.",
                             details));
                         break;
                     }

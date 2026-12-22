@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows.Input;
 using Re.Product.Api;
+using Rook.Desktop.Core.Common;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Modules;
 
@@ -590,15 +591,157 @@ public sealed class ModuleRegistrySourceViewModel
     public bool HasWarning { get; }
 }
 
-/// <summary>UI-thread adapter for the read-only module manager surface. It groups and projects
-/// typed Core inventory and registry facts for compiled bindings and exposes no mutation
-/// commands: the typed module API has no install, update, remove or rollback operation.</summary>
+/// <summary>Last terminal unsandboxed module action outcome projected for the UI. The durable
+/// grant/revocation state stays visible even when the operation failed because a daemon reload
+/// failed; for example a revocation remains <see cref="Revoked"/> and <see cref="RestartRequired"/>.</summary>
+public sealed class ModuleUnsandboxedResultViewModel
+{
+    /// <summary>Creates a projection from the terminal typed outcome and optional operation error.</summary>
+    public ModuleUnsandboxedResultViewModel(
+        ModuleUnsandboxedOutcome? outcome,
+        ApiError? error)
+    {
+        Outcome = outcome;
+        if (outcome is not null)
+        {
+            Action = outcome.Action;
+            ModuleId = outcome.ModuleId;
+            Version = outcome.Version;
+            Granted = outcome.Granted;
+            Revoked = outcome.Revoked;
+            GrantId = outcome.GrantId ?? string.Empty;
+            State = outcome.State;
+            Changed = outcome.Changed;
+            Activated = outcome.Activated;
+            RestartRequired = outcome.RestartRequired;
+            CatalogGeneration = outcome.CatalogGeneration;
+            Warnings = outcome.Warnings;
+            ReloadDiagnostics = outcome.ReloadDiagnostics
+                .Select(item => new DiagnosticRowViewModel(ErrorPresenter.PresentDiagnostic(item)))
+                .ToArray();
+        }
+        else
+        {
+            Action = string.Empty;
+            ModuleId = string.Empty;
+            Version = string.Empty;
+            GrantId = string.Empty;
+            State = string.Empty;
+            CatalogGeneration = string.Empty;
+            Warnings = [];
+            ReloadDiagnostics = [];
+        }
+        Error = error;
+        ErrorCode = error?.Code ?? string.Empty;
+        ErrorMessage = error is null ? string.Empty : ApiRedaction.RedactText(error.Message);
+        Summary = BuildSummary(outcome, error);
+    }
+
+    /// <summary>Raw terminal outcome, when available.</summary>
+    public ModuleUnsandboxedOutcome? Outcome { get; }
+
+    /// <summary>Action token reported by the outcome (<c>grant</c> or <c>revoke</c>).</summary>
+    public string Action { get; }
+
+    /// <summary>Module id bound by the outcome.</summary>
+    public string ModuleId { get; }
+
+    /// <summary>Module version bound by the outcome.</summary>
+    public string Version { get; }
+
+    /// <summary>Whether the outcome reports a durable grant.</summary>
+    public bool Granted { get; }
+
+    /// <summary>Whether the outcome reports a durable revocation/tombstone.</summary>
+    public bool Revoked { get; }
+
+    /// <summary>Grant id when present.</summary>
+    public string GrantId { get; }
+
+    /// <summary>Grant state token.</summary>
+    public string State { get; }
+
+    /// <summary>Whether durable state changed.</summary>
+    public bool Changed { get; }
+
+    /// <summary>Whether the current generation activated the module.</summary>
+    public bool Activated { get; }
+
+    /// <summary>Whether a restart is required before the revocation takes effect in placement.</summary>
+    public bool RestartRequired { get; }
+
+    /// <summary>Catalog generation reported by the outcome.</summary>
+    public string CatalogGeneration { get; }
+
+    /// <summary>Warnings reported by the outcome.</summary>
+    public IReadOnlyList<string> Warnings { get; }
+
+    /// <summary>Reload diagnostics reported by the terminal outcome.</summary>
+    public IReadOnlyList<DiagnosticRowViewModel> ReloadDiagnostics { get; }
+
+    /// <summary>Terminal operation error when present.</summary>
+    public ApiError? Error { get; }
+
+    /// <summary>Terminal error code when present.</summary>
+    public string ErrorCode { get; }
+
+    /// <summary>Redacted terminal error message when present.</summary>
+    public string ErrorMessage { get; }
+
+    /// <summary>Truthful human-readable summary retaining durable state and reload-failure error.</summary>
+    public string Summary { get; }
+
+    /// <summary>Whether an error accompanied the outcome.</summary>
+    public bool HasError => Error is not null;
+
+    /// <summary>Whether the outcome reported a revocation.</summary>
+    public bool IsRevoke => string.Equals(Action, "revoke", StringComparison.Ordinal)
+        || Revoked;
+
+    private static string BuildSummary(ModuleUnsandboxedOutcome? outcome, ApiError? error)
+    {
+        if (outcome is null)
+        {
+            if (error is null)
+                return string.Empty;
+            return $"{error.Code}: {ApiRedaction.RedactText(error.Message)}";
+        }
+        var action = string.IsNullOrWhiteSpace(outcome.Action) ? "unsandboxed" : outcome.Action;
+        var verb = outcome.Revoked
+            ? "revoked"
+            : outcome.Granted
+                ? "granted"
+                : action;
+        var parts = new List<string>
+        {
+            $"{action} {outcome.ModuleId} {outcome.Version}".Trim(),
+            verb,
+            $"state {outcome.State}",
+        };
+        if (outcome.RestartRequired)
+            parts.Add("restart required");
+        if (outcome.Activated)
+            parts.Add("activated");
+        if (!string.IsNullOrWhiteSpace(outcome.CatalogGeneration))
+            parts.Add($"catalog {outcome.CatalogGeneration}");
+        if (error is not null)
+            parts.Add($"{error.Code}: {ApiRedaction.RedactText(error.Message)}");
+        return string.Join(" · ", parts);
+    }
+}
+
+/// <summary>UI-thread adapter for the module manager surface. It groups and projects typed Core
+/// inventory and registry facts for compiled bindings and exposes reviewed per-module unsandboxed
+/// grant/revoke plan commands over the typed daemon API. Generic install, update, remove and
+/// rollback controls remain unavailable and are reported as such.</summary>
 public sealed class ModulesScreenViewModel : ObservableObject
 {
     private readonly ModulesViewModel _core;
     private readonly Action _requestRefresh;
     private readonly Func<Exception, Task> _reportError;
     private readonly Func<PresentedError?, ErrorViewModel?> _errorFactory;
+    private readonly Action<string> _requestUnsandboxedGrant;
+    private readonly Action<string> _requestUnsandboxedRevoke;
     private IReadOnlyList<ModuleInstalledItemViewModel> _installed = [];
     private IReadOnlyList<ModuleInstalledGroupViewModel> _installedGroups = [];
     private IReadOnlyList<ModuleBadgeViewModel> _inventoryBadges = [];
@@ -659,27 +802,40 @@ public sealed class ModulesScreenViewModel : ObservableObject
     private string _selectedHealthState = string.Empty;
     private string _selectedHealthErrors = string.Empty;
     private string _readOnlyNotice = string.Empty;
+    private ModuleUnsandboxedResultViewModel? _lastUnsandboxedResult;
 
     /// <summary>Creates the modules screen adapter.</summary>
     public ModulesScreenViewModel(
         ModulesViewModel core,
         Action requestRefresh,
         Func<Exception, Task> reportError,
-        Func<PresentedError?, ErrorViewModel?> errorFactory)
+        Func<PresentedError?, ErrorViewModel?> errorFactory,
+        Action<string> requestUnsandboxedGrant,
+        Action<string> requestUnsandboxedRevoke)
     {
         ArgumentNullException.ThrowIfNull(core);
         ArgumentNullException.ThrowIfNull(requestRefresh);
         ArgumentNullException.ThrowIfNull(reportError);
         ArgumentNullException.ThrowIfNull(errorFactory);
+        ArgumentNullException.ThrowIfNull(requestUnsandboxedGrant);
+        ArgumentNullException.ThrowIfNull(requestUnsandboxedRevoke);
         _core = core;
         _requestRefresh = requestRefresh;
         _reportError = reportError;
         _errorFactory = errorFactory;
+        _requestUnsandboxedGrant = requestUnsandboxedGrant;
+        _requestUnsandboxedRevoke = requestUnsandboxedRevoke;
         ShowInstalledTabCommand = new AsyncRelayCommand(() => SelectTabAsync(ModulesTab.Installed));
         ShowRegistryTabCommand = new AsyncRelayCommand(() => SelectTabAsync(ModulesTab.Registry));
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         LoadMoreInstalledCommand = new AsyncRelayCommand(LoadMoreInstalledAsync);
         LoadMoreRegistryCommand = new AsyncRelayCommand(LoadMoreRegistryAsync);
+        RequestUnsandboxedGrantCommand = new RelayCommand(
+            RequestUnsandboxedGrant,
+            () => CanRequestUnsandboxed);
+        RequestUnsandboxedRevokeCommand = new RelayCommand(
+            RequestUnsandboxedRevoke,
+            () => CanRequestUnsandboxed);
         Refresh();
     }
 
@@ -697,15 +853,45 @@ public sealed class ModulesScreenViewModel : ObservableObject
         private set => SetProperty(ref _isRegistryTab, value);
     }
 
-    /// <summary>Always false: module mutations are unavailable in this read-only surface.</summary>
+    /// <summary>False: generic module install, update, remove and rollback controls remain
+    /// unavailable in this surface.</summary>
     public bool CanMutate => false;
 
-    /// <summary>Read-only notice derived from the Core typed refusal.</summary>
+    /// <summary>True: per-module unsandboxed grant/revoke plan actions are available for a selected
+    /// installed module through the typed unsandboxed plan API.</summary>
+    public bool CanManageUnsandboxed => true;
+
+    /// <summary>Whether the selected installed module can request an unsandboxed plan.</summary>
+    public bool CanRequestUnsandboxed => HasSelectedModule
+        && !string.IsNullOrWhiteSpace(SelectedModuleId);
+
+    /// <summary>Generic mutation capability notice derived from the Core typed refusal. It is
+    /// distinct from the available per-module unsandboxed grant/revoke actions.</summary>
     public string ReadOnlyNotice
     {
         get => _readOnlyNotice;
         private set => SetProperty(ref _readOnlyNotice, value);
     }
+
+    /// <summary>Last terminal unsandboxed module action outcome, retained on this surface.</summary>
+    public ModuleUnsandboxedResultViewModel? LastUnsandboxedResult
+    {
+        get => _lastUnsandboxedResult;
+        private set
+        {
+            if (SetProperty(ref _lastUnsandboxedResult, value))
+            {
+                OnPropertyChanged(nameof(HasLastUnsandboxedResult));
+                OnPropertyChanged(nameof(LastUnsandboxedOutcomeText));
+            }
+        }
+    }
+
+    /// <summary>Whether a terminal unsandboxed outcome is present.</summary>
+    public bool HasLastUnsandboxedResult => LastUnsandboxedResult is not null;
+
+    /// <summary>Truthful summary of the last unsandboxed result including durable state and error.</summary>
+    public string LastUnsandboxedOutcomeText => LastUnsandboxedResult?.Summary ?? string.Empty;
 
     /// <summary>All installed modules in loaded page order.</summary>
     public IReadOnlyList<ModuleInstalledItemViewModel> InstalledModules
@@ -1164,6 +1350,12 @@ public sealed class ModulesScreenViewModel : ObservableObject
     /// <summary>Load more registry command.</summary>
     public AsyncRelayCommand LoadMoreRegistryCommand { get; }
 
+    /// <summary>Requests a reviewed unsandboxed grant plan for the selected installed module.</summary>
+    public RelayCommand RequestUnsandboxedGrantCommand { get; }
+
+    /// <summary>Requests a reviewed unsandboxed revoke plan for the selected installed module.</summary>
+    public RelayCommand RequestUnsandboxedRevokeCommand { get; }
+
     /// <summary>Switches tabs and ensures the pane loads.</summary>
     public async Task SelectTabAsync(ModulesTab tab)
     {
@@ -1234,12 +1426,41 @@ public sealed class ModulesScreenViewModel : ObservableObject
         _requestRefresh();
     }
 
+    /// <summary>Requests a reviewed unsandboxed grant plan for the selected installed module.</summary>
+    public void RequestUnsandboxedGrant()
+    {
+        if (!CanRequestUnsandboxed || SelectedModuleId is not { } moduleId)
+            return;
+        _requestUnsandboxedGrant(moduleId);
+    }
+
+    /// <summary>Requests a reviewed unsandboxed revoke plan for the selected installed module.</summary>
+    public void RequestUnsandboxedRevoke()
+    {
+        if (!CanRequestUnsandboxed || SelectedModuleId is not { } moduleId)
+            return;
+        _requestUnsandboxedRevoke(moduleId);
+    }
+
+    /// <summary>Retains the terminal unsandboxed outcome and redacted error for display. Called on
+    /// the UI thread after the operation terminates, preserving durable revocation state even
+    /// when the daemon reload failed.</summary>
+    public void ShowUnsandboxedOutcome(ModuleUnsandboxedOutcome? outcome, ApiError? error)
+    {
+        LastUnsandboxedResult = new ModuleUnsandboxedResultViewModel(outcome, error);
+    }
+
     /// <summary>Copies current Core state into App properties. Always called on the UI thread.</summary>
     public void Refresh()
     {
         IsInstalledTab = _core.ActiveTab == ModulesTab.Installed;
         IsRegistryTab = _core.ActiveTab == ModulesTab.Registry;
-        ReadOnlyNotice = $"{_core.MutationUnavailable.Code}: {_core.MutationUnavailable.Message}";
+        var unavailable = _core.MutationUnavailable;
+        var missingDetail = unavailable.Details is not null
+            && unavailable.Details.TryGetValue("missingApi", out var missingApi)
+            ? " " + missingApi
+            : string.Empty;
+        ReadOnlyNotice = $"{unavailable.Code}: {unavailable.Message}{missingDetail}";
 
         var installedProjection = _core.InstalledProjection;
         var installedRows = new Dictionary<ModuleInstalledRow, ModuleInstalledItemViewModel>(
@@ -1338,6 +1559,8 @@ public sealed class ModulesScreenViewModel : ObservableObject
         IsDetailPlaceholder = SelectedModuleDetails is null
             && !IsLoadingDetail
             && DetailError is null;
+        RequestUnsandboxedGrantCommand.RaiseCanExecuteChanged();
+        RequestUnsandboxedRevokeCommand.RaiseCanExecuteChanged();
         OnAllPropertiesChanged();
     }
 

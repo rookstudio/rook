@@ -37,10 +37,12 @@ public sealed class ShellActionSurfaceTests
         shell.SettingsActions.Should().NotBeNull();
         shell.Doctor.Should().NotBeNull();
         shell.Modules.CanMutate.Should().BeFalse();
+        shell.Modules.CanManageUnsandboxed.Should().BeTrue();
         var refusal = shell.Modules.MutationUnavailable;
         refusal.Code.Should().Be(ApiErrorCodes.CapabilityUnavailable);
         refusal.Details!["operation"].Should().Be(DesktopActionSeams.ModuleMutationOperation);
         refusal.Details["missingApi"].Should().Be(DesktopActionSeams.MissingModuleMutationApi);
+        refusal.Details["missingApi"].Should().Contain("unsandboxed");
 
         using var action = shell.GameActions.CreateTargetCreate("eco:test", "Created");
         action.Phase.Should().Be(DesktopActionPhase.NeedsConsent);

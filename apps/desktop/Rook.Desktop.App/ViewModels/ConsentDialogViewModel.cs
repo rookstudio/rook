@@ -50,6 +50,9 @@ public sealed class ConsentGrantItemViewModel : ObservableObject
     }
 }
 
+/// <summary>One plan fact row rendered inside a consent dialog.</summary>
+public sealed record ConsentPlanFactViewModel(string Label, string Value);
+
 /// <summary>Snapshot of the underlying action state used to project the dialog on the UI thread.</summary>
 public sealed record ConsentActionSnapshot(
     DesktopActionPhase Phase,
@@ -65,7 +68,9 @@ public sealed record ConsentActionSnapshot(
     bool CanApplyRaw,
     bool? HostEnforcesConsent,
     bool CanRetry,
-    string? ResultText);
+    string? ResultText,
+    bool RequiresPlanHashAcknowledgement = false,
+    ModuleUnsandboxedPlanView? UnsandboxedPlan = null);
 
 /// <summary>Modal consent dialog adapter. All grant construction, plan freshness validation and
 /// exact approval checks remain in Core; this view model only renders the reviewed plan, tracks
@@ -87,6 +92,15 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
     private IReadOnlyList<ConsentEffectViewModel> _effects = [];
     private IReadOnlyList<ConsentGrantItemViewModel> _grants = [];
     private IReadOnlyList<DiagnosticRowViewModel> _diagnostics = [];
+    private IReadOnlyList<ConsentPlanFactViewModel> _unsandboxedFacts = [];
+    private IReadOnlyList<string> _unsandboxedRisks = [];
+    private IReadOnlyList<string> _unsandboxedWarnings = [];
+    private ModuleUnsandboxedPlanView? _unsandboxedPlan;
+    private bool _hasUnsandboxedPlan;
+    private bool _hasUnsandboxedRisks;
+    private bool _hasUnsandboxedWarnings;
+    private bool _requiresPlanHashAcknowledgement;
+    private bool _isPlanHashAcknowledged;
     private ErrorViewModel? _error;
     private string _phaseText = string.Empty;
     private string _planId = string.Empty;
@@ -152,6 +166,10 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
     /// <summary>Raised when the dialog closes, either by cancel or after handing an operation to the dock.</summary>
     public event Action? Closed;
 
+    /// <summary>Raised with the tracked operation session as soon as an explicit Apply hands the
+    /// reviewed plan to the host and before the dialog closes.</summary>
+    public event Action<OperationSession>? OperationStarted;
+
     /// <summary>Dialog title.</summary>
     public string Title => _title;
 
@@ -177,6 +195,101 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
     {
         get => _diagnostics;
         private set => SetProperty(ref _diagnostics, value);
+    }
+
+    /// <summary>All unsandboxed plan fields projected as label/value facts. Empty for other plans.</summary>
+    public IReadOnlyList<ConsentPlanFactViewModel> UnsandboxedFacts
+    {
+        get => _unsandboxedFacts;
+        private set => SetProperty(ref _unsandboxedFacts, value);
+    }
+
+    /// <summary>Risks declared by the reviewed unsandboxed plan.</summary>
+    public IReadOnlyList<string> UnsandboxedRisks
+    {
+        get => _unsandboxedRisks;
+        private set
+        {
+            if (SetProperty(ref _unsandboxedRisks, value))
+                HasUnsandboxedRisks = value.Count > 0;
+        }
+    }
+
+    /// <summary>Warnings declared by the reviewed unsandboxed plan.</summary>
+    public IReadOnlyList<string> UnsandboxedWarnings
+    {
+        get => _unsandboxedWarnings;
+        private set
+        {
+            if (SetProperty(ref _unsandboxedWarnings, value))
+                HasUnsandboxedWarnings = value.Count > 0;
+        }
+    }
+
+    /// <summary>The reviewed raw unsandboxed plan, when the dialog is showing one.</summary>
+    public ModuleUnsandboxedPlanView? UnsandboxedPlan
+    {
+        get => _unsandboxedPlan;
+        private set
+        {
+            if (SetProperty(ref _unsandboxedPlan, value))
+                HasUnsandboxedPlan = value is not null;
+        }
+    }
+
+    /// <summary>Whether unsandboxed plan facts are present.</summary>
+    public bool HasUnsandboxedPlan
+    {
+        get => _hasUnsandboxedPlan;
+        private set => SetProperty(ref _hasUnsandboxedPlan, value);
+    }
+
+    /// <summary>Whether the reviewed unsandboxed plan declares risks.</summary>
+    public bool HasUnsandboxedRisks
+    {
+        get => _hasUnsandboxedRisks;
+        private set => SetProperty(ref _hasUnsandboxedRisks, value);
+    }
+
+    /// <summary>Whether the reviewed unsandboxed plan declares warnings.</summary>
+    public bool HasUnsandboxedWarnings
+    {
+        get => _hasUnsandboxedWarnings;
+        private set => SetProperty(ref _hasUnsandboxedWarnings, value);
+    }
+
+    /// <summary>Whether apply requires explicit acknowledgement of the exact reviewed plan hash.</summary>
+    public bool RequiresPlanHashAcknowledgement
+    {
+        get => _requiresPlanHashAcknowledgement;
+        private set
+        {
+            if (SetProperty(ref _requiresPlanHashAcknowledgement, value))
+            {
+                OnPropertyChanged(nameof(ShowPlanHashAcknowledgement));
+                OnPropertyChanged(nameof(PlanHashAcknowledgementText));
+            }
+        }
+    }
+
+    /// <summary>Whether the explicit plan-hash acknowledgement control is shown.</summary>
+    public bool ShowPlanHashAcknowledgement =>
+        RequiresPlanHashAcknowledgement && HasPlanIdentity;
+
+    /// <summary>Label for the exact plan-hash acknowledgement checkbox.</summary>
+    public string PlanHashAcknowledgementText => ShowPlanHashAcknowledgement
+        ? $"I acknowledge this exact plan hash: {PlanHash}"
+        : string.Empty;
+
+    /// <summary>Whether the person explicitly acknowledged the exact reviewed plan hash.</summary>
+    public bool IsPlanHashAcknowledged
+    {
+        get => _isPlanHashAcknowledged;
+        set
+        {
+            if (SetProperty(ref _isPlanHashAcknowledged, value))
+                RecomputeCanApply();
+        }
     }
 
     /// <summary>Presented action or local error.</summary>
@@ -210,7 +323,11 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         private set
         {
             if (SetProperty(ref _planId, value))
+            {
                 OnPropertyChanged(nameof(HasPlanIdentity));
+                OnPropertyChanged(nameof(ShowPlanHashAcknowledgement));
+                OnPropertyChanged(nameof(PlanHashAcknowledgementText));
+            }
         }
     }
 
@@ -221,7 +338,11 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         private set
         {
             if (SetProperty(ref _planHash, value))
+            {
                 OnPropertyChanged(nameof(HasPlanIdentity));
+                OnPropertyChanged(nameof(ShowPlanHashAcknowledgement));
+                OnPropertyChanged(nameof(PlanHashAcknowledgementText));
+            }
         }
     }
 
@@ -407,6 +528,47 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
                 ResultText: null));
     }
 
+    /// <summary>Creates a dialog for a plan-first unsandboxed module grant or revoke action. The
+    /// entire reviewed plan is projected and explicit plan-hash acknowledgement is required in
+    /// addition to each required Write/Execute grant; Core enforces the exact plan hash.</summary>
+    public static ConsentDialogViewModel ForModuleUnsandboxed(
+        PlannedActionViewModel<ModuleUnsandboxedPlanView, ModuleUnsandboxedOutcome> action,
+        UiThreadGate gate,
+        Func<PresentedError?, ErrorViewModel?> errorFactory,
+        string title = "Review unsandboxed module action",
+        string description = "Review the exact unsandboxed plan, acknowledge its plan hash and confirm each required effect explicitly before applying.")
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return new ConsentDialogViewModel(
+            action,
+            isPlanned: true,
+            title,
+            description,
+            gate,
+            errorFactory,
+            planAsync: ct => action.PlanAsync(ct),
+            applyOperationAsync: (approval, ct) => action.ApplyAsync(approval, ct),
+            applyValueAsync: null,
+            retryOperationAsync: null,
+            snapshot: () => new ConsentActionSnapshot(
+                action.Phase,
+                action.Error,
+                action.Effects,
+                action.RequiredGrants,
+                action.PlanDiagnostics,
+                action.Plan?.PlanId,
+                action.Plan?.PlanHash,
+                action.Plan?.CanApply,
+                action.StaleReason,
+                action.CanPlan,
+                action.CanApply,
+                HostEnforcesConsent: true,
+                CanRetry: false,
+                ResultText: null,
+                RequiresPlanHashAcknowledgement: action.RequiresPlanHashAcknowledgement,
+                UnsandboxedPlan: action.Plan));
+    }
+
     /// <summary>Creates a dialog for a single-step operation action.</summary>
     public static ConsentDialogViewModel ForSingleStepOperation<TResult>(
         SingleStepOperationActionViewModel<TResult> action,
@@ -510,7 +672,10 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
             .Where(item => item.IsConfirmed)
             .Select(item => item.Kind)
             .ToArray();
-        var approval = new PlanApproval(true, confirmed);
+        var acknowledgement = RequiresPlanHashAcknowledgement && IsPlanHashAcknowledged
+            ? PlanHash
+            : null;
+        var approval = new PlanApproval(true, confirmed, acknowledgement);
         object? valueResult = null;
         OperationSession? session = null;
         try
@@ -533,6 +698,7 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         RefreshOnUiThread();
         if (session is not null)
         {
+            OperationStarted?.Invoke(session);
             Close();
             return;
         }
@@ -588,8 +754,9 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         var snapshot = _snapshot();
         var phase = snapshot.Phase;
         var identity = (snapshot.PlanId ?? string.Empty) + "|" + (snapshot.PlanHash ?? string.Empty);
+        var identityChanged = !string.Equals(identity, _lastPlanIdentity, StringComparison.Ordinal);
         var rebuildGrants = Grants.Count == 0
-            || !string.Equals(identity, _lastPlanIdentity, StringComparison.Ordinal)
+            || identityChanged
             || !Grants.Select(item => item.Kind).SequenceEqual(snapshot.RequiredGrants.Distinct().OrderBy(kind => kind));
         Effects = snapshot.Effects
             .Select(effect =>
@@ -604,6 +771,8 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         Diagnostics = snapshot.Diagnostics
             .Select(item => new DiagnosticRowViewModel(ErrorPresenter.PresentDiagnostic(item)))
             .ToArray();
+        if (identityChanged)
+            _isPlanHashAcknowledged = false;
         if (rebuildGrants)
         {
             foreach (var existing in Grants)
@@ -625,6 +794,22 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
                 .ToArray();
             _lastPlanIdentity = identity;
         }
+        RequiresPlanHashAcknowledgement = snapshot.RequiresPlanHashAcknowledgement;
+        if (!RequiresPlanHashAcknowledgement)
+            _isPlanHashAcknowledged = false;
+        UnsandboxedPlan = snapshot.UnsandboxedPlan;
+        if (snapshot.UnsandboxedPlan is { } unsandboxed)
+        {
+            UnsandboxedFacts = BuildUnsandboxedFacts(unsandboxed);
+            UnsandboxedRisks = unsandboxed.Risks;
+            UnsandboxedWarnings = unsandboxed.Warnings;
+        }
+        else
+        {
+            UnsandboxedFacts = [];
+            UnsandboxedRisks = [];
+            UnsandboxedWarnings = [];
+        }
         PhaseText = phase.ToString();
         PlanId = snapshot.PlanId ?? string.Empty;
         PlanHash = snapshot.PlanHash ?? string.Empty;
@@ -645,10 +830,12 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         if (snapshot.ResultText is { Length: > 0 } result)
             ResultText = result;
         var allConfirmed = Grants.Count == 0 || Grants.All(item => item.IsConfirmed);
+        var hashAcknowledged = !RequiresPlanHashAcknowledgement || _isPlanHashAcknowledged;
         CanApply = !_isClosed
             && snapshot.CanApplyRaw
             && !IsBusy
             && allConfirmed
+            && hashAcknowledged
             && phase is DesktopActionPhase.NeedsConsent or DesktopActionPhase.Blocked;
         OnPropertyChanged(nameof(AllGrantsConfirmed));
         OnAllPropertiesChanged();
@@ -695,6 +882,7 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
     {
         foreach (var item in Grants)
             item.IsConfirmed = false;
+        _isPlanHashAcknowledged = false;
         _lastPlanIdentity = null;
     }
 
@@ -707,12 +895,52 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         if (!string.Equals(e.PropertyName, nameof(ConsentGrantItemViewModel.IsConfirmed), StringComparison.Ordinal))
             return;
         OnPropertyChanged(nameof(AllGrantsConfirmed));
+        RecomputeCanApply();
+    }
+
+    private void RecomputeCanApply()
+    {
         var snapshot = _snapshot();
+        var allConfirmed = Grants.Count == 0 || Grants.All(item => item.IsConfirmed);
+        var hashAcknowledged = !snapshot.RequiresPlanHashAcknowledgement || _isPlanHashAcknowledged;
         CanApply = !_isClosed
             && snapshot.CanApplyRaw
             && !IsBusy
-            && AllGrantsConfirmed
+            && allConfirmed
+            && hashAcknowledged
             && snapshot.Phase is DesktopActionPhase.NeedsConsent or DesktopActionPhase.Blocked;
+    }
+
+    private static IReadOnlyList<ConsentPlanFactViewModel> BuildUnsandboxedFacts(
+        ModuleUnsandboxedPlanView plan)
+    {
+        static string Text(string? value) => string.IsNullOrWhiteSpace(value) ? "None" : value;
+        return
+        [
+            new ConsentPlanFactViewModel("Action", Text(plan.Action)),
+            new ConsentPlanFactViewModel("Module id", Text(plan.ModuleId)),
+            new ConsentPlanFactViewModel("Version", Text(plan.Version)),
+            new ConsentPlanFactViewModel("Can apply", plan.CanApply ? "yes" : "no"),
+            new ConsentPlanFactViewModel("Canonical descriptor digest", Text(plan.CanonicalDescriptorDigest)),
+            new ConsentPlanFactViewModel("Tree digest", Text(plan.TreeDigest)),
+            new ConsentPlanFactViewModel("Package SHA-256", Text(plan.PackageSha256)),
+            new ConsentPlanFactViewModel("Assembly", Text(plan.Assembly)),
+            new ConsentPlanFactViewModel("Verification", Text(plan.Verification)),
+            new ConsentPlanFactViewModel("Signer id", Text(plan.SignerId)),
+            new ConsentPlanFactViewModel("Signer SHA-256", Text(plan.SignerSha256)),
+            new ConsentPlanFactViewModel("Platform RID", Text(plan.PlatformRid)),
+            new ConsentPlanFactViewModel("Profile scope", Text(plan.ProfileScope)),
+            new ConsentPlanFactViewModel("Placement policy", Text(plan.PlacementPolicy)),
+            new ConsentPlanFactViewModel("Role", Text(plan.Role)),
+            new ConsentPlanFactViewModel("Placement", Text(plan.Placement)),
+            new ConsentPlanFactViewModel("Grant state", Text(plan.GrantState)),
+            new ConsentPlanFactViewModel("Grant id", Text(plan.GrantId)),
+            new ConsentPlanFactViewModel(
+                "Grant expires at",
+                plan.GrantExpiresAt is { } expires ? Presentation.Timestamp(expires) : "None"),
+            new ConsentPlanFactViewModel("Refusal code", Text(plan.RefusalCode)),
+            new ConsentPlanFactViewModel("Refusal message", Text(plan.RefusalMessage)),
+        ];
     }
 
     private void RefreshOnUiThread()

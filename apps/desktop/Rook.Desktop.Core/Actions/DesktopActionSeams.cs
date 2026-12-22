@@ -10,12 +10,14 @@ public static class DesktopActionSeams
     /// <summary>Operation token for a module mutation.</summary>
     public const string ModuleMutationOperation = "module.mutate";
 
-    /// <summary>Exact missing surface for the remaining module mutations: <see cref="IModulesApi"/>
-    /// exposes typed official module install only when the host wires a module mutation source;
-    /// update, remove and rollback remain unexposed.</summary>
+    /// <summary>Exact missing surface for the remaining generic module manager mutations:
+    /// <see cref="IModulesApi"/> exposes typed install only when the host wires a module mutation
+    /// source, and generic update, remove and rollback controls are absent. Per-module
+    /// unsandboxed grant and revoke are separate plan-first actions over the typed unsandboxed
+    /// API.</summary>
     public const string MissingModuleMutationApi =
-        "IModulesApi exposes typed install only when the host wires a module mutation source; "
-        + "update, remove and rollback remain unavailable";
+        "Generic module install, update, remove and rollback controls remain unavailable; "
+        + "per-module unsandboxed grant and revoke use the typed unsandboxed plan API";
 
     /// <summary>Builds a typed capability-unavailable diagnostic naming the unsupported operation
     /// and the exact missing API surface.</summary>

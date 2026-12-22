@@ -16,6 +16,21 @@ public enum ModulesTab
     Registry,
 }
 
+/// <summary>Per-module unsandboxed action requested by a surface. It carries only the exact
+/// module id; planning, consent and mutation remain in the plan-first action and host API.</summary>
+public enum ModuleUnsandboxedAction
+{
+    /// <summary>Plan and grant unsandboxed in-process execution for the module.</summary>
+    Grant,
+
+    /// <summary>Plan and revoke an existing unsandboxed grant for the module.</summary>
+    Revoke,
+}
+
+/// <summary>Request raised by the modules surface to open a reviewed unsandboxed plan for one
+/// installed module id. Raising it performs no API call and never mutates anything.</summary>
+public sealed record ModuleUnsandboxedRequest(string ModuleId, ModuleUnsandboxedAction Action);
+
 /// <summary>Typed metadata observed with the installed module inventory page currently displayed.
 /// It is a projection of the host <see cref="ModulesPage"/> records and never grants trust or
 /// permissions by itself.</summary>
@@ -121,18 +136,28 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
     /// <summary>Raised after any observable modules surface state changes.</summary>
     public event Action? Changed;
 
+    /// <summary>Raised when a surface asks to open a reviewed unsandboxed grant or revoke plan for
+    /// one installed module id. It never performs a host call itself.</summary>
+    public event Action<ModuleUnsandboxedRequest>? UnsandboxedRequested;
+
     /// <summary>Active read-only pane.</summary>
     public ModulesTab ActiveTab
     {
         get { lock (_gate) return _activeTab; }
     }
 
-    /// <summary>Whether module mutations are available. False because the typed module API is
-    /// read-only until a module mutation operation exists.</summary>
+    /// <summary>Whether generic module manager mutations (install, update, remove and rollback
+    /// controls) are available. False: those generic controls remain absent while per-module
+    /// unsandboxed grant/revoke use the separate plan-first action surface.</summary>
     public bool CanMutate => false;
 
-    /// <summary>Typed refusal naming the missing typed module mutation API. A surface must show
-    /// this diagnostic instead of invoking a CLI or reflection fallback.</summary>
+    /// <summary>Whether per-module unsandboxed grant/revoke planning is available through the
+    /// typed <see cref="IModulesApi"/> unsandboxed plan API.</summary>
+    public bool CanManageUnsandboxed => true;
+
+    /// <summary>Typed refusal naming the missing generic module mutation API. A surface must show
+    /// this diagnostic instead of invoking a CLI or reflection fallback; per-module unsandboxed
+    /// grant/revoke remain distinct reviewed plan actions.</summary>
     public ApiError MutationUnavailable => DesktopActionSeams.ModuleMutationUnavailable();
 
     /// <summary>Accumulated deduplicated installed modules in page order.</summary>
@@ -417,6 +442,25 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
         }
         if (changed)
             RaiseChanged();
+    }
+
+    /// <summary>Raises <see cref="UnsandboxedRequested"/> to open a reviewed unsandboxed grant
+    /// plan for one module id. Performs no host call and never mutates anything.</summary>
+    public bool RequestUnsandboxedGrant(string moduleId) =>
+        RequestUnsandboxed(moduleId, ModuleUnsandboxedAction.Grant);
+
+    /// <summary>Raises <see cref="UnsandboxedRequested"/> to open a reviewed unsandboxed revoke
+    /// plan for one module id. Performs no host call and never mutates anything.</summary>
+    public bool RequestUnsandboxedRevoke(string moduleId) =>
+        RequestUnsandboxed(moduleId, ModuleUnsandboxedAction.Revoke);
+
+    private bool RequestUnsandboxed(string moduleId, ModuleUnsandboxedAction action)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        lock (_gate)
+            ObjectDisposedException.ThrowIf(_disposed, this);
+        UnsandboxedRequested?.Invoke(new ModuleUnsandboxedRequest(moduleId, action));
+        return true;
     }
 
     /// <summary>Selects one pane and ensures its first page has loaded.</summary>

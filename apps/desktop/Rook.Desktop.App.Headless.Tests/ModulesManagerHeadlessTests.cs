@@ -277,7 +277,10 @@ public sealed class ModulesManagerHeadlessTests
         var modules = host.ViewModel.Modules;
 
         modules.CanMutate.Should().BeFalse();
+        modules.CanManageUnsandboxed.Should().BeTrue();
         modules.ReadOnlyNotice.Should().Contain(ApiErrorCodes.CapabilityUnavailable);
+        modules.ReadOnlyNotice.Should().Contain("Generic module install, update, remove and rollback");
+        modules.ReadOnlyNotice.Should().Contain("unsandboxed");
         modules.InstalledGroups.Select(group => group.Key).Should().Equal("bundled", "registry");
         modules.InstalledGroups[0].Title.Should().Be("Bundled modules");
         modules.InstalledGroups[0].Modules.Select(item => item.Id)
@@ -346,7 +349,7 @@ public sealed class ModulesManagerHeadlessTests
         installedTexts.Should().Contain(
         [
             "Module Manager",
-            "Read-only module surface",
+            "Module capabilities",
             "Installed modules",
             "Bundled modules",
             "Installed from registry",
@@ -586,6 +589,7 @@ public sealed class ModulesManagerHeadlessTests
         var modules = host.ViewModel.Modules;
 
         modules.CanMutate.Should().BeFalse();
+        modules.CanManageUnsandboxed.Should().BeTrue();
         var mutationPattern = new Regex(
             "install(?!ed)|uninstall|update|disable|enable|remove|rollback|mutate",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -611,9 +615,11 @@ public sealed class ModulesManagerHeadlessTests
         {
             var content = button.Content?.ToString() ?? string.Empty;
             mutationPattern.IsMatch(content).Should().BeFalse(
-                $"the read-only module manager must not expose a mutation control named '{content}'");
+                $"the read-only module manager must not expose a generic mutation control named '{content}'");
         }
-        RenderedTexts(view).Should().Contain("Read-only module surface");
+        RenderedTexts(view).Should().Contain("Module capabilities");
+        RenderedTexts(view).Should().Contain(
+            "Generic install, update, remove and enable/disable controls remain unavailable until the typed module mutation API exposes them. Per-module unsandboxed grant and revoke are available for the selected installed module through reviewed plan and consent; this screen never invokes a CLI fallback.");
         RenderedTexts(view).Should().Contain(text => text.Contains(ApiErrorCodes.CapabilityUnavailable));
         modules.SelectedModuleDetails.Should().BeNull();
     }

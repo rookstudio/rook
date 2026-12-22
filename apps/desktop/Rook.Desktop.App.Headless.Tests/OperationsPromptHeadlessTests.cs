@@ -36,6 +36,7 @@ public sealed class OperationsPromptHeadlessTests
     {
         var host = await UiTestHost.CreateAsync(api, links: links);
         host.ConfigureShellRoutes();
+        host.ViewModel.NavigateOverviewCommand.Execute(null);
         await host.PumpUntilAsync(() => host.ViewModel.Overview.HasLoaded);
         host.ViewModel.NavigateOperationsCommand.Execute(null);
         await host.AwaitProjectedAsync(

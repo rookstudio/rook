@@ -708,8 +708,16 @@ public sealed class ModulesManagerHeadlessTests
                 true,
                 WorkspaceTestData.At));
         };
-        await using var created = await NavigateModulesAsync(api);
+        await using var created = await UiTestHost.CreateAsync(api);
         host = created;
+        await host.AwaitProjectedAsync(host.Shell.LastLibraryActivation);
+        Interlocked.Exchange(ref calls, 0);
+        host.ViewModel.NavigateModulesCommand.Execute(null);
+        await host.AwaitProjectedAsync(
+            host.Shell.LastModulesActivation,
+            () => host.ViewModel.IsModulesActive
+                && host.ViewModel.Modules.HasLoadedInstalled);
+        await host.PumpAsync();
         var modules = host.ViewModel.Modules;
         modules.InstalledModules.Should().ContainSingle()
             .Which.Version.Should().Be("1.0.0");
@@ -781,13 +789,15 @@ public sealed class ModulesManagerHeadlessTests
         Grid.GetColumn(detailPanel!).Should().Be(1);
         Grid.GetRow(detailPanel!).Should().Be(0);
 
-        await host.ViewModel.UpdateWindowPreferencesAsync(900, 700, "normal");
+        host.Window!.Width = 900;
+        host.Window.Height = 700;
         await host.PumpUntilAsync(() => view.IsCompactLayout);
         installedGrid.ColumnDefinitions.Count.Should().Be(1);
         Grid.GetColumn(detailPanel!).Should().Be(0);
         Grid.GetRow(detailPanel!).Should().Be(1);
 
-        await host.ViewModel.UpdateWindowPreferencesAsync(1440, 900, "normal");
+        host.Window.Width = 1440;
+        host.Window.Height = 900;
         await host.PumpUntilAsync(() => !view.IsCompactLayout);
         installedGrid.ColumnDefinitions.Count.Should().Be(2);
         Grid.GetColumn(detailPanel!).Should().Be(1);

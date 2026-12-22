@@ -28,6 +28,9 @@ public sealed record ModulesRoute : ShellRoute;
 /// <summary>Installed games library and search surface.</summary>
 public sealed record LibraryRoute : ShellRoute;
 
+/// <summary>Play surface over the installed library for opening games and quick launch.</summary>
+public sealed record PlayRoute : ShellRoute;
+
 /// <summary>Discover surface for signed registry game offers and advisory suggestions.</summary>
 public sealed record DiscoverRoute : ShellRoute;
 
@@ -46,6 +49,7 @@ public static class ShellRouteCodec
             DiagnosticsRoute => "diagnostics",
             ModulesRoute => "modules",
             LibraryRoute => "library",
+            PlayRoute => "play",
             DiscoverRoute => "discover",
             GameRoute game => "game:" + Uri.EscapeDataString(Require(game.GameId, "game id")),
             GameContentRoute content => "game-content:"
@@ -85,6 +89,9 @@ public static class ShellRouteCodec
                     return true;
                 case "library":
                     route = new LibraryRoute();
+                    return true;
+                case "play":
+                    route = new PlayRoute();
                     return true;
                 case "discover":
                     route = new DiscoverRoute();

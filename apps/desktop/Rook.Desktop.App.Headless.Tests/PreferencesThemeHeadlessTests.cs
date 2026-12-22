@@ -42,26 +42,67 @@ public sealed class PreferencesThemeHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task Compact_navigation_keeps_the_current_route_when_expanded_and_after_back()
+    public async Task Moving_between_toolbar_buttons_keeps_the_second_hint_until_exit()
     {
         await using var host = await UiTestHost.CreateAsync();
         var window = host.Window!;
+        var text = window.FindControl<Avalonia.Controls.Presenters.ContentPresenter>("HintText")!;
+        var hint = window.FindControl<Border>("Hint")!;
+        void Hover(string label)
+        {
+            var button = window.GetVisualDescendants().OfType<Button>()
+                .Single(b => b.IsEffectivelyVisible && ToolTip.GetTip(b) as string == label);
+            window.MouseMove(button.TranslatePoint(new Rect(button.Bounds.Size).Center, window)!.Value);
+        }
+
+        Hover("Operations");
+        await host.PumpUntilAsync(() => text.Content as string == "Operations");
+        Hover("More options");
+        await host.PumpUntilAsync(() => text.Content as string == "More options");
+        // Allow both the old exit animation and the new entrance to finish.
+        await Task.Delay(350);
+        await host.PumpAsync();
+        text.Content.Should().Be("More options");
+        hint.IsEffectivelyVisible.Should().BeTrue();
+        hint.Opacity.Should().Be(1);
+        window.MouseMove(new Point(5, 5));
+        await host.PumpUntilAsync(() => text.Content == null);
+    }
+
+    [AvaloniaFact]
+    public async Task Compact_navigation_keeps_the_current_route_when_expanded_and_after_back()
+    {
+        await using var host = await UiTestHost.CreateAsync();
+        host.Shell.CurrentRoute.Should().Be(new LibraryRoute());
+        var window = host.Window!;
+        window.SetCurrentValue(Window.WidthProperty, 1536d);
+        window.SetCurrentValue(Window.HeightProperty, 960d);
+        await host.PumpAsync();
+        host.ViewModel.NavigateModulesCommand.Execute(null);
+        await host.PumpUntilAsync(() => host.ViewModel.IsModulesActive);
+        window.Bounds.Size.Should().Be(new Size(1536, 960));
         var items = window.GetVisualDescendants().OfType<NavigationItem>().ToArray();
         var initial = items.Single(item => item.IsCurrent);
-        var library = items.Single(item => item.Command == host.ViewModel.NavigateLibraryCommand);
-        await host.ViewModel.UpdateWindowPreferencesAsync(900, 600, "normal");
+        var library = items.Single(item => item.CommandParameter as string == "all");
+        window.Width = 900;
+        window.Height = 600;
         await host.PumpUntilAsync(() => library.IsCompact);
         var center = library.TranslatePoint(new Point(library.Bounds.Width / 2, library.Bounds.Height / 2), window)!.Value;
         window.MouseDown(center, MouseButton.Left);
         window.MouseUp(center, MouseButton.Left);
         await host.PumpUntilAsync(() => host.ViewModel.IsLibraryActive);
-        await host.ViewModel.UpdateWindowPreferencesAsync(1280, 800, "normal");
+        window.Width = 1280;
+        window.Height = 800;
         await host.PumpUntilAsync(() => !library.IsCompact);
         items.Single(item => item.IsCurrent).Should().BeSameAs(library);
         window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
         window.KeyReleaseQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
         await host.PumpUntilAsync(() => initial.IsCurrent);
         host.ViewModel.CanGoForward.Should().BeTrue();
+        window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.Alt);
+        window.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.Alt);
+        await host.PumpUntilAsync(() => library.IsCurrent);
+        host.Shell.CurrentRoute.Should().Be(new LibraryRoute());
     }
 
     [AvaloniaFact]
@@ -167,7 +208,7 @@ public sealed class PreferencesThemeHeadlessTests
             host.ViewModel.WindowHeight.Should().Be(800);
             host.ViewModel.WindowStateToken.Should().Be("normal");
             host.ViewModel.IsOperationDockOpen.Should().BeTrue();
-            host.Shell.CurrentRoute.Should().Be(new OverviewRoute());
+            host.Shell.CurrentRoute.Should().Be(new LibraryRoute());
         }
         finally
         {

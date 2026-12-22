@@ -1,3 +1,5 @@
+Status: pre-release · Owner: Rook maintainers · Read next: [docs/README.md](docs/README.md).
+
 <div align="center">
 
 <img src="src/Re.Cli.App/Brand/rl.svg" alt="Rook" width="88">
@@ -16,8 +18,6 @@ A game-agnostic host, kernel and module SDK for .NET 10. Games, stores, account 
 [Architecture](docs/architecture.md) · [Module SDK](docs/module-sdk.md) · [CLI](docs/cli.md) · [Install](docs/install.md) · [Support matrix](docs/support-matrix.md) · [Status](STATUS.md)
 
 </div>
-
-Status: pre-release · Owner: Rook maintainers · Read next: [docs/README.md](docs/README.md).
 
 > **Pre-release:** there is no supported public release yet. Contracts and storage formats are still stabilizing, and breaking changes are expected. See [`STATUS.md`](STATUS.md) for what works today.
 
@@ -85,9 +85,17 @@ dotnet run --project apps/desktop/Rook.Desktop.App -c Release
 
 The app accepts `--profile PATH` and `--root PATH` like the CLI. Use its Start/Restart/Retry controls if the daemon endpoint is unavailable or incompatible; closing the window performs an explicit ordered shutdown and never cancels running operations. Desktop packaging, tray integration, UI localization and asset-package theme/locale consumption remain future work.
 
-Use the tower to expand the compact sidebar, **Alt+Left / Alt+Right** for history, the palette for theme, and the download icon for the operations dock. Connection details are at the foot of the sidebar.
+New profiles open in Library; later launches restore the last route. **Add games** opens Discover with your search. Right-click a game or press **Shift+F10** for favorites, shortcuts and collections. You can also drag a game onto a sidebar destination. **Undo** reverses the last membership change. Filter by installation, source and status. Grid, posters, list, table, sorting and appearance settings are saved locally. If the registry is unavailable, Library still shows local game cards.
 
-Try the standalone controls with `dotnet run --project apps/desktop/Respect.Avalonia.UI.Gallery`. Change [design tokens](design/tokens.json), run `./scripts/design-sync.sh`, then preview the client with `./scripts/design-shots.sh --no-fig`. Add `--only library,library-empty --size 900x600 --scale 1.25` for compact snapshots.
+**Play** browses installed games independently of Library filters. Use Left/Right to select, Up/Down to change shelves, **Enter** to review a launch, **/** to search, and **Esc** to leave search or Couch mode. With SDL3 installed, use the D-pad or left stick, **LB/RB** for shelves, **A** to accept, **B** to go back, **X** for launch options, **Y** for game details, **Menu** for actions and **View** for fullscreen Couch mode. Confirm each required grant before applying a launch.
+
+Use the tower to expand the compact sidebar. The game breadcrumb returns to its parent shelf. Open **More options** for Back, Forward, Overview, Operations and Doctor, or use **Alt+Left / Alt+Right** (**⌘+[ / ⌘+]** on macOS) for history. **/** or **Ctrl+F** (**⌘+F**) focuses search; **Esc** clears it. Connection details live in Doctor.
+
+Preview the native client with the games and artwork from [the concept](design/Rook.html): `dotnet run --project apps/desktop/Rook.Desktop.Gallery -- --preview`. It uses temporary preferences, not your profile or daemon. Add `--only play`, `--only library-portrait`, `--only discover` or `--size 900x600 --themes light` to compare layouts. The preview cannot start a game.
+
+Try the standalone controls with `dotnet run --project apps/desktop/Respect.Avalonia.UI.Gallery`. To use them in another Avalonia app, reference [Respect.Avalonia.UI](apps/desktop/Respect.Avalonia.UI/Respect.Avalonia.UI.csproj) and include `avares://Respect.Avalonia.UI/Theme.axaml` after `FluentTheme` as in the [gallery](apps/desktop/Respect.Avalonia.UI.Gallery/App.axaml).
+
+Change [design tokens](design/tokens.json), run `./scripts/design-sync.sh`, then preview the client with `./scripts/design-shots.sh --no-fig`. Add `--only library-grid,library-empty --size 900x600 --scale 1.25` for compact snapshots. With OpenPencil installed, `./scripts/design-sync.sh --fig` updates Foundations and `./scripts/design-shots.sh` replaces Current. Filtered renders leave Current alone.
 
 ## Ecosystem
 

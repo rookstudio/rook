@@ -71,13 +71,14 @@ public sealed class LibraryViewModelTests
         library.IsEmpty.Should().BeFalse();
         library.HasNoMatches.Should().BeFalse();
         library.Error.Should().BeNull();
+        library.RegistryError.Should().BeNull();
         library.Stamp.Should().Be(LibraryTestData.DefaultStamp);
         library.CatalogGeneration.Should().Be("gen-1");
         library.StateRevision.Should().Be(0);
         library.DaemonEpoch.Should().Be("epoch-1");
         library.ObservedAt.Should().Be(WorkspaceTestData.At);
         library.Diagnostics.Should().BeEmpty();
-        script.LastOverviewQuery.Should().Be(new OverviewQuery(false, false));
+        script.LastOverviewQuery.Should().Be(new OverviewQuery(false, true));
         script.LastModulesQuery!.IncludeHealth.Should().BeFalse();
         script.LastModulesQuery.Page!.Limit.Should().Be(50);
         script.LastModulesQuery.Page.Cursor.Should().BeNull();
@@ -628,6 +629,136 @@ public sealed class LibraryViewModelTests
         library.AvailableGames.Single(row => row.OfferId == "steam-game").Suggested.Should().BeTrue();
         library.AvailableGames.Single(row => row.OfferId == "future-game").Suggested.Should().BeFalse();
         installRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Registry_unavailable_degrades_snapshot_without_offers_and_refresh_recovers()
+    {
+        var stamp = LibraryTestData.DefaultStamp;
+        var phase = 1;
+        var registryRequests = new List<string?>();
+        var api = new ScriptedApplicationApi
+        {
+            GetOverview = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(LibraryTestData.Overview(
+                    [LibraryTestData.Card("eco:rimworld", displayName: "RimWorld")],
+                    stamp));
+            },
+            QueryModules = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(LibraryTestData.ModulesPage(
+                    [LibraryTestData.Module("rimworld", version: "1.2.3")],
+                    stamp: stamp));
+            },
+            QueryModuleRegistry = (query, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                registryRequests.Add(query.Page?.Cursor);
+                return phase switch
+                {
+                    1 => Task.FromException<ModuleRegistryPage>(
+                        new ApiException(new ApiError(
+                            ModuleErrorCodes.RegistryUnavailable,
+                            "The signed registry could not be loaded."))),
+                    2 => Task.FromResult(LibraryTestData.RegistryPage(
+                        [
+                            LibraryTestData.GameOffer("rimworld", installed: true, installedVersion: "1.2.3"),
+                            LibraryTestData.GameOffer("hytale", displayName: "Hytale"),
+                        ],
+                        cursor: null,
+                        stamp: stamp)),
+                    3 when query.Page?.Cursor is null => Task.FromResult(
+                        LibraryTestData.RegistryPage(
+                            [LibraryTestData.GameOffer("partial", displayName: "Partial")],
+                            cursor: "r1",
+                            stamp: stamp)),
+                    3 => Task.FromException<ModuleRegistryPage>(
+                        new ApiException(new ApiError(
+                            ModuleErrorCodes.RegistryUnavailable,
+                            "The signed registry could not be loaded."))),
+                    _ => Task.FromResult(LibraryTestData.RegistryPage(
+                        [LibraryTestData.GameOffer("recovered", displayName: "Recovered")],
+                        cursor: null,
+                        stamp: stamp)),
+                };
+            },
+        };
+        using var library = new LibraryViewModel(api);
+
+        await library.EnsureLoadedAsync();
+
+        library.HasLoaded.Should().BeTrue();
+        library.Error.Should().BeNull();
+        library.RegistryError!.Code.Should().Be(ModuleErrorCodes.RegistryUnavailable);
+        library.RegistryError.SuggestedActions.Select(action => action.Kind)
+            .Should().Equal(PresentedActionKinds.Retry);
+        library.Stamp.Should().Be(stamp);
+        library.RegistrySource.Should().BeNull();
+        library.RegistryName.Should().BeNull();
+        library.RegistryWarning.Should().BeNull();
+        library.RegistryStale.Should().BeFalse();
+        library.RegistrySources.Should().BeEmpty();
+        library.RegistryHiddenForPlatform.Should().Be(0);
+        library.AvailableGames.Should().BeEmpty();
+        library.IsAvailableEmpty.Should().BeFalse();
+        library.IsEmpty.Should().BeFalse();
+        library.InstalledGames.Should().ContainSingle(row => row.GameId == "eco:rimworld");
+        library.InstalledGames[0].Module!.Version.Should().Be("1.2.3");
+        library.InstalledGames[0].Offer.Should().BeNull();
+        registryRequests.Should().Equal((string?)null);
+
+        phase = 2;
+        await library.RefreshAsync();
+
+        library.Error.Should().BeNull();
+        library.RegistryError.Should().BeNull();
+        library.AvailableGames.Select(row => row.OfferId).Should().Equal("hytale");
+        library.RegistrySource.Should().NotBeNull();
+        library.RegistryName.Should().Be("Test Registry");
+        library.RegistrySources.Should().ContainSingle();
+        library.IsAvailableEmpty.Should().BeFalse();
+
+        phase = 3;
+        await library.RefreshAsync();
+
+        library.HasLoaded.Should().BeTrue();
+        library.Error.Should().BeNull();
+        library.RegistryError!.Code.Should().Be(ModuleErrorCodes.RegistryUnavailable);
+        library.Stamp.Should().Be(stamp);
+        library.AvailableGames.Should().BeEmpty(
+            "no stale or partial offers survive a registry refusal");
+        library.AllRows.Should().NotContain(row => row.Offer != null);
+        library.RegistrySource.Should().BeNull();
+        library.RegistryName.Should().BeNull();
+        library.RegistryWarning.Should().BeNull();
+        library.RegistryStale.Should().BeFalse();
+        library.RegistrySources.Should().BeEmpty();
+        library.RegistryHiddenForPlatform.Should().Be(0);
+        library.InstalledGames.Should().ContainSingle(row => row.GameId == "eco:rimworld");
+        library.InstalledGames[0].Module!.Version.Should().Be("1.2.3");
+        library.InstalledGames[0].Offer.Should().BeNull();
+        library.InstalledGames[0].UpdateAvailable.Should().BeFalse();
+        library.IsAvailableEmpty.Should().BeFalse();
+
+        phase = 4;
+        await library.RefreshAsync();
+
+        library.Error.Should().BeNull();
+        library.RegistryError.Should().BeNull();
+        library.AvailableGames.Select(row => row.OfferId).Should().Equal("recovered");
+        library.RegistrySource.Should().NotBeNull();
+        library.RegistryName.Should().Be("Test Registry");
+        library.InstalledGames[0].Offer.Should().BeNull();
+        library.InstalledGames[0].Module!.Version.Should().Be("1.2.3");
+        registryRequests.Should().Equal(
+            (string?)null,
+            (string?)null,
+            (string?)null,
+            "r1",
+            (string?)null);
     }
 
     [Fact]

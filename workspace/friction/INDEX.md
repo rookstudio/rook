@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-170 entries: 164 fixed, 0 open, 6 accepted.
+176 entries: 170 fixed, 0 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 170 |
-| Fixed | 164 |
+| Entries | 176 |
+| Fixed | 170 |
 | Open | 0 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 377 |
-| Distinct guards | 226 |
+| Guard references | 383 |
+| Distinct guards | 229 |
 
 ## Open
 
@@ -44,6 +44,12 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0176](ledger/FR-0176-desktop-shelf-alignment.md) | 2026-12-22 | p2 | launcher/desktop | The last recent game was clipped after resizing the library |  | [`test`](../../apps/desktop/Rook.Desktop.App.Headless.Tests/LibraryDiscoverHeadlessTests.cs) |
+| [FR-0175](ledger/FR-0175-desktop-hint-handoff.md) | 2026-12-22 | p2 | launcher/desktop | A toolbar hint disappeared while its target was still hovered |  | [`test`](../../apps/desktop/Rook.Desktop.App.Headless.Tests/PreferencesThemeHeadlessTests.cs) |
+| [FR-0174](ledger/FR-0174-desktop-tiled-window-size.md) | 2026-12-22 | p2 | launcher/desktop | Changing routes resized tiled desktop windows |  | [`test`](../../apps/desktop/Rook.Desktop.App.Headless.Tests/PreferencesThemeHeadlessTests.cs) |
+| [FR-0173](ledger/FR-0173-desktop-collection-shelf-focus.md) | 2026-12-22 | p2 | launcher/desktop | Editing another collection reset the current library page |  | [`test`](../../apps/desktop/Rook.Desktop.App.Headless.Tests/LibraryDiscoverHeadlessTests.cs) |
+| [FR-0172](ledger/FR-0172-desktop-poster-menu-direction.md) | 2026-12-22 | p2 | launcher/desktop | Poster options reversed the reading direction of the game menu |  | [`test`](../../apps/desktop/Rook.Desktop.App.Headless.Tests/LibraryDiscoverHeadlessTests.cs) |
+| [FR-0171](ledger/FR-0171-desktop-library-registry-outage.md) | 2026-12-21 | p2 | launcher/desktop | A registry outage hid installed games in the desktop library |  | [`test`](../../apps/desktop/Rook.Desktop.Core.Tests/Library/LibraryViewModelTests.cs) |
 | [FR-0170](ledger/FR-0170-generic-recipes-directly-depended-on-steam-toolkit.md) | 2026-12-15 | p1 | module/recipes | Generic Recipes module directly depended on the Steam toolkit |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Steam.Tests/SteamModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/PackCatalogTests.cs)<br>[`gate`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) |
 | [FR-0169](ledger/FR-0169-steam-vocabulary-and-duplicated-game-auth-flows.md) | 2026-12-15 | p2 | contracts/vocabulary | Steam vocabulary and duplicated game auth flows leaked across boundaries |  | [`test`](../../tests/Re.Cli.Tests/FetchRendererTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Steam.Tests/SteamModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleInstallerTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/ss14/tests/Re.Eco.SS14.Tests/SS14AuthTests.cs)<br>[`gate`](../../gate.sh)<br>[`gate`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh)<br>[`gate`](https://github.com/rookstudio/rook-games/blob/main/gate.sh) |
 | [FR-0168](ledger/FR-0168-shipped-desktop-fake-gateway-carried-game-demo-data.md) | 2026-12-15 | p2 | launcher/desktop | Shipped desktop fake gateway carried game demo data |  | [`check`](../../scripts/check-architecture.sh)<br>[`gate`](../../gate.sh) |
@@ -216,7 +222,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | module | 48 | 44 | 0 | 4 |
 | game | 35 | 34 | 0 | 1 |
 | sdk | 35 | 34 | 0 | 1 |
-| launcher | 26 | 26 | 0 | 0 |
+| launcher | 32 | 32 | 0 | 0 |
 | tooling | 19 | 19 | 0 | 0 |
 | contracts | 6 | 6 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
@@ -244,6 +250,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook-games/games/sunrise/tests/Re.Module.Sunrise.Tests/SunriseModuleTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/sunrise/tests/Re.Module.Sunrise.Tests/SunriseModuleTests.cs) | test | [FR-0107](ledger/FR-0107-account-freshness-and-expiry-have-no-shared-surface.md), [FR-0150](ledger/FR-0150-launch-gate-was-opt-in-per-game.md), [FR-0164](ledger/FR-0164-base-contracts-and-desktop-hardcoded-optional-account-providers.md) |
 | [`rook-modules/tests/Re.Module.Recipes.Tests/RecipeContentTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeContentTests.cs) | test | [FR-0096](ledger/FR-0096-diagnostics-and-captures-need-a-default-instance-for-a-singl.md), [FR-0114](ledger/FR-0114-recipe-packs-have-no-platform-content-object.md), [FR-0118](ledger/FR-0118-recipe-content-exposes-only-the-active-profile.md) |
 | [`rook-modules/tests/Re.Module.Recipes.Tests/RecipeShareTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeShareTests.cs) | test | [FR-0102](ledger/FR-0102-shared-profiles-carry-opaque-game-json-with-no-normalized-co.md), [FR-0142](ledger/FR-0142-profile-changes-were-not-transactional.md), [FR-0159](ledger/FR-0159-share-adapters-lacked-truthful-manifests-and-config-selectio.md) |
+| [`rook/apps/desktop/Rook.Desktop.App.Headless.Tests/LibraryDiscoverHeadlessTests.cs`](../../apps/desktop/Rook.Desktop.App.Headless.Tests/LibraryDiscoverHeadlessTests.cs) | test | [FR-0172](ledger/FR-0172-desktop-poster-menu-direction.md), [FR-0173](ledger/FR-0173-desktop-collection-shelf-focus.md), [FR-0176](ledger/FR-0176-desktop-shelf-alignment.md) |
 | [`rook/tests/Re.Application.Tests/Launching/LaunchWorkflowTests.cs`](../../tests/Re.Application.Tests/Launching/LaunchWorkflowTests.cs) | test | [FR-0003](ledger/FR-0003-launch-was-planned-twice.md), [FR-0048](ledger/FR-0048-process-approval-did-not-bind-the-full-launch.md), [FR-0097](ledger/FR-0097-diagnostics-cannot-read-supervised-session-output.md) |
 | [`rook/tests/Re.Cli.Tests/ContentCommandTests.cs`](../../tests/Re.Cli.Tests/ContentCommandTests.cs) | test | [FR-0031](ledger/FR-0031-content-apply-continuation-was-prose-only.md), [FR-0096](ledger/FR-0096-diagnostics-and-captures-need-a-default-instance-for-a-singl.md), [FR-0118](ledger/FR-0118-recipe-content-exposes-only-the-active-profile.md) |
 | [`rook/tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs`](../../tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs) | test | [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md), [FR-0060](ledger/FR-0060-a-cross-volume-deployment-move-was-not-crash-atomic.md), [FR-0061](ledger/FR-0061-an-empty-deployment-journal-blocked-recovery.md) |
@@ -278,6 +285,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook-modules/tests/Re.Module.Recipes.Tests/RecipeModuleTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeModuleTests.cs) | test | [FR-0020](ledger/FR-0020-status-materialized-the-whole-storefront.md), [FR-0135](ledger/FR-0135-recipes-embedded-providers.md) |
 | [`rook-modules/tests/Re.Module.Recipes.Tests/RecipePackFeedTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipePackFeedTests.cs) | test | [FR-0121](ledger/FR-0121-pack-feed-activation-is-restart-scoped.md), [FR-0148](ledger/FR-0148-valid-pack-feed-state-fell-back-to-the-legacy-flat-feed.md) |
 | [`rook-modules/tests/Re.Steam.Tests/SteamClientTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Steam.Tests/SteamClientTests.cs) | test | [FR-0080](ledger/FR-0080-a-steam-install-action-used-an-undocumented-client-uri.md), [FR-0166](ledger/FR-0166-steam-toolkit-lived-in-base-sdk-and-gamekit-partner-assembly.md) |
+| [`rook/apps/desktop/Rook.Desktop.App.Headless.Tests/PreferencesThemeHeadlessTests.cs`](../../apps/desktop/Rook.Desktop.App.Headless.Tests/PreferencesThemeHeadlessTests.cs) | test | [FR-0174](ledger/FR-0174-desktop-tiled-window-size.md), [FR-0175](ledger/FR-0175-desktop-hint-handoff.md) |
 | [`rook/tests/Re.Application.Tests/Captures/CaptureWorkflowTests.cs`](../../tests/Re.Application.Tests/Captures/CaptureWorkflowTests.cs) | test | [FR-0096](ledger/FR-0096-diagnostics-and-captures-need-a-default-instance-for-a-singl.md), [FR-0098](ledger/FR-0098-capture-roots-require-an-instance.md) |
 | [`rook/tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs`](../../tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs) | test | [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md), [FR-0011](ledger/FR-0011-game-cards-were-a-startup-snapshot.md) |
 | [`rook/tests/Re.Application.Tests/Product/GameTargetRegistryTests.cs`](../../tests/Re.Application.Tests/Product/GameTargetRegistryTests.cs) | test | [FR-0094](ledger/FR-0094-manageslaunch-conflates-launching-with-supervising-a-handed.md), [FR-0110](ledger/FR-0110-playtime-is-copied-into-game-payloads-instead-of-projected.md) |
@@ -304,7 +312,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Sharing.Tests/ShareAdapterBoundaryTests.cs`](../../tests/Re.Sharing.Tests/ShareAdapterBoundaryTests.cs) | test | [FR-0102](ledger/FR-0102-shared-profiles-carry-opaque-game-json-with-no-normalized-co.md), [FR-0154](ledger/FR-0154-platform-share-targets-hid-adapter-targets-and-failures.md) |
 | [`rook/tests/Re.Sharing.Tests/ShareRobustnessTests.cs`](../../tests/Re.Sharing.Tests/ShareRobustnessTests.cs) | test | [FR-0154](ledger/FR-0154-platform-share-targets-hid-adapter-targets-and-failures.md), [FR-0155](ledger/FR-0155-share-apply-did-not-compensate-post-apply-failures-or-reclai.md) |
 
-148 guards protect a single entry and are linked from that entry.
+149 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

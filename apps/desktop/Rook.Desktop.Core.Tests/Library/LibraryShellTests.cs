@@ -234,8 +234,8 @@ public sealed class LibraryShellTests
         script.Api.QueryModuleRegistry = (_, _) =>
             Task.FromException<ModuleRegistryPage>(
                 new ApiException(new ApiError(
-                    ModuleErrorCodes.RegistryUnavailable,
-                    "The signed registry could not be verified.")));
+                    ModuleErrorCodes.RegistryUnsigned,
+                    "The signed registry is unsigned.")));
         await using var board = new OperationBoard(script.Api);
         using var navigation = new NavigationCoordinator();
         using var shell = new ShellViewModel(
@@ -251,9 +251,8 @@ public sealed class LibraryShellTests
         shell.IsLibraryRouteActive.Should().BeTrue();
         shell.Library.HasLoaded.Should().BeFalse();
         shell.Library.Error.Should().NotBeNull();
-        shell.Library.Error!.Code.Should().Be(ModuleErrorCodes.RegistryUnavailable);
-        shell.Library.Error.SuggestedActions.Select(action => action.Kind)
-            .Should().Contain(PresentedActionKinds.Retry);
+        shell.Library.Error!.Code.Should().Be(ModuleErrorCodes.RegistryUnsigned);
+        shell.Library.RegistryError.Should().BeNull();
         shell.ErrorBanner.Should().BeNull();
     }
 
@@ -270,7 +269,7 @@ public sealed class LibraryShellTests
             GetOverview = async (query, ct) =>
             {
                 ct.ThrowIfCancellationRequested();
-                if (query is not { IncludeAccounts: false, IncludeStats: false })
+                if (query is not { IncludeAccounts: false, IncludeStats: true })
                     return LibraryTestData.Overview([], stamp);
                 var call = Interlocked.Increment(ref libraryCalls);
                 if (call == 1)
@@ -377,7 +376,7 @@ public sealed class LibraryShellTests
             GetOverview = async (query, ct) =>
             {
                 ct.ThrowIfCancellationRequested();
-                if (query is not { IncludeAccounts: false, IncludeStats: false })
+                if (query is not { IncludeAccounts: false, IncludeStats: true })
                     return LibraryTestData.Overview([], stamp);
                 var call = Interlocked.Increment(ref libraryCalls);
                 if (call == 1)
@@ -557,7 +556,7 @@ public sealed class LibraryShellTests
             GetOverview = async (query, ct) =>
             {
                 ct.ThrowIfCancellationRequested();
-                if (query is { IncludeAccounts: false, IncludeStats: false })
+                if (query is { IncludeAccounts: false, IncludeStats: true })
                 {
                     libraryStarted.TrySetResult();
                     try
@@ -819,7 +818,7 @@ public sealed class LibraryShellTests
             GetOverview = (query, ct) =>
             {
                 ct.ThrowIfCancellationRequested();
-                var cards = query is { IncludeAccounts: false, IncludeStats: false }
+                var cards = query is { IncludeAccounts: false, IncludeStats: true }
                     ? libraryCards
                     : overviewCards;
                 return Task.FromResult(LibraryTestData.Overview(cards, stamp));

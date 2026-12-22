@@ -59,8 +59,12 @@ public sealed class DiscoverScreenViewModel : ObservableObject
         _reportError = reportError;
         _errorFactory = errorFactory;
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
+        ClearSearchCommand = new RelayCommand(() => SearchText = string.Empty);
         Refresh();
     }
+
+    /// <summary>Restores the unfiltered catalog without downloading it again.</summary>
+    public RelayCommand ClearSearchCommand { get; }
 
     /// <summary>Visible available offers marked by active host triggers, shown in the advisory
     /// Suggested section.</summary>
@@ -259,27 +263,27 @@ public sealed class DiscoverScreenViewModel : ObservableObject
         _requestRefresh();
     }
 
+    private IReadOnlyList<LibraryGameRow> _visibleOffers = [];
+
     /// <summary>Copies current Core state into App properties. Always called on the UI thread.</summary>
     public void Refresh()
     {
-        var open = _openRow;
-        Action<string> install = key => { _ = _core.RequestInstall(key); };
-        SuggestedGames = _core.SuggestedGames
-            .Select(row => new LibraryRowViewModel(row, open, install))
-            .ToArray();
-        AvailableGames = _core.AvailableGames
-            .Select(row => new LibraryRowViewModel(row, open, install))
-            .ToArray();
-        OtherAvailableGames = _core.OtherAvailableGames
-            .Select(row => new LibraryRowViewModel(row, open, install))
-            .ToArray();
-        Error = _errorFactory(_core.Error);
+        var offers = _core.AvailableGames;
+        if (!ReferenceEquals(_visibleOffers, offers))
+        {
+            _visibleOffers = offers;
+            Action<string> install = key => _ = _core.RequestInstall(key);
+            AvailableGames = offers.Select(row => new LibraryRowViewModel(row, _openRow, install)).ToArray();
+            SuggestedGames = AvailableGames.Where(row => row.IsSuggested).ToArray();
+            OtherAvailableGames = AvailableGames.Where(row => !row.IsSuggested).ToArray();
+        }
+        Error = _errorFactory(_core.Error ?? _core.RegistryError);
         HasLoaded = _core.HasLoaded;
         IsLoading = _core.IsLoading;
         IsInitialLoading = _core.IsLoading && !_core.HasLoaded;
         IsRefreshing = _core.IsRefreshing;
-        IsEmpty = _core.IsAvailableEmpty;
-        HasNoMatches = _core.HasNoAvailableMatches;
+        IsEmpty = !HasError && _core.IsAvailableEmpty;
+        HasNoMatches = !HasError && _core.HasNoAvailableMatches;
         SnapshotStamp = _core.Stamp is { } stamp
             ? $"{stamp.CatalogGeneration} r{stamp.Revision}"
             : string.Empty;

@@ -5,14 +5,17 @@
     <Style Selector="ComboBox">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="TextBlock.kicker">
-      <Setter Property="FontSize" Value="11" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="LetterSpacing" Value="1.5" />
-      <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
-    </Style>
     <Style Selector="Border.sample">
       <Setter Property="Padding" Value="22" />
+    </Style>
+    <Style Selector="StackPanel.narrow Border.sample">
+      <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="StackPanel.narrow TextBlock.specimen">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="StackPanel.narrow TextBlock.page-title">
+      <Setter Property="FontSize" Value="{DynamicResource RespectFontSize2xl}" />
     </Style>
   </Window.Styles>
   <Grid ColumnDefinitions="232,*">
@@ -44,19 +47,19 @@
         </StackPanel>
       </DockPanel>
     </Border>
-    <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto">
+    <ScrollViewer Grid.Column="1" Padding="24,22" HorizontalScrollBarVisibility="Disabled">
       <LayoutTransformControl x:Name="Preview">
-        <StackPanel MinWidth="450" MaxWidth="960" Margin="30,28" Spacing="16">
-          <TextBlock Text="Control gallery" FontWeight="Bold" FontSize="30" LetterSpacing="-1" />
+        <StackPanel x:Name="Samples" MaxWidth="960" Spacing="16">
+          <TextBlock Text="Control gallery" Classes="page-title" TextWrapping="Wrap" />
           <Border Classes="sample card">
             <StackPanel Spacing="16">
               <TextBlock Classes="kicker" Text="01    /    TYPE &amp; COLOR" />
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="6" Margin="0,0,14,0">
                   <TextBlock x:Name="SampleTitle" Classes="heading" TextWrapping="Wrap" />
-                  <TextBlock Classes="muted" Text="Inter  /  Aa Bb Cc  ·  0123456789" TextWrapping="Wrap" />
+                  <TextBlock x:Name="FontSample" Classes="muted" TextWrapping="Wrap" />
                 </StackPanel>
-                <TextBlock Grid.Column="1" Text="Aa" FontSize="48" FontWeight="Bold" LetterSpacing="-2" Foreground="{DynamicResource RespectAccentBrush}" />
+                <TextBlock Grid.Column="1" Classes="specimen" Text="Aa" FontSize="48" FontWeight="Bold" LetterSpacing="-2" Foreground="{DynamicResource RespectAccentBrush}" />
               </Grid>
               <Grid Height="38" ColumnDefinitions="2*,*,*,*,*,*,*" ColumnSpacing="5">
                 <Border CornerRadius="8" Background="{DynamicResource RespectAccentBrush}" ToolTip.Tip="Accent" />
@@ -75,34 +78,50 @@
               <WrapPanel>
                 <Button Classes="primary" Click="TryAction" Content="Try action" Margin="0,0,8,4" />
                 <Button Content="Reset" Click="ResetSample" Margin="0,0,8,4" />
-                <ToggleButton Content="Toggle" Margin="0,0,8,4" />
+                <ToggleButton x:Name="ActionToggle" Content="Toggle" Margin="0,0,8,4" />
                 <Button IsEnabled="False" Content="Disabled" Margin="0,0,8,4" />
                 <Button Classes="icon" ToolTip.Tip="Focus search" Click="FocusSearch" Margin="0,0,0,4">
-                  <PathIcon Data="{StaticResource RespectSearchIcon}" />
+                  <ui:Glyph Kind="Search" />
+                </Button>
+                <Button Classes="icon" ToolTip.Tip="More actions" Margin="4,0,0,4">
+                  <ui:Glyph Kind="More" />
+                  <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                      <MenuItem Header="Focus search" Click="FocusSearch">
+                        <MenuItem.Icon><ui:Glyph Kind="Search" /></MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="Options">
+                        <MenuItem Header="Long labels" ToggleType="CheckBox" IsChecked="{Binding #LongContent.IsChecked, Mode=TwoWay}" />
+                        <MenuItem Header="Toggle action" ToggleType="CheckBox" IsChecked="{Binding #ActionToggle.IsChecked, Mode=TwoWay}" />
+                      </MenuItem>
+                      <Separator />
+                      <MenuItem Header="Reset" Classes="danger" Click="ResetSample" />
+                    </MenuFlyout>
+                  </Button.Flyout>
                 </Button>
               </WrapPanel>
-              <DockPanel>
-                <TextBlock x:Name="Feedback" Classes="caption" DockPanel.Dock="Right" VerticalAlignment="Center" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
+              <WrapPanel>
                   <Border Classes="badge positive"><TextBlock Text="Ready" /></Border>
                   <Border Classes="badge warning"><TextBlock Text="Pending" /></Border>
                   <Border Classes="badge error"><TextBlock Text="Failed" /></Border>
-                </StackPanel>
-              </DockPanel>
+                <TextBlock x:Name="Feedback" Classes="caption" Margin="4,3" VerticalAlignment="Center" />
+              </WrapPanel>
             </StackPanel>
           </Border>
           <Border Classes="sample card">
             <StackPanel Spacing="16">
               <TextBlock Classes="kicker" Text="03    /    INPUT &amp; NAVIGATION" />
-              <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                <TextBox x:Name="Query" Classes="search clearButton" PlaceholderText="Search" />
-                <TextBox x:Name="LabelInput" Grid.Column="1" PlaceholderText="Type a label" />
-              </Grid>
-              <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="10">
-                <ui:NavigationItem x:Name="Collection" Icon="{StaticResource RespectLibraryIcon}" Content="Collection" IsCurrent="True" Click="SelectSample" />
-                <ui:NavigationItem x:Name="Explore" Grid.Column="1" Icon="{StaticResource RespectCompassIcon}" Content="Explore" Click="SelectSample" />
-                <ui:NavigationItem x:Name="Preferences" Grid.Column="2" Icon="{StaticResource RespectSettingsIcon}" Content="Preferences" IsCompact="True" Click="SelectSample" />
-              </Grid>
+              <UniformGrid x:Name="Inputs" Columns="2" Margin="-4">
+                <TextBox x:Name="Query" Classes="search clearButton" PlaceholderText="Search" Margin="4" AutomationProperties.Name="Search" />
+                <TextBox x:Name="LabelInput" PlaceholderText="Type a label" Margin="4" AutomationProperties.Name="Sample title" />
+              </UniformGrid>
+              <DockPanel>
+                <ui:NavigationItem x:Name="Preferences" DockPanel.Dock="Right" Icon="Settings" Content="Preferences" IsCompact="True" Click="SelectSample" VerticalAlignment="Top" />
+                <UniformGrid x:Name="Destinations" Columns="2">
+                  <ui:NavigationItem x:Name="Collection" Icon="Library" Content="Collection" IsCurrent="True" Click="SelectSample" Margin="0,0,4,0" />
+                  <ui:NavigationItem x:Name="Explore" Icon="Compass" Content="Explore" Click="SelectSample" Margin="0,0,4,0" />
+                </UniformGrid>
+              </DockPanel>
             </StackPanel>
           </Border>
         </StackPanel>

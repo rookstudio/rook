@@ -1,0 +1,250 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:ui="using:Respect.Avalonia.UI" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:Rook.Desktop.App.Views">
+  <Style Selector="Button.tab">
+    <Setter Property="Height" Value="50" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontSize" Value="13.5" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.tab.active, Button.tab:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+  </Style>
+  <Style Selector="Button.tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="StackPanel.tabs ui|SelectionMarker">
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Height" Value="3" />
+    <Setter Property="CornerRadius" Value="1.5" />
+    <Setter Property="Background" Value="{DynamicResource RespectAccentBrush}" />
+  </Style>
+  <Style Selector="TextBlock.count">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+  </Style>
+  <Style Selector="Button.tab.active TextBlock.count">
+    <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
+  </Style>
+  <Style Selector="Button.chip">
+    <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
+  </Style>
+  <Style Selector="Grid.tools"><Setter Property="Grid.Column" Value="1" /></Style>
+  <Style Selector="Grid.tools TextBox.search">
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="Grid#Page:not(.narrow) TextBox.search"><Setter Property="Width" Value="186" /></Style>
+  <Style Selector="Grid.medium TextBlock.optional"><Setter Property="IsVisible" Value="False" /></Style>
+  <Style Selector="Grid.narrow Grid.tools">
+    <Setter Property="Grid.Column" Value="0" />
+    <Setter Property="Grid.ColumnSpan" Value="2" />
+    <Setter Property="Grid.Row" Value="1" />
+    <Setter Property="Margin" Value="0,12,0,0" />
+  </Style>
+  <Style Selector="Grid.narrow Button.tab"><Setter Property="Height" Value="39" /></Style>
+  <Style Selector="Border.modes Button.icon, Button.icon.slide">
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Width" Value="31" />
+    <Setter Property="CornerRadius" Value="7" />
+  </Style>
+  <Style Selector="Border.modes Button.icon ui|Glyph">
+    <Setter Property="Width" Value="18" /><Setter Property="Height" Value="18" />
+  </Style>
+  <Style Selector="Border.modes Button.icon.selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
+  </Style>
+  <Style Selector="Border.modes ui|SelectionMarker">
+    <Setter Property="Background" Value="#29FF793D" />
+    <Setter Property="CornerRadius" Value="7" />
+  </Style>
+  <Style Selector="Window.motion ItemsControl#Shelf.switching">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.42" /><Setter Property="TranslateTransform.Y" Value="7" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Button.icon.slide">
+    <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+  </Style>
+  <Style Selector="Button.icon.slide ui|Glyph">
+    <Setter Property="Width" Value="16" /><Setter Property="Height" Value="16" />
+  </Style>
+  <Style Selector="Button.chip">
+    <Setter Property="Background" Value="#16FF793D" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="MinHeight" Value="29" />
+    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <Style Selector="TextBlock.section">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LetterSpacing" Value="-0.4" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <!-- Rounding the pitch before multiplying it by the column index clips the last cover. -->
+  <Style Selector="ItemsControl#Shelf UniformGrid">
+    <Setter Property="UseLayoutRounding" Value="False" />
+  </Style>
+  <Style Selector="Button.game">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.game:disabled"><Setter Property="Opacity" Value="1" /></Style>
+  <Style Selector="Button.poster">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="13" />
+  </Style>
+  <Style Selector="Button.poster:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="13" />
+  </Style>
+  <Style Selector="Border.shade">
+    <Setter Property="Background">
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Color="#0007080B" Offset="0.29" />
+        <GradientStop Color="#4807080B" Offset="0.55" />
+        <GradientStop Color="#C508090D" Offset="0.81" />
+        <GradientStop Color="#F607080B" Offset="1" />
+      </LinearGradientBrush>
+    </Setter>
+  </Style>
+  <Style Selector="Grid.portrait Border.shade">
+    <Setter Property="Background">
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Color="#0007080B" Offset="0.44" />
+        <GradientStop Color="#9607080B" Offset="0.76" />
+        <GradientStop Color="#FA07080B" Offset="1" />
+      </LinearGradientBrush>
+    </Setter>
+  </Style>
+  <Style Selector="Border.rim">
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Opacity" Value="0" />
+  </Style>
+  <Style Selector="Window.motion Border.rim">
+    <Setter Property="Transitions">
+      <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="CubicEaseOut" /></Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Panel.tile:pointerover Border.rim">
+    <Setter Property="Opacity" Value="0.72" />
+  </Style>
+  <Style Selector="Panel.tile:focus-within Border.rim, Panel.tile.menuOpen Border.rim">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="StackPanel.legend">
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Margin" Value="15,0,15,14" />
+    <Setter Property="TextElement.Foreground" Value="White" />
+  </Style>
+  <Style Selector="Grid.medium StackPanel.legend, Grid.dense StackPanel.legend">
+    <Setter Property="Margin" Value="12,0,12,11" />
+  </Style>
+  <Style Selector="TextBlock.name">
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="LetterSpacing" Value="-0.4" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="ItemsControl.recent TextBlock.name"><Setter Property="FontSize" Value="17" /></Style>
+  <Style Selector="Grid.portrait ItemsControl:not(.below) TextBlock.name">
+    <Setter Property="TextWrapping" Value="Wrap" /><Setter Property="MaxLines" Value="2" />
+  </Style>
+  <Style Selector="Grid.portrait ItemsControl.below TextBlock.name">
+    <Setter Property="TextWrapping" Value="NoWrap" /><Setter Property="MaxLines" Value="1" />
+  </Style>
+  <Style Selector="DockPanel.meta">
+    <Setter Property="TextElement.FontSize" Value="12" />
+    <Setter Property="TextElement.FontWeight" Value="Medium" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Panel.tile DockPanel.meta"><Setter Property="TextElement.Foreground" Value="#DEDFE4" /></Style>
+  <Style Selector="DockPanel.missing"><Setter Property="TextElement.Foreground" Value="{DynamicResource RespectAccentBrush}" /></Style>
+  <Style Selector="Panel.tile DockPanel.missing"><Setter Property="TextElement.Foreground" Value="#FFC49A" /></Style>
+  <Style Selector="Panel.tile TextBlock.when, ItemsControl.recent DockPanel.source, ItemsControl.below Border.shade">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="ItemsControl.recent Panel.tile TextBlock.when"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="ItemsControl.below StackPanel.legend">
+    <Setter Property="Grid.Row" Value="1" />
+    <Setter Property="Height" Value="44" />
+    <Setter Property="Margin" Value="3,10,3,0" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource RespectTextBrush}" />
+  </Style>
+  <Style Selector="ItemsControl.below Panel.tile DockPanel.meta"><Setter Property="TextElement.Foreground" Value="{DynamicResource RespectMutedTextBrush}" /></Style>
+  <Style Selector="ItemsControl.below Panel.tile DockPanel.missing"><Setter Property="TextElement.Foreground" Value="{DynamicResource RespectAccentBrush}" /></Style>
+  <Style Selector="ItemsControl.below TextBlock.name, Panel.row TextBlock.name">
+    <Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Panel.row.menuOpen Button.table /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource RespectPressedBrush}" />
+  </Style>
+  <Style Selector="Grid.detail"><Setter Property="Margin" Value="13,9" /></Style>
+  <Style Selector="Button.list">
+    <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <!-- Keep both ends of the brush transition opaque. Interpolating to translucent
+       white produces a bright grey flash halfway through a dark-theme hover. -->
+  <Style Selector="Panel.row:pointerover Button.list /template/ ContentPresenter#PART_ContentPresenter, Button.list:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource RespectSurfaceAltBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+  </Style>
+  <Style Selector="Panel.row.menuOpen Button.list /template/ ContentPresenter#PART_ContentPresenter, Button.list:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource RespectSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+  </Style>
+  <Style Selector="Button.list:pressed">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button.list:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+  </Style>
+  <Style Selector="views|GameArtwork.thumb"><Setter Property="Width" Value="103" /><Setter Property="Height" Value="55" /></Style>
+  <Style Selector="Grid.dense Grid.detail"><Setter Property="Margin" Value="10,6" /></Style>
+  <Style Selector="Grid.dense views|GameArtwork.thumb, Grid.narrow views|GameArtwork.thumb">
+    <Setter Property="Width" Value="78" /><Setter Property="Height" Value="44" />
+  </Style>
+  <Style Selector="Grid.table"><Setter Property="Height" Value="49" /></Style>
+  <Style Selector="Grid.dense Grid.table"><Setter Property="Height" Value="40" /></Style>
+  <Style Selector="Grid.table TextBlock, Grid.detail TextBlock, Border.tablehead TextBlock">
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="Grid.table TextBlock"><Setter Property="FontSize" Value="13" /></Style>
+  <Style Selector="Border.tablehead Button">
+    <Setter Property="Padding" Value="0" /><Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+  </Style>
+  <Style Selector="Border.tablehead Button.active"><Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" /></Style>
+  <Style Selector="Border.tablehead ui|Glyph.sort">
+    <Setter Property="Width" Value="12" /><Setter Property="Height" Value="12" />
+    <Setter Property="Kind" Value="Sort" />
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Border.tablehead Button.active ui|Glyph.sort"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="ui|Glyph.sort.reverse"><Setter Property="RenderTransform" Value="scaleY(-1)" /></Style>
+</Styles>

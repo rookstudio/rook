@@ -6,12 +6,12 @@
              x:CompileBindings="True">
   <StackPanel Spacing="4">
     <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontWeight="SemiBold" />
-    <TextBlock Text="{Binding Code}" Classes="muted" />
+    <TextBlock Text="{Binding Code}" Classes="caption" TextWrapping="Wrap" />
     <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" IsVisible="{Binding HasHint}" />
     <ItemsControl ItemsSource="{Binding Actions}">
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate>
-          <StackPanel Orientation="Horizontal" Spacing="6" />
+          <WrapPanel ItemSpacing="6" LineSpacing="6" />
         </ItemsPanelTemplate>
       </ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>

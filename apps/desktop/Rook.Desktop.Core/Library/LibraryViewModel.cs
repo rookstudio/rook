@@ -56,6 +56,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     private string _discoverSearchText = string.Empty;
     private string? _selectedKey;
     private PresentedError? _error;
+    private PresentedError? _registryError;
     private bool _hasLoaded;
     private bool _isLoading;
     private long _generation;
@@ -141,7 +142,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Whether a loaded library has no installed cards and no game-kind offers, with no
-    /// load error.</summary>
+    /// load error and no retained registry refusal.</summary>
     public bool IsEmpty
     {
         get
@@ -151,6 +152,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                 return _hasLoaded
                     && _allRows.Count == 0
                     && _error is null
+                    && _registryError is null
                     && !_isLoading;
             }
         }
@@ -199,7 +201,8 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Whether a loaded snapshot has no available signed registry game offers, no load
-    /// error and no in-flight load. This is the Discover no-offers state.</summary>
+    /// error, no retained registry refusal and no in-flight load. This is the Discover no-offers
+    /// state.</summary>
     public bool IsAvailableEmpty
     {
         get
@@ -209,6 +212,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                 return _hasLoaded
                     && _availableRows.Count == 0
                     && _error is null
+                    && _registryError is null
                     && !_isLoading;
             }
         }
@@ -233,6 +237,15 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     public PresentedError? Error
     {
         get { lock (_gate) return _error; }
+    }
+
+    /// <summary>Presented signed-registry refusal retained for Discover when the registry could
+    /// not be loaded or verified while overview games and module inventory stayed usable. The
+    /// snapshot commits with no registry offers and no registry metadata, and <see cref="Error"/>
+    /// remains null. Cleared by a successful registry read or a new load.</summary>
+    public PresentedError? RegistryError
+    {
+        get { lock (_gate) return _registryError; }
     }
 
     /// <summary>State stamp shared by the committed overview, module and registry reads, or null
@@ -403,41 +416,49 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Registry source that supplied the committed offers, or null before load.</summary>
-    public string? RegistrySource
+    /// <summary>Complete module inventory from the same snapshot as the library cards.</summary>
+    public IReadOnlyList<ModuleInfo> Inventory
     {
-        get { lock (_gate) return _data?.Registry.Source; }
+        get { lock (_gate) return _data?.Modules ?? []; }
     }
 
-    /// <summary>Registry document name observed with the committed offers.</summary>
+    /// <summary>Registry source that supplied the committed offers, or null before load or when
+    /// the registry was unavailable.</summary>
+    public string? RegistrySource
+    {
+        get { lock (_gate) return _data?.Registry?.Source; }
+    }
+
+    /// <summary>Registry document name observed with the committed offers, or null when none was
+    /// observed.</summary>
     public string? RegistryName
     {
-        get { lock (_gate) return _data?.Registry.Name; }
+        get { lock (_gate) return _data?.Registry?.Name; }
     }
 
     /// <summary>Whether the committed registry observation was reported stale.</summary>
     public bool RegistryStale
     {
-        get { lock (_gate) return _data?.Registry.Stale ?? false; }
+        get { lock (_gate) return _data?.Registry?.Stale ?? false; }
     }
 
     /// <summary>Committed registry observation warning, when present.</summary>
     public string? RegistryWarning
     {
-        get { lock (_gate) return _data?.Registry.Warning; }
+        get { lock (_gate) return _data?.Registry?.Warning; }
     }
 
     /// <summary>Child registries reported by the signed root index.</summary>
     public IReadOnlyList<ModuleRegistrySourceInfo> RegistrySources
     {
-        get { lock (_gate) return _data?.Registry.Sources ?? []; }
+        get { lock (_gate) return _data?.Registry?.Sources ?? []; }
     }
 
     /// <summary>Number of registry entries hidden by the host because they do not support this
     /// platform.</summary>
     public int RegistryHiddenForPlatform
     {
-        get { lock (_gate) return _data?.Registry.HiddenForPlatform ?? 0; }
+        get { lock (_gate) return _data?.Registry?.HiddenForPlatform ?? 0; }
     }
 
     /// <summary>Selected row key, preserved across refreshes while the row still exists. Keys are
@@ -705,6 +726,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             _apiDiagnostics = [];
             _diagnostics = [];
             _error = null;
+            _registryError = null;
             _allEntries = [];
             _allRows = [];
             _installedRows = [];
@@ -746,6 +768,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         _activeLoad = completion.Task;
         _isLoading = true;
         _error = null;
+        _registryError = null;
         if (force)
             _cache?.Invalidate(_descriptor.Key);
         return new PendingLoad(
@@ -900,7 +923,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         if (TryReadActiveTriggers(out var triggerSnapshot))
             activeTriggers = triggerSnapshot;
         var overview = await _api.GetOverviewAsync(
-            new OverviewQuery(IncludeAccounts: false, IncludeStats: false),
+            new OverviewQuery(IncludeAccounts: false, IncludeStats: true),
             token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         var overviewStamp = new StateStamp(
@@ -925,7 +948,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             overview.ObservedAt,
             overviewStamp,
             registry.Metadata);
-        return new LibraryLoadResult(data, activeTriggers);
+        return new LibraryLoadResult(data, activeTriggers, registry.RegistryError);
     }
 
     private async Task<RegistryLoad> LoadRegistryAsync(
@@ -959,6 +982,15 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                     if (attempt + 1 >= MaximumPaginationRestarts)
                         throw;
                     break;
+                }
+                catch (ApiException exception) when (
+                    exception.Error.Code == ModuleErrorCodes.RegistryUnavailable)
+                {
+                    return new RegistryLoad(
+                        [],
+                        stamp,
+                        null,
+                        ErrorPresenter.Present(exception));
                 }
 
                 var responseStamp = new StateStamp(
@@ -1000,7 +1032,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                 }
 
                 if (response.NextCursor is null)
-                    return new RegistryLoad(offers, responseStamp, metadata!);
+                    return new RegistryLoad(offers, responseStamp, metadata!, null);
                 if (string.IsNullOrWhiteSpace(response.NextCursor))
                     throw MalformedCursor("module-registry", "blank-next-cursor", pages);
                 if (!seenCursors.Add(response.NextCursor))
@@ -1080,10 +1112,11 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
 
     private void ValidateStamps(
         StateStamp overview,
-        StateStamp registry,
+        StateStamp? registry,
         StateStamp? modules)
     {
-        if (registry != overview || (modules is { } moduleStamp && moduleStamp != overview))
+        if ((registry is { } registryStamp && registryStamp != overview)
+            || (modules is { } moduleStamp && moduleStamp != overview))
         {
             throw StaleStamp(
                 "The library queries returned mixed state stamps; retry the request.");
@@ -1131,6 +1164,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             _hasLoaded = true;
             _isLoading = false;
             _error = null;
+            _registryError = result.RegistryError;
             _lastResetVersion = _state?.ResetVersion ?? _lastResetVersion;
             RebuildRowsLocked();
             changed = true;
@@ -1390,6 +1424,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                 _hasLoaded = false;
                 _isLoading = false;
                 _error = null;
+                _registryError = null;
                 _loadCts = null;
                 _loadCompletion = null;
                 _activeLoad = Task.CompletedTask;
@@ -1399,9 +1434,10 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                     refreshRegistry: false,
                     CancellationToken.None);
             }
-            else if (_error is not null)
+            else if (_error is not null || _registryError is not null)
             {
                 _error = null;
+                _registryError = null;
                 changed = true;
                 reload = PrepareLoadLocked(
                     force: true,
@@ -1486,7 +1522,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         IReadOnlyList<ApiDiagnostic> Diagnostics,
         DateTimeOffset ObservedAt,
         StateStamp Stamp,
-        LibraryRegistryMetadata Registry);
+        LibraryRegistryMetadata? Registry);
 
     private sealed record LibraryRegistryMetadata(
         string Source,
@@ -1500,12 +1536,14 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
 
     private sealed record LibraryLoadResult(
         LibraryData Data,
-        IReadOnlySet<string>? ActiveTriggers);
+        IReadOnlySet<string>? ActiveTriggers,
+        PresentedError? RegistryError);
 
     private sealed record RegistryLoad(
         IReadOnlyList<ModuleOffer> Offers,
-        StateStamp Stamp,
-        LibraryRegistryMetadata Metadata);
+        StateStamp? Stamp,
+        LibraryRegistryMetadata? Metadata,
+        PresentedError? RegistryError);
 
     private sealed record ModulesLoad(
         IReadOnlyList<ModuleInfo> Modules,

@@ -31,7 +31,12 @@ public sealed class ThreadingHeadlessTests
         var host = await UiTestHost.CreateAsync(api);
         try
         {
+            await host.AwaitProjectedAsync(host.Shell.LastLibraryActivation);
             host.ConfigureShellRoutes();
+            host.ViewModel.NavigateOverviewCommand.Execute(null);
+            await host.AwaitProjectedAsync(
+                host.Shell.LastOverviewActivation,
+                () => host.ViewModel.Overview.HasLoaded);
             var overviewReload = 0;
             api.GetOverview = async (_, _) =>
             {

@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
 
 namespace Respect.Avalonia.UI;
 
@@ -8,9 +7,9 @@ namespace Respect.Avalonia.UI;
 /// activating this item does not optimistically change its selection.</summary>
 public sealed class NavigationItem : Button
 {
-    /// <summary>Identifies the filled vector glyph displayed alongside the label.</summary>
-    public static readonly StyledProperty<Geometry?> IconProperty =
-        AvaloniaProperty.Register<NavigationItem, Geometry?>(nameof(Icon));
+    /// <summary>Identifies the animated rail glyph.</summary>
+    public static readonly StyledProperty<GlyphKind> IconProperty =
+        AvaloniaProperty.Register<NavigationItem, GlyphKind>(nameof(Icon));
 
     /// <summary>Identifies the current destination, independent of keyboard focus.</summary>
     public static readonly StyledProperty<bool> IsCurrentProperty =
@@ -20,8 +19,8 @@ public sealed class NavigationItem : Button
     public static readonly StyledProperty<bool> IsCompactProperty =
         AvaloniaProperty.Register<NavigationItem, bool>(nameof(IsCompact));
 
-    /// <summary>Filled glyph to show next to the button's content.</summary>
-    public Geometry? Icon
+    /// <summary>Glyph to show next to the button's content.</summary>
+    public GlyphKind Icon
     {
         get => GetValue(IconProperty);
         set => SetValue(IconProperty, value);

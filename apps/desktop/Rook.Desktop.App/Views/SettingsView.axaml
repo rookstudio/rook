@@ -9,9 +9,9 @@
     <StackPanel Spacing="10">
       <DockPanel>
         <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
-        <TextBlock Text="Settings" Classes="heading" />
+        <TextBlock Text="Settings" Classes="page-title" />
       </DockPanel>
-      <TextBlock Text="Read-only effective product settings and local identity." Classes="muted" />
+      <TextBlock Text="Effective settings and local identity are read-only." Classes="muted" />
       <Border Classes="subtle" IsVisible="{Binding HasError}">
         <views:ErrorDetailView DataContext="{Binding Error}" />
       </Border>
@@ -22,11 +22,11 @@
           <TextBlock Text="{Binding IdentityId}" Classes="muted" />
         </StackPanel>
       </Border>
-      <StackPanel Orientation="Horizontal" Spacing="10">
-        <TextBlock Text="{Binding CatalogGeneration}" Classes="muted" />
-        <TextBlock Text="{Binding StateRevision}" Classes="muted" />
-        <TextBlock Text="{Binding DaemonEpoch}" Classes="muted" />
-      </StackPanel>
+      <WrapPanel ItemSpacing="16" LineSpacing="6" IsVisible="{Binding CatalogGeneration, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <TextBlock Text="{Binding CatalogGeneration, StringFormat='Catalog: {0}'}" Classes="caption" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding StateRevision, StringFormat='Revision: {0}'}" Classes="caption" />
+        <TextBlock Text="{Binding DaemonEpoch, StringFormat='Daemon epoch: {0}'}" Classes="caption" TextWrapping="Wrap" />
+      </WrapPanel>
       <TextBlock Text="Loading settings..." IsVisible="{Binding IsLoading}" />
       <TextBlock Text="No settings are available." IsVisible="{Binding IsEmpty}" />
       <ItemsControl ItemsSource="{Binding Settings}">
@@ -34,12 +34,12 @@
           <DataTemplate x:DataType="vm:SettingRowViewModel">
             <Border Classes="card" Margin="0,3">
               <StackPanel Spacing="2">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBlock Text="{Binding Key}" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding Value}" />
-                  <TextBlock Text="{Binding Source}" Classes="muted" />
-                  <TextBlock Text="{Binding ValueKind}" Classes="muted" />
-                </StackPanel>
+                <WrapPanel ItemSpacing="8" LineSpacing="4">
+                  <TextBlock Text="{Binding Key}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Source}" Classes="muted" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding ValueKind}" Classes="muted" TextWrapping="Wrap" />
+                </WrapPanel>
                 <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Classes="muted" />
                 <TextBlock Text="{Binding Default}" Classes="muted" />
                 <TextBlock Text="{Binding Allowed}" Classes="muted" TextWrapping="Wrap" />

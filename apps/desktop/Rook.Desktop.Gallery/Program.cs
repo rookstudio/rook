@@ -1,11 +1,14 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Re.Product;
 using Re.Product.Api;
 using Rook.Desktop.App.Headless.Tests.Support;
+using Rook.Desktop.App.Views;
 using Rook.Desktop.Core.Preferences;
 
 namespace Rook.Desktop.Gallery;
@@ -16,9 +19,11 @@ internal static class Program
         """
         Usage: Rook.Desktop.Gallery --out DIR [--themes light,dark] [--only name1,name2]
                                     [--size WIDTHxHEIGHT] [--scale 1|1.25|1.5|2]
+               Rook.Desktop.Gallery --preview [--only story] [--themes dark|light] [--size WIDTHxHEIGHT]
                Rook.Desktop.Gallery --list
 
         Renders deterministic Avalonia screen stories with Skia headless rendering.
+        --preview opens a native window using temporary data. Default: library-grid, dark.
         --size uses logical DIPs (minimum 900x600); --scale selects the DPI scale.
         """;
 
@@ -42,7 +47,7 @@ internal static class Program
                 Console.WriteLine(story.Name);
             return 0;
         }
-        if (options.Output is null)
+        if (options.Output is null && !options.Preview)
         {
             Console.Error.WriteLine("--out DIR is required unless --list is used.");
             return 2;
@@ -50,6 +55,17 @@ internal static class Program
 
         try
         {
+            if (options.Preview)
+            {
+                // No classic application lifetime: the production app must not start a daemon.
+                Rook.Desktop.App.Program.BuildAvaloniaApp().SetupWithoutStarting();
+                using var lifetime = new CancellationTokenSource();
+                var preview = RunAsync(options);
+                preview.GetAwaiter().OnCompleted(lifetime.Cancel);
+                Dispatcher.UIThread.MainLoop(lifetime.Token);
+                preview.GetAwaiter().GetResult();
+                return 0;
+            }
             AppBuilder.Configure<Rook.Desktop.App.App>()
                 .UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
@@ -74,8 +90,8 @@ internal static class Program
 
     private static async Task RunAsync(GalleryOptions options)
     {
-        var output = Path.GetFullPath(options.Output!);
-        Directory.CreateDirectory(output);
+        using var assets = new TempDirectory();
+        var concept = new Lazy<ConceptLibrary>(() => new(assets));
         var stories = BuildStories();
         if (options.Only.Count > 0)
         {
@@ -86,35 +102,64 @@ internal static class Program
                 throw new InvalidOperationException("No gallery stories matched --only.");
         }
 
+        if (options.Preview)
+        {
+            var story = options.Only.Count == 0 ? ShelfStory("grid") : stories.Single();
+            await ShowAsync(story, options.Themes.Single(), null, options, concept).ConfigureAwait(true);
+            return;
+        }
+
+        var output = Path.GetFullPath(options.Output!);
+        Directory.CreateDirectory(output);
         foreach (var story in stories)
         {
             foreach (var theme in options.Themes)
             {
                 var path = Path.Combine(output, $"{story.Name}-{theme}.png");
-                await CaptureAsync(story, theme, path, options).ConfigureAwait(true);
+                await ShowAsync(story, theme, path, options, concept).ConfigureAwait(true);
                 Console.WriteLine($"wrote {path}");
             }
         }
     }
 
-    private static async Task CaptureAsync(
+    private static async Task ShowAsync(
         GalleryStory story,
         string theme,
-        string path,
-        GalleryOptions options)
+        string? path,
+        GalleryOptions options,
+        Lazy<ConceptLibrary> concept)
     {
         var api = new ScriptedApplicationApi();
-        story.Configure(api);
+        story.Configure?.Invoke(api);
         using var temp = new TempDirectory();
-        var preferences = new DesktopPreferences { ThemeId = theme };
+        var preferences = new DesktopPreferences
+        {
+            ThemeId = theme,
+            Library = story.Mode is { } mode ? concept.Value.Configure(api, mode) : new(),
+        };
         if (options.Size is { } size)
             preferences = preferences with { WindowWidth = size.Width, WindowHeight = size.Height };
         var store = new JsonDesktopPreferencesStore(temp.File("desktop.json"));
         await store.SaveAsync(preferences).ConfigureAwait(true);
-        await using var host = await UiTestHost.CreateAsync(api, temp: temp, preferencesPath: store.FilePath)
+        await using var host = await UiTestHost.CreateAsync(api, temp: temp, preferencesPath: store.FilePath,
+            links: new RecordingExternalLinkService())
             .ConfigureAwait(true);
         var window = host.Window
             ?? throw new InvalidOperationException($"Story {story.Name} did not create a window.");
+        if (path is null)
+        {
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Closed += (_, _) => closed.TrySetResult();
+            window.Title = "Rook — Design preview";
+            window.Classes.Add("motion");
+            if (story.Activate is not null)
+                await story.Activate(host).ConfigureAwait(true);
+            await closed.Task.ConfigureAwait(true);
+            return;
+        }
+        var face = new Typeface(window.FontFamily).GlyphTypeface;
+        if (face.FamilyName != "Inter")
+            throw new InvalidOperationException($"Expected Inter for reproducible screenshots, resolved {face.FamilyName}.");
         if (options.Scale != 1d)
         {
             window.SetRenderScaling(options.Scale);
@@ -125,6 +170,12 @@ internal static class Program
         await host.PumpAsync().ConfigureAwait(true);
         window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
+        if (story.Mode is not null)
+        {
+            // Wait for the real asynchronous image decoder, not a timing-dependent frame count.
+            await host.PumpUntilAsync(() => window.GetVisualDescendants().OfType<GameArtwork>()
+                .All(art => !art.IsEffectivelyVisible || art.HasImage)).ConfigureAwait(true);
+        }
         using var frame = window.CaptureRenderedFrame()
             ?? throw new InvalidOperationException($"Story {story.Name} produced no rendered frame.");
         var expected = PixelSize.FromSize(new Size(preferences.WindowWidth, preferences.WindowHeight), options.Scale);
@@ -133,6 +184,11 @@ internal static class Program
         frame.Save(path, PngBitmapEncoderOptions.Default);
         Console.WriteLine($"rendered {story.Name} ({theme}) {frame.PixelSize.Width}x{frame.PixelSize.Height}");
     }
+
+    private static GalleryStory ShelfStory(string mode) => new(
+        "library-" + mode, null,
+        static host => host.AwaitProjectedAsync(host.Shell.LastLibraryActivation, () => host.ViewModel.Library.HasLoaded),
+        mode);
 
     private static IReadOnlyList<GalleryStory> BuildStories() =>
     [
@@ -161,13 +217,13 @@ internal static class Program
                                 ["memory"] = "512-4096 MiB",
                             },
                         },
-                    ]);
+                    ]) with { Summary = "Ready to launch." };
                 var draft = WorkspaceTestData.Card(
                     "eco:example-draft",
                     displayName: "Example Draft",
                     ready: false,
                     installState: "missing",
-                    steps: [new GameReadinessStep("Setup", false)]);
+                    steps: [new GameReadinessStep("Setup", false)]) with { Summary = "Finish setup before launching." };
                 api.GetOverview = (_, _) => Task.FromResult(
                     WorkspaceTestData.Snapshot(
                         [ready, draft],
@@ -176,6 +232,7 @@ internal static class Program
             },
             static async host =>
             {
+                host.ViewModel.NavigateOverviewCommand.Execute(null);
                 await host.PumpUntilAsync(() =>
                     host.ViewModel.Overview.HasLoaded && host.ViewModel.Overview.Games.Count == 2);
             }),
@@ -214,6 +271,7 @@ internal static class Program
             },
             static async host =>
             {
+                host.ViewModel.NavigateOverviewCommand.Execute(null);
                 await host.PumpUntilAsync(() =>
                     host.ViewModel.Overview.HasLoaded && host.ViewModel.Overview.Games.Count == 1);
                 host.ViewModel.Overview.Games[0].OpenCommand.Execute(null);
@@ -309,6 +367,24 @@ internal static class Program
                         && host.ViewModel.Library.HasLoaded
                         && host.ViewModel.Library.InstalledGames.Count == 2);
             }),
+        ShelfStory("grid"),
+        ShelfStory("portrait"),
+        ShelfStory("below"),
+        ShelfStory("flat"),
+        ShelfStory("list"),
+        ShelfStory("table"),
+        new("play", null, static async host =>
+        {
+            host.ViewModel.NavigatePlayCommand.Execute(null);
+            await host.AwaitProjectedAsync(host.Shell.LastPlayActivation,
+                () => host.ViewModel.IsPlayActive && host.ViewModel.Library.HasLoaded);
+        }, "grid"),
+        new("discover", null, static async host =>
+        {
+            host.ViewModel.NavigateDiscoverCommand.Execute(null);
+            await host.AwaitProjectedAsync(host.Shell.LastDiscoverActivation,
+                () => host.ViewModel.IsDiscoverActive && host.ViewModel.Discover.HasLoaded);
+        }, "discover"),
         new(
             "library-empty",
             static api =>
@@ -339,12 +415,16 @@ internal static class Program
         GallerySize? size = null;
         var scale = 1d;
         var list = false;
+        var preview = false;
         var help = false;
         for (var index = 0; index < args.Length; index++)
         {
             var arg = args[index];
             switch (arg)
             {
+                case "--preview":
+                    preview = true;
+                    break;
                 case "--out":
                     if (++index >= args.Length)
                     {
@@ -408,6 +488,13 @@ internal static class Program
                     return false;
             }
         }
+        if (preview && (output is not null || scale != 1 || only.Count > 1 || themes.Count > 1))
+        {
+            error = "--preview accepts one story and one theme, without --out or --scale.";
+            return false;
+        }
+        if (preview && themes.Count == 0)
+            themes.Add("dark");
         if (themes.Count == 0)
             themes.AddRange(["light", "dark"]);
         foreach (var theme in themes)
@@ -418,7 +505,7 @@ internal static class Program
                 return false;
             }
         }
-        options = new GalleryOptions(output, themes, only, size, scale, list, help);
+        options = new GalleryOptions(output, themes, only, size, scale, list, help, preview);
         return true;
     }
 
@@ -459,12 +546,14 @@ internal static class Program
         GallerySize? Size,
         double Scale,
         bool List,
-        bool ShowHelp);
+        bool ShowHelp,
+        bool Preview = false);
 
     private sealed record GalleryStory(
         string Name,
-        Action<ScriptedApplicationApi> Configure,
-        Func<UiTestHost, Task>? Activate = null);
+        Action<ScriptedApplicationApi>? Configure,
+        Func<UiTestHost, Task>? Activate = null,
+        string? Mode = null);
 
     private sealed class DispatcherSynchronizationContext : SynchronizationContext
     {

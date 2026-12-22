@@ -129,7 +129,10 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         Library = new LibraryScreenViewModel(
             shell.Library,
             OpenLibraryRow,
-            () => Navigate(new DiscoverRoute()),
+            FindGames,
+            () => Navigate(new LibraryRoute()),
+            initialPreferences.Library,
+            library => _ = EnqueuePreferenceUpdateAsync(current => current with { Library = library }),
             () => _shell.RefreshCurrentRouteAsync(),
             ScheduleRefresh,
             ReportErrorAsync,
@@ -141,6 +144,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
             ScheduleRefresh,
             ReportErrorAsync,
             CreateError);
+        Play = new PlayScreenViewModel(Library, shell.GameActions, ShowLaunchPlan);
+        Library.PropertyChanged += OnLibraryPropertyChanged;
         Settings = new SettingsScreenViewModel(
             shell.Settings,
             ScheduleRefresh,
@@ -162,6 +167,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         _promptDialog = new PromptDialogViewModel(AnswerPromptAsync, CreateError);
 
         NavigateOverviewCommand = new RelayCommand(() => Navigate(new OverviewRoute()));
+        NavigatePlayCommand = new RelayCommand(() => Navigate(new PlayRoute()));
+        ReturnToShelfCommand = new RelayCommand(() => Navigate(_gameFromPlay ? new PlayRoute() : new LibraryRoute()));
         NavigateLibraryCommand = new RelayCommand(() => Navigate(new LibraryRoute()));
         NavigateDiscoverCommand = new RelayCommand(() => Navigate(new DiscoverRoute()));
         NavigateOperationsCommand = new RelayCommand(() => Navigate(new OperationsRoute()));
@@ -174,7 +181,13 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         StartDaemonCommand = new AsyncRelayCommand(StartDaemonAsync, () => CanStartDaemon);
         RestartDaemonCommand = new AsyncRelayCommand(RestartDaemonAsync, () => CanRestartDaemon);
         RetryConnectionCommand = new AsyncRelayCommand(RetryConnectionAsync, () => CanRetryConnection);
-        ToggleOperationDockCommand = new RelayCommand(() => _ = SetOperationDockOpenAsync(!IsOperationDockOpen));
+        ToggleOperationDockCommand = new RelayCommand(() =>
+        {
+            if (OperationDock.HasOperations)
+                _ = SetOperationDockOpenAsync(!IsOperationDockOpen);
+            else
+                Navigate(new OperationsRoute());
+        });
 
         shell.PropertyChanged += OnShellPropertyChanged;
         shell.Overview.Changed += OnCoreChanged;
@@ -220,6 +233,15 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>Installed-only library screen adapter.</summary>
     public LibraryScreenViewModel Library { get; }
+
+    internal PlayScreenViewModel Play { get; }
+    private bool _gameFromPlay;
+
+    /// <summary>Parent shelf of the game workspace, independent of history within the workspace.</summary>
+    public string ParentShelf => _gameFromPlay ? "Play" : Library.Title;
+
+    /// <summary>Whether the installed games player is visible.</summary>
+    public bool IsPlayActive { get; private set; }
 
     /// <summary>Discover screen adapter over signed registry offers and advisory suggestions.</summary>
     public DiscoverScreenViewModel Discover { get; }
@@ -295,13 +317,33 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         get => _connectionState;
         private set
         {
-            if (SetProperty(ref _connectionState, value))
-                OnPropertyChanged(nameof(IsConnected));
+            if (!SetProperty(ref _connectionState, value)) return;
+            OnPropertyChanged(nameof(Online));
+            OnPropertyChanged(nameof(Presence));
         }
     }
 
-    /// <summary>True only for a ready daemon, not while connecting or draining.</summary>
-    public bool IsConnected => ConnectionState == DaemonConnectionState.Ready;
+    /// <summary>Only a ready daemon is online.</summary>
+    public bool Online => ConnectionState == DaemonConnectionState.Ready;
+    /// <summary>Compact daemon status for the sidebar.</summary>
+    public string Presence => Online ? "Online" : ConnectionState == DaemonConnectionState.Connecting ? "Connecting…" : "Offline";
+
+    private string _profileName = Environment.UserName;
+    /// <summary>Selected account, or the local desktop user without a selected account.</summary>
+    public string ProfileName => _profileName;
+    /// <summary>Initials for the local avatar.</summary>
+    public string Initials
+    {
+        get
+        {
+            var parts = ProfileName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return string.Empty;
+            var first = System.Globalization.StringInfo.GetNextTextElement(parts[0]);
+            var second = parts.Length > 1 ? System.Globalization.StringInfo.GetNextTextElement(parts[^1])
+                : System.Globalization.StringInfo.GetNextTextElement(parts[0], first.Length);
+            return (first + second).ToUpperInvariant();
+        }
+    }
 
     /// <summary>Connection status text.</summary>
     public string ConnectionText
@@ -436,6 +478,92 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _isGameActive, value);
     }
 
+    /// <summary>Whether the library owns the current route.</summary>
+    public bool InLibrary => IsLibraryActive || IsDiscoverActive || IsGameActive;
+
+    /// <summary>Game workspaces select their own pin rather than the library.</summary>
+    public bool LibraryRootSelected => IsDiscoverActive || IsLibraryActive && Library.AllSelected;
+
+    private IReadOnlyList<ModuleInfo>? _inventory;
+    /// <summary>Non-game shortcuts in inventory order.</summary>
+    public IReadOnlyList<ModuleShortcut> Shortcuts { get; private set; } = [];
+
+    /// <summary>Only visible providers participate in sidebar layout and keyboard navigation.</summary>
+    public IReadOnlyList<ModuleShortcut> VisibleShortcuts { get; private set; } = [];
+    /// <summary>Keep the manager accessible when there are no visible provider shortcuts.</summary>
+    public bool ShowManager => VisibleShortcuts.Count == 0;
+
+    internal void ToggleModule(string id)
+    {
+        Library.ToggleModule(id);
+        ProjectShortcuts();
+    }
+
+    private void ProjectShortcuts()
+    {
+        VisibleShortcuts = Shortcuts.Where(item => Library.ShowsModule(item.Id)).ToArray();
+        OnPropertyChanged(nameof(VisibleShortcuts));
+        OnPropertyChanged(nameof(ShowManager));
+    }
+
+    private void RefreshSidebar()
+    {
+        var name = Overview.Accounts.FirstOrDefault(a => a.Selected || a.Id == Overview.SelectedAccountId)?.Username;
+        if (SetProperty(ref _profileName, string.IsNullOrWhiteSpace(name) ? Environment.UserName : name, nameof(ProfileName)))
+            OnPropertyChanged(nameof(Initials));
+
+        var gameId = _shell.CurrentRoute switch
+        {
+            GameRoute game => game.GameId,
+            GameContentRoute content => content.GameId,
+            _ => null,
+        };
+        foreach (var pin in Library.Pins)
+            pin.IsCurrent = gameId != null && pin.NavigationId == gameId;
+
+        var inventory = _shell.Library.Inventory;
+        if (!ReferenceEquals(inventory, _inventory))
+        {
+            _inventory = inventory;
+            Shortcuts = inventory.Where(m => m.Kind != "game" && m.Games.Count == 0)
+                .Select(m => new ModuleShortcut(m.Id, async () =>
+                {
+                    NavigateModulesCommand.Execute(null);
+                    await Modules.ShowInstalledTabCommand.ExecuteAsync(null);
+                    await Modules.SelectModuleAsync(m.Id);
+                })).ToArray();
+            OnPropertyChanged(nameof(Shortcuts));
+            ProjectShortcuts();
+        }
+        foreach (var item in Shortcuts)
+            item.Current = IsModulesActive && Modules.IsInstalledTab && Modules.SelectedModuleId == item.Id;
+    }
+
+    /// <summary>Whether the breadcrumb opens the collection picker.</summary>
+    public bool CollectionPath => IsLibraryActive && Library.InCollection;
+
+    private static string SectionName(ShellRoute route) => route switch
+    {
+        PlayRoute => "Play",
+        LibraryRoute or GameRoute or GameContentRoute => "Library",
+        DiscoverRoute => "Discover",
+        ModulesRoute => "Modules",
+        OperationsRoute => "Operations",
+        SettingsRoute => "Settings",
+        DiagnosticsRoute => "Doctor",
+        _ => "Overview",
+    };
+
+    private void OnLibraryPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (IsPlayActive && e.PropertyName is nameof(Library.InstalledGames) or nameof(Library.FavoriteCount) or nameof(Library.Collections))
+            Play.Refresh();
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(Library.AllSelected))
+            OnPropertyChanged(nameof(LibraryRootSelected));
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(Library.InCollection))
+            OnPropertyChanged(nameof(CollectionPath));
+    }
+
     /// <summary>Whether the library/search route is active.</summary>
     public bool IsLibraryActive
     {
@@ -491,9 +619,6 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         get => _routeTitle;
         private set => SetProperty(ref _routeTitle, value);
     }
-
-    /// <summary>Theme identifiers supported by the preferences surface.</summary>
-    public IReadOnlyList<string> AvailableThemes => ThemeService.AvailableThemes;
 
     /// <summary>Selected theme token; writes persist and apply the theme.</summary>
     public string SelectedTheme
@@ -563,6 +688,12 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>Route commands.</summary>
     public RelayCommand NavigateOverviewCommand { get; }
+
+    /// <summary>Open the gamepad-friendly shelf.</summary>
+    public RelayCommand NavigatePlayCommand { get; }
+
+    /// <summary>Return to the parent of the current game.</summary>
+    public RelayCommand ReturnToShelfCommand { get; }
 
     /// <summary>Library/search route command.</summary>
     public RelayCommand NavigateLibraryCommand { get; }
@@ -676,6 +807,17 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     {
         _shell.Overview.OpenGame(gameId);
         ScheduleRefresh();
+    }
+
+    internal bool SidebarCollapsed => _preferences.SidebarCollapsed;
+
+    internal Task SaveSidebarAsync(bool collapsed) =>
+        EnqueuePreferenceUpdateAsync(current => current with { SidebarCollapsed = collapsed });
+
+    private void FindGames(string query)
+    {
+        Discover.SearchText = query;
+        Navigate(new DiscoverRoute());
     }
 
     private bool OpenLibraryRow(LibraryGameRow row)
@@ -841,6 +983,13 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
             ScheduleRefresh();
             return;
         }
+        ShowLaunchPlan(command);
+    }
+
+    private void ShowLaunchPlan(LaunchCommand command)
+    {
+        if (_disposed || ConsentDialog is not null || HasPromptDialog)
+            return;
         var action = _shell.GameActions.CreateLaunch(command);
         var dialog = ConsentDialogViewModel.ForPlanned(
             action,
@@ -937,6 +1086,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         _shell.Overview.Changed -= OnCoreChanged;
         _shell.GameWorkspace.Changed -= OnCoreChanged;
         _shell.Library.Changed -= OnCoreChanged;
+        Library.PropertyChanged -= OnLibraryPropertyChanged;
+        Play.Deactivate();
         _shell.Library.InstallRequested -= OnLibraryInstallRequested;
         _shell.Modules.Changed -= OnCoreChanged;
         _shell.OperationsList.Changed -= OnCoreChanged;
@@ -1021,26 +1172,26 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         CanRetryConnection = session.State is not DaemonConnectionState.Connecting;
 
         RouteToken = ShellRouteCodec.ToToken(_shell.CurrentRoute);
-        RouteTitle = _shell.CurrentRoute switch
-        {
-            LibraryRoute or GameRoute or GameContentRoute => "Library",
-            DiscoverRoute => "Discover",
-            ModulesRoute => "Modules",
-            OperationsRoute => "Operations",
-            SettingsRoute => "Settings",
-            DiagnosticsRoute => "Doctor",
-            _ => "Overview",
-        };
+        RouteTitle = SectionName(_shell.CurrentRoute);
         IsOverviewActive = _shell.CurrentRoute is OverviewRoute;
+        if (_shell.CurrentRoute is GameRoute or GameContentRoute && !IsGameActive)
+            _gameFromPlay = IsPlayActive;
+        var wasPlaying = IsPlayActive;
+        IsPlayActive = _shell.CurrentRoute is PlayRoute && !IsDaemonUnavailable;
+        if (wasPlaying && !IsPlayActive)
+            Play.Deactivate();
         IsGameActive = _shell.CurrentRoute is GameRoute or GameContentRoute;
         IsLibraryActive = _shell.CurrentRoute is LibraryRoute;
         IsDiscoverActive = _shell.CurrentRoute is DiscoverRoute;
+        OnPropertyChanged(nameof(InLibrary));
+        OnPropertyChanged(nameof(LibraryRootSelected));
         IsModulesActive = _shell.CurrentRoute is ModulesRoute;
         IsOperationsActive = _shell.CurrentRoute is OperationsRoute;
         IsSettingsActive = _shell.CurrentRoute is SettingsRoute;
         IsDiagnosticsActive = _shell.CurrentRoute is DiagnosticsRoute;
         CanGoBack = _shell.Navigation.CanGoBack;
         CanGoForward = _shell.Navigation.CanGoForward;
+        OnPropertyChanged(nameof(CollectionPath));
 
         ErrorBanner = CreateError(_shell.ErrorBanner);
         HasErrorBanner = ErrorBanner is not null;
@@ -1059,9 +1210,12 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         Overview.Refresh();
         Workspace.Refresh();
         Library.Refresh();
+        if (!wasPlaying && IsPlayActive)
+            Play.Refresh();
         Discover.Refresh();
         Operations.Refresh();
         Modules.Refresh();
+        RefreshSidebar();
         Settings.Refresh();
         Doctor.Refresh();
         SyncSessionSubscriptions(_shell.Operations.Sessions);

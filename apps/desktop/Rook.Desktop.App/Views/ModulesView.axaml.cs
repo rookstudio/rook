@@ -14,14 +14,17 @@ public partial class ModulesView : UserControl
     public ModulesView()
     {
         InitializeComponent();
-        SizeChanged += (_, args) => UpdateLayoutMode(args.NewSize.Width);
+        // Measure the usable list/detail area, after the shell, scrollbar and card insets.
+        InstalledGrid.SizeChanged += OnGridSizeChanged;
+        RegistryGrid.SizeChanged += OnGridSizeChanged;
     }
 
     /// <summary>Whether the screen is currently using the stacked compact layout.</summary>
     internal bool IsCompactLayout { get; private set; }
 
-    private void UpdateLayoutMode(double width)
+    private void OnGridSizeChanged(object? sender, SizeChangedEventArgs args)
     {
+        var width = args.NewSize.Width;
         if (width <= 0)
             return;
         var compact = width < CompactWidthThreshold;

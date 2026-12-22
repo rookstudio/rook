@@ -9,7 +9,7 @@
     <StackPanel Spacing="10">
       <DockPanel>
         <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
-        <TextBlock Text="Operations" Classes="heading" />
+        <TextBlock Text="Operations" Classes="page-title" />
       </DockPanel>
       <TextBlock Text="Live operations and pending prompts are shown in the dock below." Classes="muted" />
       <Border Classes="subtle" IsVisible="{Binding HasError}">

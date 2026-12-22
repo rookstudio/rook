@@ -31,6 +31,14 @@ public partial class MainWindow : Window
         ScalePicker.SelectionChanged += (_, _) => ApplyScale();
         LongContent.IsCheckedChanged += (_, _) => ApplyLongContent();
         LabelInput.TextChanged += (_, _) => ApplyLongContent();
+        Samples.SizeChanged += (_, e) =>
+        {
+            var narrow = e.NewSize.Width < 440;
+            Samples.Classes.Set("narrow", narrow);
+            Inputs.Columns = Destinations.Columns = narrow ? 1 : 2;
+        };
+        Opened += (_, _) =>
+            FontSample.Text = $"{new Typeface(FontFamily).GlyphTypeface.FamilyName}  /  Aa Bb Cc  ·  0123456789";
 
         ApplyTheme();
         ApplyAccent();
@@ -52,15 +60,19 @@ public partial class MainWindow : Window
         Query.Clear();
         LabelInput.Clear();
         LongContent.IsChecked = false;
+        ActionToggle.IsChecked = false;
+        SetDestination(Collection);
     }
 
     private void FocusSearch(object? sender, RoutedEventArgs e) => Query.Focus();
 
-    private void SelectSample(object? sender, RoutedEventArgs e)
+    private void SelectSample(object? sender, RoutedEventArgs e) => SetDestination((NavigationItem)sender!);
+
+    private void SetDestination(NavigationItem destination)
     {
-        Collection.IsCurrent = sender == Collection;
-        Explore.IsCurrent = sender == Explore;
-        Preferences.IsCurrent = sender == Preferences;
+        Collection.IsCurrent = destination == Collection;
+        Explore.IsCurrent = destination == Explore;
+        Preferences.IsCurrent = destination == Preferences;
     }
 
     private void ApplyTheme()
@@ -116,6 +128,7 @@ public partial class MainWindow : Window
         SampleTitle.Text = LongContent.IsChecked == true
             ? LongSampleTitle
             : string.IsNullOrWhiteSpace(LabelInput.Text) ? DefaultSampleTitle : LabelInput.Text;
+        Collection.Content = LongContent.IsChecked == true ? "Collection of shared projects and templates" : "Collection";
     }
 
     private void UpdateFeedback() =>

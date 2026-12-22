@@ -8,6 +8,7 @@ using Rook.Desktop.App.Integration.Tests.Support;
 using Rook.Desktop.Core.Actions;
 using Rook.Desktop.Core.Consent;
 using Rook.Desktop.Core.Errors;
+using Rook.Desktop.Core.Navigation;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Overview;
 using Rook.Desktop.Core.Session;
@@ -203,6 +204,7 @@ public sealed class RealDaemonIntegrationTests
         using var temp = new TempDirectory();
         await using var composition = CreateComposition(fixture, temp.File("desktop.json"));
         await composition.InitializeAsync().WaitAsync(Timeout);
+        composition.Shell!.NavigateTo(new OverviewRoute());
         await WaitForOverviewAsync(
             composition.Shell!.Overview,
             overview => overview.HasLoaded,
@@ -377,6 +379,7 @@ public sealed class RealDaemonIntegrationTests
                 $"error={enabled.Session.Error?.Code}/{enabled.Session.Error?.Message}; details={string.Join(",", enabled.Session.Error?.Details?.Select(pair => pair.Key + "=" + pair.Value) ?? [])}; log={daemonLog}");
             enabled.Shell!.ConnectionState.Should().Be(DaemonConnectionState.Ready);
             enabled.Session.Error.Should().BeNull();
+            enabled.Shell!.NavigateTo(new OverviewRoute());
             await WaitForOverviewAsync(
                 enabled.Shell.Overview,
                 overview => overview.HasLoaded,
@@ -411,6 +414,7 @@ public sealed class RealDaemonIntegrationTests
         using var temp = new TempDirectory();
         await using var composition = CreateComposition(fixture, temp.File("desktop.json"));
         await composition.InitializeAsync().WaitAsync(Timeout);
+        composition.Shell!.NavigateTo(new OverviewRoute());
         await WaitForOverviewAsync(
             composition.Shell!.Overview,
             overview => overview.HasLoaded
@@ -519,6 +523,7 @@ public sealed class RealDaemonIntegrationTests
         composition.Api.Should().BeSameAs(composition.Client);
         composition.Control.Should().BeSameAs(composition.Client);
         composition.Session.State.Should().Be(DaemonConnectionState.Ready);
+        composition.Shell!.NavigateTo(new OverviewRoute());
         await WaitForOverviewAsync(
             composition.Shell!.Overview,
             overview => overview.HasLoaded,

@@ -65,6 +65,7 @@ public sealed class GameWorkspaceDiagnosticsHeadlessTests
         if (api.GetOverview is null)
             UiTestHost.ConfigureWorkspace(api, "eco:test", instanceId: "default");
         var host = await UiTestHost.CreateAsync(api);
+        host.ViewModel.NavigateOverviewCommand.Execute(null);
         await host.PumpUntilAsync(() =>
             host.ViewModel.Overview.HasLoaded && host.ViewModel.Overview.Games.Count == 1);
         host.ViewModel.Overview.Games[0].OpenCommand.Execute(null);

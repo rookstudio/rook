@@ -69,7 +69,7 @@
           <Button Content="Registry" Command="{Binding ShowRegistryTabCommand}" />
           <Button Content="Refresh" Command="{Binding RefreshCommand}" />
         </StackPanel>
-        <TextBlock Text="Module Manager" Classes="heading" />
+        <TextBlock Text="Module Manager" Classes="page-title" />
       </DockPanel>
       <TextBlock Text="Read-only inspection of installed modules and verified registry offers."
                  Classes="muted" TextWrapping="Wrap" />

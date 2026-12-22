@@ -15,11 +15,12 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
     private readonly IDesktopPreferencesStore? _preferences;
     private readonly ApplicationStateCoordinator? _state;
     private readonly Func<string, CancellationToken, Task<bool>>? _gameExists;
+    private readonly ShellRoute _initialRoute;
     private readonly object _gate = new();
     private readonly SemaphoreSlim _persistGate = new(1, 1);
     private readonly List<ShellRoute> _back = [];
     private readonly List<ShellRoute> _forward = [];
-    private ShellRoute _current = new OverviewRoute();
+    private ShellRoute _current;
     private PresentedError? _lastError;
     private Task _lastPersistence = Task.CompletedTask;
     private Task _lastValidation = Task.CompletedTask;
@@ -27,15 +28,21 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
 
     /// <summary>Creates a navigation coordinator. <paramref name="gameExists"/> resolves whether a
     /// game route is still valid for the current catalog (for example by querying the API and
-    /// treating <c>game.not-found</c> as false).</summary>
+    /// treating <c>game.not-found</c> as false). <paramref name="initialRoute"/> selects the route
+    /// used before restore and when no route was saved; it defaults to Overview. Explicitly saved
+    /// routes, including Overview, are still restored as saved.</summary>
     public NavigationCoordinator(
         IDesktopPreferencesStore? preferences = null,
         ApplicationStateCoordinator? state = null,
-        Func<string, CancellationToken, Task<bool>>? gameExists = null)
+        Func<string, CancellationToken, Task<bool>>? gameExists = null,
+        ShellRoute? initialRoute = null)
     {
         _preferences = preferences;
         _state = state;
         _gameExists = gameExists;
+        _initialRoute = initialRoute ?? new OverviewRoute();
+        ValidateRoute(_initialRoute);
+        _current = _initialRoute;
         if (state is not null)
             state.CatalogChanged += OnCatalogChanged;
     }
@@ -82,8 +89,9 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
         get { lock (_gate) return _lastValidation; }
     }
 
-    /// <summary>Restores the last valid route from local preferences. Invalid tokens fall back to
-    /// Overview; game routes that no longer exist also fall back with an explicit diagnostic.</summary>
+    /// <summary>Restores the last valid route from local preferences. When no route was saved the
+    /// configured initial route is used; invalid tokens and game routes that no longer exist fall
+    /// back to Overview with an explicit diagnostic.</summary>
     public async Task RestoreAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -95,7 +103,7 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
         }
         if (string.IsNullOrWhiteSpace(token))
         {
-            SetInitial(new OverviewRoute());
+            SetInitial(_initialRoute);
             return;
         }
         if (!ShellRouteCodec.TryParse(token, out var route))

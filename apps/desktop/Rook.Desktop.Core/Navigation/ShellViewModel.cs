@@ -29,6 +29,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     private Task _lastOverviewActivation = Task.CompletedTask;
     private Task _lastGameActivation = Task.CompletedTask;
     private Task _lastLibraryActivation = Task.CompletedTask;
+    private Task _lastPlayActivation = Task.CompletedTask;
     private Task _lastDiscoverActivation = Task.CompletedTask;
     private Task _lastModulesActivation = Task.CompletedTask;
     private Task _lastOperationsActivation = Task.CompletedTask;
@@ -110,7 +111,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     /// <summary>Read-only installed and available game library aggregate with deterministic search
     /// and advisory host-trigger suggestions. The Library route surfaces the installed partition;
-    /// the Discover route surfaces available signed registry offers from the same snapshot.</summary>
+    /// the Play route shares the same data, selection and row-opening path; the Discover route
+    /// surfaces available signed registry offers from the same snapshot.</summary>
     public LibraryViewModel Library { get; }
 
     /// <summary>Discover projection over the same signed registry read model as
@@ -159,6 +161,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     /// <summary>Whether the library surface is the current route.</summary>
     public bool IsLibraryRouteActive => CurrentRoute is LibraryRoute;
 
+    /// <summary>Whether the play surface is the current route.</summary>
+    public bool IsPlayRouteActive => CurrentRoute is PlayRoute;
+
     /// <summary>Whether the discover surface is the current route.</summary>
     public bool IsDiscoverRouteActive => CurrentRoute is DiscoverRoute;
 
@@ -193,6 +198,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public Task LastLibraryActivation
     {
         get { lock (_gate) return _lastLibraryActivation; }
+    }
+
+    /// <summary>Latest background load started when the play route became active.</summary>
+    public Task LastPlayActivation
+    {
+        get { lock (_gate) return _lastPlayActivation; }
     }
 
     /// <summary>Latest background load started when the discover route became active.</summary>
@@ -287,8 +298,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Navigates to the game workspace for a library row when it carries a known
-    /// navigation game id. Returns false without navigating when no known ecosystem game id is
-    /// established, such as an available registry offer with no installed mapping.</summary>
+    /// navigation game id. Shared by the Library and Play surfaces. Returns false without
+    /// navigating when no known ecosystem game id is established, such as an available registry
+    /// offer with no installed mapping.</summary>
     public bool OpenLibraryRow(LibraryGameRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
@@ -368,6 +380,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         {
             case OverviewRoute:
             case LibraryRoute:
+            case PlayRoute:
             case DiscoverRoute:
             case ModulesRoute:
             case OperationsRoute:
@@ -459,6 +472,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsOverviewRouteActive));
         OnPropertyChanged(nameof(IsGameRouteActive));
         OnPropertyChanged(nameof(IsLibraryRouteActive));
+        OnPropertyChanged(nameof(IsPlayRouteActive));
         OnPropertyChanged(nameof(IsDiscoverRouteActive));
         OnPropertyChanged(nameof(IsModulesRouteActive));
         OnPropertyChanged(nameof(IsOperationsRouteActive));
@@ -522,6 +536,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
                     break;
                 case LibraryRoute:
                     _lastLibraryActivation = task;
+                    break;
+                case PlayRoute:
+                    _lastPlayActivation = task;
                     break;
                 case DiscoverRoute:
                     _lastDiscoverActivation = task;
@@ -616,6 +633,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
                 await ActivateGameRouteAsync(content.GameId, force, ct).ConfigureAwait(false);
                 break;
             case LibraryRoute:
+            case PlayRoute:
             case DiscoverRoute:
                 await ActivateLibraryRouteAsync(force, ct).ConfigureAwait(false);
                 break;

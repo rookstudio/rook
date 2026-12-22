@@ -78,7 +78,10 @@ public sealed class DesktopComposition : IAsyncDisposable
                 AutoStart = sessionAutoStart,
                 TimeProvider = timeProvider,
             });
-        Navigation = new NavigationCoordinator(PreferencesStore, State);
+        Navigation = new NavigationCoordinator(
+            PreferencesStore,
+            State,
+            initialRoute: new LibraryRoute());
 
         var services = new ServiceCollection();
         services.AddSingleton(options);

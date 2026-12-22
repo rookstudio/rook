@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:Respect.Avalonia.UI" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Rook.Desktop.App.ViewModels"
              x:Class="Rook.Desktop.App.Views.OperationDockView"
              x:DataType="vm:OperationDockViewModel"
@@ -7,7 +7,7 @@
   <ScrollViewer>
     <StackPanel Margin="24,10" Spacing="8">
       <StackPanel Orientation="Horizontal" Spacing="12">
-        <PathIcon Width="15" Height="15" Data="{StaticResource RespectDownloadIcon}" Foreground="{DynamicResource RespectMutedTextBrush}" />
+        <ui:Glyph Width="15" Height="15" Kind="Download" Foreground="{DynamicResource RespectMutedTextBrush}" />
         <TextBlock Text="Operations" FontWeight="SemiBold" FontSize="13" />
         <TextBlock Text="No tracked operations" IsVisible="{Binding !HasOperations}" Classes="caption" VerticalAlignment="Center" />
       </StackPanel>
@@ -19,16 +19,16 @@
                 <DockPanel>
                   <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}"
                           IsEnabled="{Binding CanCancel}" />
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding Kind}" Classes="muted" />
-                    <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" />
+                  <WrapPanel ItemSpacing="8" LineSpacing="4">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Kind}" Classes="muted" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding FractionText}" Classes="muted" />
-                  </StackPanel>
+                  </WrapPanel>
                 </DockPanel>
                 <ProgressBar Minimum="0" Maximum="1" Value="{Binding Fraction}" Height="8" />
-                <TextBlock Text="{Binding Stage}" Classes="muted" />
-                <TextBlock Text="{Binding LastCancelText}" Classes="muted" />
+                <TextBlock Text="{Binding Stage}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding Stage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="{Binding LastCancelText}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding LastCancelText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <TextBlock Text="Cancellation requested" IsVisible="{Binding CancelRequested}" />
                 <TextBlock Text="History was truncated by the host." IsVisible="{Binding HistoryTruncated}" />
                 <TextBlock Text="Pending prompts were truncated by the host." IsVisible="{Binding PendingPromptsTruncated}" />
@@ -36,10 +36,10 @@
                 <ItemsControl ItemsSource="{Binding Logs}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:OperationLogLineViewModel">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
                         <TextBlock Text="{Binding Level}" Classes="muted" />
-                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
-                      </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{Binding Message}" TextWrapping="Wrap" />
+                      </Grid>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>

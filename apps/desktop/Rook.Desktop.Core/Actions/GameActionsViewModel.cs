@@ -2,6 +2,7 @@ using Re.Product;
 using Re.Product.Api;
 using Rook.Desktop.Core.Consent;
 using Rook.Desktop.Core.Operations;
+using Rook.Desktop.Core.State;
 
 namespace Rook.Desktop.Core.Actions;
 
@@ -28,6 +29,11 @@ public sealed class GameActionsViewModel
         _consent = consent;
         _board = board;
     }
+
+    /// <summary>Reads launch choices without activating or changing the game workspace.</summary>
+    public PagedFeed<GameTarget> LaunchTargets(string gameId) => new(
+        (page, ct) => _api.QueryTargetsAsync(new TargetsQuery(GameId: gameId, Page: page), ct),
+        target => target.Id);
 
     /// <summary>Creates a plan-first launch action. Planning calls the read-only launch preview
     /// and apply calls <c>LaunchAsync</c> with the reviewed grant.</summary>

@@ -17,6 +17,8 @@ public sealed class OverviewAndNavigationHeadlessTests
         UiTestHost.ConfigureWorkspace(api, "eco:test");
         await using var host = await UiTestHost.CreateAsync(api);
 
+        host.Shell.CurrentRoute.Should().Be(new LibraryRoute());
+        host.ViewModel.NavigateOverviewCommand.Execute(null);
         await host.PumpUntilAsync(() =>
             host.ViewModel.Overview.HasLoaded
             && host.ViewModel.Overview.Games.Count == 1

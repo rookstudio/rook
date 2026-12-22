@@ -9,7 +9,7 @@
     <StackPanel Spacing="10">
       <DockPanel>
         <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
-        <TextBlock Text="Doctor" Classes="heading" />
+        <TextBlock Text="Doctor" Classes="page-title" />
       </DockPanel>
       <TextBlock Text="Read-only product health inspection. Findings never trigger automatic repairs." Classes="muted" />
       <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" />

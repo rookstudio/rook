@@ -13,6 +13,7 @@
     <ProjectReference Include="..\..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../../design/Rook.html" LogicalName="Rook.html" />
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Headless" />
   </ItemGroup>

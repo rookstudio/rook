@@ -3,6 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Respect.Avalonia.UI;
 using Rook.Desktop.App.ViewModels;
 
 namespace Rook.Desktop.App.Views;
@@ -11,7 +14,19 @@ namespace Rook.Desktop.App.Views;
 /// behavior is forwarded to <see cref="ShellWindowViewModel"/> commands.</summary>
 public partial class MainWindow : Window
 {
-    private bool? _compactOverride;
+    private bool _collapsed;
+    private bool _expandedNarrow;
+    private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private Action? _undo;
+
+    private void ResizeFromEdge(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source is Border { Tag: WindowEdge edge } && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            e.Handled = true;
+            BeginResizeDrag(edge, e);
+        }
+    }
 
     /// <summary>Creates the window from compiled XAML.</summary>
     public MainWindow()
@@ -20,30 +35,84 @@ public partial class MainWindow : Window
         Contours.Data = CreateContours();
         if (OperatingSystem.IsMacOS())
         {
-            // Keep the native traffic lights, fullscreen behavior and window menu.
-            ExtendClientAreaToDecorationsHint = false;
+            // AppKit places real traffic lights over the extended client area.
+            ShellGrid.Classes.Add("mac");
             WindowDecorations = WindowDecorations.Full;
             WindowButtons.IsVisible = false;
         }
+        else if (OperatingSystem.IsLinux())
+        {
+            WindowButtons.Classes.Add("linux");
+            ResizeEdges.Classes.Add("linux");
+            WindowButtons.Spacing = 8;
+            WindowButtons.Margin = new Thickness(0, 0, 6, 0);
+        }
         SizeChanged += (_, args) => UpdateRail(args.NewSize.Width);
-        KeyDown += OnShellKeyDown;
+        SizeChanged += (_, args) => ShellGrid.Classes.Set("short", args.NewSize.Height <= 650);
+        Rail.SizeChanged += (_, _) =>
+        {
+            if (!ShellGrid.Classes.Contains("sliding")) return;
+            var folded = ShellGrid.Classes.Contains("fold");
+            if (folded ? Rail.Bounds.Width <= (OperatingSystem.IsMacOS() ? 88 : 72) : Rail.Bounds.Width >= RailContent.Bounds.Width + 1)
+            {
+                ShellGrid.Classes.Set("compact", folded);
+                ShellGrid.Classes.Remove("sliding");
+            }
+        };
+        EnableHints();
+        EnableGamepad();
+        // History shortcuts take precedence over directional focus on the new page.
+        AddHandler(KeyDownEvent, OnShellKeyDown, RoutingStrategies.Tunnel);
+        EnableLibraryDrag();
+        LibraryPage.MembershipChanged += (message, undo) =>
+        {
+            _noticeTimer.Stop();
+            _undo = undo;
+            NoticeText.Text = message;
+            Notice.IsVisible = true;
+            _noticeTimer.Start();
+        };
+        _noticeTimer.Tick += (_, _) =>
+        {
+            if (!Notice.IsPointerOver && !Notice.IsKeyboardFocusWithin)
+                DismissNotice();
+        };
+        Closed += (_, _) => DismissNotice();
         Opened += (_, _) =>
         {
             if (DataContext is ShellWindowViewModel viewModel)
             {
+                _collapsed = viewModel.SidebarCollapsed;
+                UpdateRail(Bounds.Width);
                 viewModel.AttachTopLevel(this);
-                ApplyWindowState(viewModel.WindowStateToken);
+                // The compositor owns live geometry. Do not send a restore on first map.
+                if (viewModel.WindowStateToken != "normal")
+                    ApplyWindowState(viewModel.WindowStateToken);
             }
         };
         Closing += (_, _) =>
         {
             if (DataContext is ShellWindowViewModel viewModel)
             {
-                var width = Bounds.Width > 0 ? Bounds.Width : Width;
-                var height = Bounds.Height > 0 ? Bounds.Height : Height;
-                _ = viewModel.UpdateWindowPreferencesAsync(width, height, StateToken());
+                var width = WindowState == WindowState.Normal && Bounds.Width > 0 ? Bounds.Width : viewModel.WindowWidth;
+                var height = WindowState == WindowState.Normal && Bounds.Height > 0 ? Bounds.Height : viewModel.WindowHeight;
+                _ = viewModel.UpdateWindowPreferencesAsync(width, height, StateToken(_beforeCouch ?? WindowState));
             }
         };
+    }
+
+    private void DismissNotice()
+    {
+        _noticeTimer.Stop();
+        _undo = null;
+        Notice.IsVisible = false;
+    }
+
+    private void UndoMembership(object? sender, RoutedEventArgs e)
+    {
+        var undo = _undo;
+        DismissNotice();
+        undo?.Invoke();
     }
 
     private static StreamGeometry CreateContours()
@@ -62,26 +131,85 @@ public partial class MainWindow : Window
 
     private void UpdateRail(double width)
     {
+        var narrow = width < 1040;
+        if (!narrow)
+            _expandedNarrow = false;
         ShellGrid.Classes.Set("wide", width >= 1500);
-        ShellGrid.Classes.Set("compact", _compactOverride ?? width < 1040);
+        var compact = _collapsed || (narrow && !_expandedNarrow);
+        ShellGrid.Classes.Remove("sliding");
+        ShellGrid.Classes.Set("fold", compact);
+        ShellGrid.Classes.Set("compact", compact);
     }
 
     private void ToggleRail(object? sender, RoutedEventArgs e)
     {
-        _compactOverride = !ShellGrid.Classes.Contains("compact");
-        UpdateRail(Bounds.Width);
+        _collapsed = !ShellGrid.Classes.Contains("fold");
+        _expandedNarrow = !_collapsed && Bounds.Width < 1040;
+        if (DataContext is ShellWindowViewModel vm)
+            _ = vm.SaveSidebarAsync(_collapsed);
+        if (!Classes.Contains("motion"))
+        {
+            UpdateRail(Bounds.Width);
+            return;
+        }
+        ShellGrid.Classes.Add("sliding");
+        ShellGrid.Classes.Remove("compact");
+        ShellGrid.Classes.Set("fold", _collapsed);
     }
 
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers != KeyModifiers.Alt || !ShellGrid.IsEnabled ||
-            DataContext is not ShellWindowViewModel vm)
+        if (e.Key == Key.Escape && _dragPointer is { } pointer)
+        {
+            pointer.Capture(null);
+            e.Handled = true;
+            return;
+        }
+        if (!ShellGrid.IsEnabled || DataContext is not ShellWindowViewModel vm)
             return;
 
-        var command = e.Key switch
+        var mac = OperatingSystem.IsMacOS();
+        var primary = mac ? KeyModifiers.Meta : KeyModifiers.Control;
+        if (vm.IsPlayActive && PlayPage.HandleKey(e, primary))
         {
-            Key.Left => vm.BackCommand,
-            Key.Right => vm.ForwardCommand,
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift && e.Source is Button button)
+        {
+            if (button.DataContext is LibraryRowViewModel && (button.FindAncestorOfType<LibraryView>() is not null ||
+                button.FindAncestorOfType<ItemsControl>() == Pins))
+                LibraryPage.ShowGameMenu(button, false);
+            else if (button.DataContext is LibraryCollection collection)
+                LibraryPage.ShowCollectionMenu(button, collection.Name, false);
+            else
+                return;
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && e.Source is TextBox { Text.Length: > 0 } query && query.Classes.Contains("search"))
+        {
+            query.SetCurrentValue(TextBox.TextProperty, string.Empty);
+            e.Handled = true;
+            return;
+        }
+        var slash = e.KeyModifiers == KeyModifiers.None && e.PhysicalKey == PhysicalKey.Slash && e.Source is not TextBox;
+        if ((slash || e.KeyModifiers == primary && e.Key == Key.F) && !vm.IsDaemonUnavailable
+            && (vm.IsLibraryActive || vm.IsDiscoverActive))
+        {
+            var page = vm.IsLibraryActive ? (Control)LibraryPage : DiscoverPage;
+            var search = page.GetVisualDescendants().OfType<TextBox>().First(box => box.Classes.Contains("search"));
+            search.Focus();
+            search.SelectAll();
+            e.Handled = true;
+            return;
+        }
+        var command = (e.KeyModifiers, e.Key) switch
+        {
+            (KeyModifiers.Alt, Key.Left) => vm.BackCommand,
+            (KeyModifiers.Alt, Key.Right) => vm.ForwardCommand,
+            (KeyModifiers.Meta, Key.OemOpenBrackets) when mac => vm.BackCommand,
+            (KeyModifiers.Meta, Key.OemCloseBrackets) when mac => vm.ForwardCommand,
             _ => null,
         };
         if (command?.CanExecute(null) == true)
@@ -90,6 +218,68 @@ public partial class MainWindow : Window
             e.Handled = true;
         }
     }
+
+    private LibraryScreenViewModel Library => ((ShellWindowViewModel)DataContext!).Library;
+
+    private void ToggleDensity(object? sender, RoutedEventArgs e) => Library.ToggleDensity();
+    private void ToggleCaptions(object? sender, RoutedEventArgs e) => Library.ToggleCaptions();
+    private void ToggleHighlight(object? sender, RoutedEventArgs e) => Library.ToggleHighlight();
+    private void ToggleSection(object? sender, RoutedEventArgs e) => Library.ToggleSection(sender is Button { Tag: "pins" });
+
+    private void ToggleModules(object? sender, RoutedEventArgs e) => Library.ToggleModules();
+
+    private void ConfigureModules(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: ShellWindowViewModel vm } button) return;
+        var menu = new ContextMenu();
+        if (vm.Shortcuts.Count > 0) menu.Items.Add(DesktopMenu.Label("MODULES IN SIDEBAR"));
+        foreach (var shortcut in vm.Shortcuts)
+            menu.Items.Add(DesktopMenu.Item(shortcut.Name, () => vm.ToggleModule(shortcut.Id),
+                shortcut.Icon, Library.ShowsModule(shortcut.Id)));
+        if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+        menu.Items.Add(DesktopMenu.Item("Manage modules", () => vm.NavigateModulesCommand.Execute(null), GlyphKind.Modules));
+        DesktopMenu.Show(menu, button);
+    }
+    private void ConfigurePins(object? sender, RoutedEventArgs e) => LibraryPage.ConfigurePins((Control)sender!);
+    private void MoreOptions(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: ShellWindowViewModel vm } button) return;
+        var menu = new ContextMenu();
+        var mac = OperatingSystem.IsMacOS();
+        Add("Back", GlyphKind.Back, vm.BackCommand, mac ? "⌘ + [" : "Alt + ←");
+        Add("Forward", GlyphKind.Forward, vm.ForwardCommand, mac ? "⌘ + ]" : "Alt + →");
+        menu.Items.Add(new Separator());
+        Add("Overview", GlyphKind.Home, vm.NavigateOverviewCommand);
+        Add("Operations", GlyphKind.Download, vm.NavigateOperationsCommand);
+        Add("Modules", GlyphKind.Modules, vm.NavigateModulesCommand);
+        Add("Doctor", GlyphKind.Activity, vm.NavigateDiagnosticsCommand);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(DesktopMenu.Item(ShellGrid.Classes.Contains("fold") ? "Expand sidebar" : "Collapse sidebar",
+            () => ToggleRail(button, e), GlyphKind.Panel));
+        Add("Settings", GlyphKind.Settings, vm.NavigateSettingsCommand);
+        DesktopMenu.Show(menu, button);
+
+        void Add(string title, GlyphKind glyph, RelayCommand command, string? shortcut = null) =>
+            menu.Items.Add(DesktopMenu.Item(title, command, glyph, shortcut));
+    }
+
+    private void ChooseCollection(object? sender, RoutedEventArgs e) => LibraryPage.CollectionsMenu((Control)sender!);
+    private void PinnedGames(object? sender, RoutedEventArgs e) => LibraryPage.PinnedMenu((Control)sender!);
+
+    private void NewCollection(object? sender, RoutedEventArgs e) =>
+        LibraryPage.ShowCollectionEditor((Control)sender!);
+
+    private void CollectionMenu(object? sender, ContextRequestedEventArgs e)
+    {
+        if (sender is Control { DataContext: LibraryCollection collection } target)
+        {
+            LibraryPage.ShowCollectionMenu(target, collection.Name, e.TryGetPosition(target, out _));
+            e.Handled = true;
+        }
+    }
+
+    private void PinMenu(object? sender, ContextRequestedEventArgs e) =>
+        LibraryPage.GameMenu(sender, e);
 
     private void MinimizeWindow(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
@@ -106,7 +296,7 @@ public partial class MainWindow : Window
             _ => WindowState.Normal,
         };
 
-    private string StateToken() => WindowState switch
+    private static string StateToken(WindowState state) => state switch
     {
         WindowState.Maximized => "maximized",
         WindowState.Minimized => "minimized",

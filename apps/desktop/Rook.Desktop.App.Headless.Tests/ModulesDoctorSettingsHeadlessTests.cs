@@ -144,6 +144,9 @@ public sealed class ModulesDoctorSettingsHeadlessTests
         };
 
         await using var host = await UiTestHost.CreateAsync(api);
+        await host.AwaitProjectedAsync(host.Shell.LastLibraryActivation);
+        installedQueries.Clear();
+        registryQueries.Clear();
         host.ViewModel.NavigateModulesCommand.Execute(null);
         await host.AwaitProjectedAsync(
             host.Shell.LastModulesActivation,

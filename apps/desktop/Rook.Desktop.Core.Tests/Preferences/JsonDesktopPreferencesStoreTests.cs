@@ -75,6 +75,93 @@ public sealed class JsonDesktopPreferencesStoreTests
     }
 
     [Fact]
+    public async Task Library_preferences_round_trip_and_default_to_empty()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.File("prefs.json");
+        var store = new JsonDesktopPreferencesStore(path);
+
+        var defaults = await store.LoadAsync();
+        defaults.Library.Should().NotBeNull();
+        defaults.Library.Layout.Should().Be("grid");
+        defaults.Library.Dense.Should().BeFalse();
+        defaults.Library.Favorites.Should().BeEmpty();
+        defaults.Library.Pins.Should().BeEmpty();
+        defaults.Library.Collections.Should().BeEmpty();
+
+        var preferences = new DesktopPreferences
+        {
+            Library = new LibraryPreferences
+            {
+                Layout = "portrait",
+                Sort = "recent",
+                Descending = true,
+                Dense = true,
+                CaptionsBelow = true,
+                FlatGrid = true,
+                PinsCollapsed = true,
+                CollectionsCollapsed = true,
+                Favorites = ["game:b", "game:a"],
+                Pins = ["game:c"],
+                Collections = new Dictionary<string, string[]>
+                {
+                    ["RPG"] = ["game:a", "game:d"],
+                },
+            },
+        };
+        await store.SaveAsync(preferences);
+        var loaded = await store.LoadAsync();
+        loaded.Should().Be(preferences);
+        loaded.Library.Favorites.Should().Equal("game:b", "game:a");
+        loaded.Library.Collections["RPG"].Should().Equal("game:a", "game:d");
+    }
+
+    [Fact]
+    public async Task Invalid_library_preferences_are_sanitized()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.File("prefs.json");
+        var store = new JsonDesktopPreferencesStore(path);
+
+        await File.WriteAllTextAsync(path, """{ "library": null }""");
+        var nullLibrary = await store.LoadAsync();
+        nullLibrary.Library.Should().Be(new LibraryPreferences());
+
+        await File.WriteAllTextAsync(
+            path,
+            """
+            {
+              "library": {
+                "layout": "bogus",
+                "sort": null,
+                "descending": true,
+                "dense": true,
+                "favorites": ["game:a", null, "", "  ", "game:a", "Game:A"],
+                "pins": null,
+                "collections": {
+                  "  Favorite RPG  ": ["game:b", null, "", "game:b", "game:c"],
+                  "favorite rpg": ["game:x"],
+                  "   ": ["game:y"],
+                  "1234567890123456789012345678901234567890123456789": ["game:z"],
+                  "Empty": null
+                }
+              }
+            }
+            """);
+        var sanitized = await store.LoadAsync();
+        var library = sanitized.Library;
+        library.Layout.Should().Be("grid");
+        library.Sort.Should().Be("name");
+        library.Descending.Should().BeTrue();
+        library.Dense.Should().BeTrue();
+        library.Favorites.Should().Equal("game:a", "Game:A");
+        library.Pins.Should().BeEmpty();
+        library.Collections.Keys.Should().Equal("Favorite RPG", "Empty");
+        library.Collections["Favorite RPG"].Should().Equal("game:b", "game:c");
+        library.Collections["Empty"].Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Concurrent_saves_serialize_and_leave_a_valid_file()
     {
         using var temp = new TempDirectory();

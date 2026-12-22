@@ -461,7 +461,14 @@ public sealed class LibraryStateAndLifecycleTests
             GetOverview = (_, ct) =>
             {
                 ct.ThrowIfCancellationRequested();
-                return Task.FromResult(LibraryTestData.Overview([]));
+                return Task.FromResult(LibraryTestData.Overview(
+                    [LibraryTestData.Card("eco:test", displayName: "Test Game")]));
+            },
+            QueryModules = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(LibraryTestData.ModulesPage(
+                    [LibraryTestData.Module("test", version: "1.2.3")]));
             },
             QueryModuleRegistry = (_, _) => Task.FromException<ModuleRegistryPage>(
                 new ApiException(new ApiError(
@@ -472,11 +479,24 @@ public sealed class LibraryStateAndLifecycleTests
         {
             await refused.EnsureLoadedAsync();
 
-            refused.HasLoaded.Should().BeFalse();
-            refused.Error!.Code.Should().Be(ModuleErrorCodes.RegistryUnavailable);
-            refused.Error.SuggestedActions.Select(action => action.Kind)
+            refused.HasLoaded.Should().BeTrue();
+            refused.Error.Should().BeNull();
+            refused.RegistryError!.Code.Should().Be(ModuleErrorCodes.RegistryUnavailable);
+            refused.RegistryError.SuggestedActions.Select(action => action.Kind)
                 .Should().Equal(PresentedActionKinds.Retry);
-            refused.AllRows.Should().BeEmpty();
+            refused.Stamp.Should().Be(LibraryTestData.DefaultStamp);
+            refused.RegistrySource.Should().BeNull();
+            refused.RegistryName.Should().BeNull();
+            refused.RegistryWarning.Should().BeNull();
+            refused.RegistryStale.Should().BeFalse();
+            refused.RegistrySources.Should().BeEmpty();
+            refused.RegistryHiddenForPlatform.Should().Be(0);
+            refused.AvailableGames.Should().BeEmpty();
+            refused.IsAvailableEmpty.Should().BeFalse();
+            refused.InstalledGames.Should().ContainSingle(row => row.GameId == "eco:test");
+            refused.InstalledGames[0].Module!.Version.Should().Be("1.2.3");
+            refused.InstalledGames[0].Offer.Should().BeNull();
+            refused.AllRows.Select(row => row.Key).Should().Equal("game:eco:test");
         }
 
         var refreshCalls = 0;
@@ -507,22 +527,30 @@ public sealed class LibraryStateAndLifecycleTests
         {
             await refreshing.EnsureLoadedAsync();
             refreshing.Error.Should().BeNull();
+            refreshing.RegistryError.Should().BeNull();
             refreshing.Rows.Select(row => row.Key).Should().Equal("game:eco:test");
+            refreshing.RegistrySource.Should().NotBeNull();
 
             await refreshing.RefreshAsync();
 
-            refreshing.Error!.Code.Should().Be(ModuleErrorCodes.RegistryUnavailable);
+            refreshing.Error.Should().BeNull();
+            refreshing.RegistryError!.Code.Should().Be(ModuleErrorCodes.RegistryUnavailable);
+            refreshing.RegistryError.SuggestedActions.Select(action => action.Kind)
+                .Should().Equal(PresentedActionKinds.Retry);
             refreshing.HasLoaded.Should().BeTrue();
             refreshing.IsLoading.Should().BeFalse();
             refreshing.IsRefreshing.Should().BeFalse();
             refreshing.Stamp.Should().Be(LibraryTestData.DefaultStamp);
             refreshing.Rows.Select(row => row.Key).Should().Equal("game:eco:test");
+            refreshing.RegistrySource.Should().BeNull();
 
             await refreshing.RefreshAsync();
 
             refreshing.Error.Should().BeNull();
+            refreshing.RegistryError.Should().BeNull();
             refreshing.HasLoaded.Should().BeTrue();
             refreshing.Rows.Select(row => row.Key).Should().Equal("game:eco:test");
+            refreshing.RegistrySource.Should().NotBeNull();
             refreshCalls.Should().Be(3);
         }
     }

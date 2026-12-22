@@ -6,6 +6,7 @@ using Re.Product.Api;
 using Rook.Desktop.App.Headless.Tests.Support;
 using Rook.Desktop.App.ViewModels;
 using Rook.Desktop.Core.Errors;
+using Rook.Desktop.Core.Navigation;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Session;
 using Rook.Desktop.Core.State;
@@ -26,10 +27,15 @@ public sealed class ErrorAndConnectionHeadlessTests
         var host = await UiTestHost.CreateAsync(api, control);
         try
         {
+            host.Shell.CurrentRoute.Should().Be(new LibraryRoute());
+            host.ViewModel.NavigateOverviewCommand.Execute(null);
+            await host.PumpAsync();
             await host.Shell.LastOverviewActivation.WaitAsync(TimeSpan.FromSeconds(5));
             await host.PumpAsync();
 
             host.ViewModel.ConnectionState.Should().Be(DaemonConnectionState.Unavailable);
+            host.ViewModel.Online.Should().BeFalse();
+            host.ViewModel.Presence.Should().Be("Offline");
             host.ViewModel.ConnectionText.Should().Be("Daemon unavailable");
             host.ViewModel.IsDaemonUnavailable.Should().BeTrue();
             host.ViewModel.ShowConnectionActions.Should().BeTrue();
@@ -71,6 +77,9 @@ public sealed class ErrorAndConnectionHeadlessTests
         var host = await UiTestHost.CreateAsync(api, control);
         try
         {
+            host.Shell.CurrentRoute.Should().Be(new LibraryRoute());
+            host.ViewModel.NavigateOverviewCommand.Execute(null);
+            await host.PumpAsync();
             await host.PumpUntilAsync(() =>
                 host.ViewModel.ConnectionState == DaemonConnectionState.Unavailable
                 && host.ViewModel.ConnectionError is not null);
@@ -117,6 +126,7 @@ public sealed class ErrorAndConnectionHeadlessTests
         var api = new ScriptedApplicationApi();
         UiTestHost.ConfigureWorkspace(api, "eco:test");
         await using var host = await UiTestHost.CreateAsync(api);
+        host.ViewModel.NavigateOverviewCommand.Execute(null);
         await host.PumpUntilAsync(() => host.ViewModel.Overview.HasLoaded);
 
         host.Shell.ShowError(new ApiError(
@@ -328,6 +338,8 @@ public sealed class ErrorAndConnectionHeadlessTests
         var host = await UiTestHost.CreateAsync(api);
         try
         {
+            await host.AwaitProjectedAsync(host.Shell.LastLibraryActivation);
+            host.ViewModel.NavigateOverviewCommand.Execute(null);
             await host.PumpUntilAsync(() => host.ViewModel.Overview.HasLoaded);
             await host.PumpAsync();
             var before = Volatile.Read(ref overviewCalls);

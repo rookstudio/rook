@@ -8,9 +8,6 @@ namespace Rook.Desktop.App.Theme;
 /// supported closed token set is <c>system</c>, <c>light</c> and <c>dark</c>.</summary>
 public sealed class ThemeService
 {
-    /// <summary>The supported theme identifiers in display order.</summary>
-    public static IReadOnlyList<string> AvailableThemes { get; } = ["system", "light", "dark"];
-
     /// <summary>The currently applied normalized theme identifier.</summary>
     public string CurrentThemeId { get; private set; } = "system";
 

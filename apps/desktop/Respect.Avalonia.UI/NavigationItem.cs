@@ -15,6 +15,10 @@ public sealed class NavigationItem : Button
     public static readonly StyledProperty<bool> IsCurrentProperty =
         AvaloniaProperty.Register<NavigationItem, bool>(nameof(IsCurrent));
 
+    /// <summary>Identifies optional custom artwork for the animated rail glyph.</summary>
+    public static readonly StyledProperty<GlyphArtwork?> ArtworkProperty =
+        AvaloniaProperty.Register<NavigationItem, GlyphArtwork?>(nameof(Artwork));
+
     /// <summary>Identifies the icon-only presentation.</summary>
     public static readonly StyledProperty<bool> IsCompactProperty =
         AvaloniaProperty.Register<NavigationItem, bool>(nameof(IsCompact));
@@ -24,6 +28,13 @@ public sealed class NavigationItem : Button
     {
         get => GetValue(IconProperty);
         set => SetValue(IconProperty, value);
+    }
+
+    /// <summary>Custom artwork drawn instead of the built-in icon.</summary>
+    public GlyphArtwork? Artwork
+    {
+        get => GetValue(ArtworkProperty);
+        set => SetValue(ArtworkProperty, value);
     }
 
     /// <summary>Whether this item represents the active destination.</summary>

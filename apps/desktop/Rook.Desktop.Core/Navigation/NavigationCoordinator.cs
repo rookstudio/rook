@@ -106,6 +106,21 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
             SetInitial(_initialRoute);
             return;
         }
+        if (string.Equals(token, "play", StringComparison.Ordinal))
+        {
+            // Legacy "play" was a top-level route. Play is now independent presentation state;
+            // migrate to the real Library route plus persisted Play presentation without a
+            // route-invalid diagnostic or history entry.
+            SetInitial(new LibraryRoute());
+            if (_preferences is not null)
+            {
+                var migration = MigrateLegacyPlayAsync();
+                lock (_gate)
+                    _lastPersistence = migration;
+                await migration.ConfigureAwait(false);
+            }
+            return;
+        }
         if (!ShellRouteCodec.TryParse(token, out var route))
         {
             SetInitial(new OverviewRoute());
@@ -210,6 +225,37 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
         OnPropertyChanged(string.Empty);
         Changed?.Invoke();
         RaiseDiagnostic(MissingGameError(gameId));
+        StartPersist(token);
+        return true;
+    }
+
+    /// <summary>Resets the current route to Overview with a diagnostic when it references the
+    /// supplied module surface, for example after a refreshed catalog no longer publishes that
+    /// version 1 screen. Returns false when another route is active. The fallback Overview route
+    /// is persisted.</summary>
+    /// <param name="surfaceId">Surface id referenced by a stale route.</param>
+    /// <param name="unsupported">True when a surface with this id exists but is not a supported
+    /// standalone version 1 screen; false when it is absent.</param>
+    public bool ReportSurfaceUnavailable(string surfaceId, bool unsupported = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(surfaceId);
+        string token;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_current is not SurfaceRoute surface
+                || !string.Equals(surface.SurfaceId, surfaceId, StringComparison.Ordinal))
+            {
+                return false;
+            }
+            _current = new OverviewRoute();
+            _back.Clear();
+            _forward.Clear();
+            token = ShellRouteCodec.ToToken(_current);
+        }
+        OnPropertyChanged(string.Empty);
+        Changed?.Invoke();
+        RaiseDiagnostic(SurfaceUnavailableError(surfaceId, unsupported));
         StartPersist(token);
         return true;
     }
@@ -333,6 +379,37 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
         _ = task;
     }
 
+    private async Task MigrateLegacyPlayAsync()
+    {
+        if (_preferences is null)
+            return;
+        await _persistGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await _preferences.UpdateAsync(
+                current => string.Equals(current.LastRoute, "play", StringComparison.Ordinal)
+                    ? current with
+                    {
+                        LastRoute = ShellRouteCodec.ToToken(new LibraryRoute()),
+                        PresentationMode = ShellPresentationModes.Play,
+                    }
+                    : current,
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is IOException
+                or UnauthorizedAccessException
+                or JsonException
+                or NotSupportedException)
+        {
+            RaiseDiagnostic(ErrorPresenter.Present(exception));
+        }
+        finally
+        {
+            _persistGate.Release();
+        }
+    }
+
     private async Task PersistRouteAsync(string token)
     {
         if (_preferences is null)
@@ -384,6 +461,8 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
     {
         switch (route)
         {
+            case SurfaceRoute surface when string.IsNullOrWhiteSpace(surface.SurfaceId):
+                throw new ArgumentException("A surface route requires a non-empty surface id.", nameof(route));
             case GameRoute game when string.IsNullOrWhiteSpace(game.GameId):
                 throw new ArgumentException("A game route requires a non-empty game id.", nameof(route));
             case GameContentRoute content when string.IsNullOrWhiteSpace(content.GameId)
@@ -399,6 +478,20 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["gameId"] = gameId,
+        },
+        [],
+        [new PresentedAction(PresentedActionKinds.RefreshState)],
+        ApiSeverity.Warning);
+
+    private static PresentedError SurfaceUnavailableError(string surfaceId, bool unsupported) => new(
+        unsupported ? DesktopErrorCodes.RouteSurfaceUnsupported : DesktopErrorCodes.RouteSurfaceMissing,
+        unsupported
+            ? "The module surface is not supported by this desktop; returned to Overview."
+            : "The module surface is no longer available; returned to Overview.",
+        null,
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["surfaceId"] = surfaceId,
         },
         [],
         [new PresentedAction(PresentedActionKinds.RefreshState)],

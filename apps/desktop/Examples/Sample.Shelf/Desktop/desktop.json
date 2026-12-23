@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "surfaceId": "sample.queues",
+  "entry": "Sample.Shelf.Queues",
+  "assembly": "Sample.Shelf.Desktop.dll",
+  "dependencies": ["Sample.Controls.dll"]
+}

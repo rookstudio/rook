@@ -8,6 +8,7 @@ using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Navigation;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.State;
+using Rook.Desktop.Sdk;
 
 namespace Rook.Desktop.App.Headless.Tests;
 

@@ -14,5 +14,7 @@ public static class TestAppBuilder
     /// <summary>Builds the headless application.</summary>
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
-            .UseHeadless(new AvaloniaHeadlessPlatformOptions());
+            // Exercise real text metrics and image pixels, including transparent logo padding.
+            .UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }

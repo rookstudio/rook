@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:sdk="using:Rook.Desktop.Sdk"
              xmlns:views="using:Rook.Desktop.App.Views"
              x:Class="Rook.Desktop.App.Views.Dialogs.ConsentDialog"
              x:DataType="vm:ConsentDialogViewModel"
@@ -100,7 +101,7 @@
         </StackPanel>
         <ItemsControl ItemsSource="{Binding Diagnostics}">
           <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
+            <DataTemplate x:DataType="sdk:DiagnosticRowViewModel">
               <StackPanel Spacing="2" Margin="0,2">
                 <TextBlock Text="{Binding Code}" Classes="muted" />
                 <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />

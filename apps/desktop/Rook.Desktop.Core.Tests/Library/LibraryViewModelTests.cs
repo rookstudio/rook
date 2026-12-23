@@ -78,7 +78,8 @@ public sealed class LibraryViewModelTests
         library.DaemonEpoch.Should().Be("epoch-1");
         library.ObservedAt.Should().Be(WorkspaceTestData.At);
         library.Diagnostics.Should().BeEmpty();
-        script.LastOverviewQuery.Should().Be(new OverviewQuery(false, true));
+        script.LastOverviewQuery.Should().Be(
+            new OverviewQuery(false, true) { IncludeSurfaces = true });
         script.LastModulesQuery!.IncludeHealth.Should().BeFalse();
         script.LastModulesQuery.Page!.Limit.Should().Be(50);
         script.LastModulesQuery.Page.Cursor.Should().BeNull();

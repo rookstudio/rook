@@ -6,7 +6,7 @@
   <Style Selector="Grid#ShellGrid.compact :is(Control).expanded">
     <Setter Property="IsVisible" Value="False" />
   </Style>
-  <Style Selector="Grid#ShellGrid:not(.compact) Button.collapsed">
+  <Style Selector="Grid#ShellGrid:not(.compact) :is(Control).collapsed">
     <Setter Property="IsVisible" Value="False" />
   </Style>
   <Style Selector="Button.icon.active">

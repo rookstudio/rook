@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using Re.Product;
 using Re.Product.Api;
 using Rook.Desktop.Core.Actions;
 using Rook.Desktop.Core.Common;
@@ -15,6 +17,16 @@ using Rook.Desktop.Core.State;
 
 namespace Rook.Desktop.Core.Navigation;
 
+/// <summary>One validated surface package request bound to the live snapshot. The action owns
+/// planning, shared consent and operation tracking; the remaining values are the exact display
+/// identity the person reviews before applying.</summary>
+public sealed record SurfacePackageReview(
+    PlannedActionViewModel<EffectPlanView, bool> Action,
+    string ItemTitle,
+    string Target,
+    bool IsUpdate,
+    bool IsRemove);
+
 /// <summary>Toolkit-neutral shell composition: connection status, navigation, overview, selected
 /// game workspace, library, operation dock (including the global prompt queue), consent
 /// coordinator, diagnostics and error banner. The operation dock and prompt queue live at shell
@@ -29,8 +41,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     private Task _lastOverviewActivation = Task.CompletedTask;
     private Task _lastGameActivation = Task.CompletedTask;
     private Task _lastLibraryActivation = Task.CompletedTask;
-    private Task _lastPlayActivation = Task.CompletedTask;
     private Task _lastDiscoverActivation = Task.CompletedTask;
+    private Task _lastSurfaceActivation = Task.CompletedTask;
     private Task _lastModulesActivation = Task.CompletedTask;
     private Task _lastOperationsActivation = Task.CompletedTask;
     private Task _lastSettingsActivation = Task.CompletedTask;
@@ -63,6 +75,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         GameWorkspace = new GameWorkspaceViewModel(session.Api, state);
         _libraryTriggerSource = new HostActiveTriggerSource(session.Api);
         Library = new LibraryViewModel(session.Api, state, _libraryTriggerSource);
+        Library.PropertyChanged += OnLibraryPropertyChanged;
         Modules = new ModulesViewModel(session.Api, state);
         OperationsList = new OperationsViewModel(session.Api, operations, state);
         Settings = new SettingsViewModel(session.Api, state);
@@ -110,9 +123,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public GameWorkspaceViewModel GameWorkspace { get; }
 
     /// <summary>Read-only installed and available game library aggregate with deterministic search
-    /// and advisory host-trigger suggestions. The Library route surfaces the installed partition;
-    /// the Play route shares the same data, selection and row-opening path; the Discover route
-    /// surfaces available signed registry offers from the same snapshot.</summary>
+    /// and advisory host-trigger suggestions. The single Library route surfaces the installed
+    /// partition; the shell's independent Play presentation shares the same data, selection and
+    /// row-opening path; the Discover route surfaces available signed registry offers from the
+    /// same snapshot.</summary>
     public LibraryViewModel Library { get; }
 
     /// <summary>Discover projection over the same signed registry read model as
@@ -161,8 +175,19 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     /// <summary>Whether the library surface is the current route.</summary>
     public bool IsLibraryRouteActive => CurrentRoute is LibraryRoute;
 
-    /// <summary>Whether the play surface is the current route.</summary>
-    public bool IsPlayRouteActive => CurrentRoute is PlayRoute;
+    /// <summary>Whether a module-supplied surface screen is the current route.</summary>
+    public bool IsSurfaceRouteActive => CurrentRoute is SurfaceRoute;
+
+    /// <summary>Navigable version 1 ordinary module surfaces in host order.</summary>
+    public IReadOnlyList<ModuleSurface> SurfaceScreens => SurfaceRouting.Screens(Library.Surfaces);
+
+    /// <summary>The authoritative module-supplied Library/Play catalog surface, when present.</summary>
+    public ModuleSurface? CatalogSurface => SurfaceRouting.Catalog(Library.Surfaces);
+
+    /// <summary>The active ordinary surface screen for the current route, or null.</summary>
+    public ModuleSurface? ActiveSurface => CurrentRoute is SurfaceRoute surface
+        ? SurfaceRouting.FindScreen(Library.Surfaces, surface.SurfaceId)
+        : null;
 
     /// <summary>Whether the discover surface is the current route.</summary>
     public bool IsDiscoverRouteActive => CurrentRoute is DiscoverRoute;
@@ -200,16 +225,16 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         get { lock (_gate) return _lastLibraryActivation; }
     }
 
-    /// <summary>Latest background load started when the play route became active.</summary>
-    public Task LastPlayActivation
-    {
-        get { lock (_gate) return _lastPlayActivation; }
-    }
-
     /// <summary>Latest background load started when the discover route became active.</summary>
     public Task LastDiscoverActivation
     {
         get { lock (_gate) return _lastDiscoverActivation; }
+    }
+
+    /// <summary>Latest background load started when a module surface screen became active.</summary>
+    public Task LastSurfaceActivation
+    {
+        get { lock (_gate) return _lastSurfaceActivation; }
     }
 
     /// <summary>Latest background load started when the operations route became active.</summary>
@@ -297,6 +322,274 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             Version: request.Version));
     }
 
+    /// <summary>Creates a plan-first package install or update action only when
+    /// <paramref name="surfaceId"/> is the current routed screen and <paramref name="itemId"/>
+    /// identifies exactly one compatible, uninstalled offer with a revision in the live surface
+    /// snapshot. Updates are non-destructive installs of the newer offer; <see cref="SurfacePackageReview.IsUpdate"/>
+    /// reflects the live snapshot and nothing is assigned. Planning and applying revalidate the same
+    /// live selection before calling the optional <see cref="ISurfaceInstallApi"/>; grants stay
+    /// owned by <see cref="Consent"/> and progress by the shared <see cref="Operations"/> board.</summary>
+    public bool TryCreateSurfaceInstall(
+        string surfaceId,
+        string itemId,
+        out SurfacePackageReview? review,
+        out ApiError? error) =>
+        TryCreateSurfacePackage(surfaceId, itemId, remove: false, out review, out error);
+
+    /// <summary>Creates a plan-first package removal action only when <paramref name="surfaceId"/>
+    /// is the current routed screen and <paramref name="itemId"/> identifies exactly one installed,
+    /// removable, Rook-managed package with an exact title, target and revision in the live surface
+    /// snapshot. Planning and applying revalidate the same live selection before calling the
+    /// optional <see cref="ISurfaceInstallApi"/>; grants stay owned by <see cref="Consent"/> and
+    /// progress by the shared <see cref="Operations"/> board.</summary>
+    public bool TryCreateSurfaceRemove(
+        string surfaceId,
+        string itemId,
+        out SurfacePackageReview? review,
+        out ApiError? error) =>
+        TryCreateSurfacePackage(surfaceId, itemId, remove: true, out review, out error);
+
+    private bool TryCreateSurfacePackage(
+        string surfaceId,
+        string itemId,
+        bool remove,
+        out SurfacePackageReview? review,
+        out ApiError? error)
+    {
+        review = null;
+        error = ValidateSurfacePackageSelection(
+            surfaceId,
+            itemId,
+            remove,
+            expectedRevision: null,
+            out var request,
+            out var selection);
+        if (error is not null || request is null || selection is null)
+            return false;
+        if (Session.Api is not ISurfaceInstallApi installApi)
+        {
+            error = SurfacePackageUnavailable(remove);
+            return false;
+        }
+        var captured = request;
+        var action = new PlannedActionViewModel<EffectPlanView, bool>(
+            _consent,
+            Operations,
+            ct =>
+            {
+                var invalid = ValidateSurfacePackageSelection(
+                    captured.SurfaceId,
+                    captured.ItemId,
+                    remove,
+                    captured.Revision,
+                    out _,
+                    out _);
+                if (invalid is not null)
+                    throw new ApiException(invalid);
+                return installApi.PlanSurfaceInstallAsync(captured, ct);
+            },
+            (plan, grant, key, ct) =>
+            {
+                var invalid = ValidateSurfacePackageSelection(
+                    captured.SurfaceId,
+                    captured.ItemId,
+                    remove,
+                    captured.Revision,
+                    out _,
+                    out _);
+                if (invalid is not null)
+                    throw new ApiException(invalid);
+                return installApi.InstallSurfacePackageAsync(captured, grant, key, ct);
+            });
+        review = new SurfacePackageReview(
+            action,
+            selection.Title,
+            selection.Target,
+            selection.IsUpdate,
+            remove);
+        return true;
+    }
+
+    private sealed record SurfacePackageSelection(string Title, string Target, bool IsUpdate);
+
+    private ApiError? ValidateSurfacePackageSelection(
+        string surfaceId,
+        string itemId,
+        bool remove,
+        string? expectedRevision,
+        out SurfaceInstallRequest? request,
+        out SurfacePackageSelection? selection)
+    {
+        request = null;
+        selection = null;
+        var verb = remove ? "removing" : "installing";
+        if (string.IsNullOrWhiteSpace(surfaceId) || string.IsNullOrWhiteSpace(itemId))
+            return new ApiError(
+                ApiErrorCodes.ArgumentInvalid,
+                remove
+                    ? "A surface removal request requires a surface id and an item id."
+                    : "A surface install request requires a surface id and an item id.");
+        if (CurrentRoute is not SurfaceRoute route
+            || !string.Equals(route.SurfaceId, surfaceId, StringComparison.Ordinal))
+        {
+            return SurfacePackageRefused(
+                surfaceId,
+                itemId,
+                "surface.changed",
+                $"The surface is no longer the active route; return to it before {verb}.");
+        }
+        var surface = SurfaceRouting.FindScreen(Library.Surfaces, surfaceId);
+        if (surface is null)
+        {
+            return SurfacePackageRefused(
+                surfaceId,
+                itemId,
+                "surface.unavailable",
+                $"The surface is no longer available; refresh before {verb}.");
+        }
+        SurfaceItem? match = null;
+        var matches = 0;
+        foreach (var section in surface.Sections ?? [])
+        {
+            if (section?.Items is null)
+                continue;
+            foreach (var item in section.Items)
+            {
+                if (item is null || !string.Equals(item.Id, itemId, StringComparison.Ordinal))
+                    continue;
+                match = item;
+                matches++;
+            }
+        }
+        if (matches != 1 || match?.Package is not { } package)
+        {
+            return new ApiError(
+                ApiErrorCodes.NotFound,
+                remove
+                    ? "The installed package is no longer available; refresh before removing."
+                    : "The surface offer is no longer available; refresh before installing.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["surfaceId"] = surfaceId,
+                    ["itemId"] = itemId,
+                });
+        }
+        if (remove)
+        {
+            if (!package.Installed)
+                return SurfacePackageRefused(
+                    surfaceId,
+                    itemId,
+                    "package.not-installed",
+                    "Only an installed package can be removed.");
+            if (!package.CanRemove)
+                return SurfacePackageRefused(
+                    surfaceId,
+                    itemId,
+                    "package.not-removable",
+                    "The package is not removable from this host.");
+            if (string.IsNullOrWhiteSpace(package.Revision))
+                return SurfacePackageRefused(
+                    surfaceId,
+                    itemId,
+                    "package.revision-missing",
+                    "The installed package does not identify a removable revision.");
+            if (string.IsNullOrWhiteSpace(match.Title))
+                return SurfacePackageRefused(
+                    surfaceId,
+                    itemId,
+                    "item.title-missing",
+                    "The installed package does not have a display title.");
+            if (string.IsNullOrWhiteSpace(package.Target))
+                return SurfacePackageRefused(
+                    surfaceId,
+                    itemId,
+                    "package.target-missing",
+                    "The installed package does not identify its target.");
+            if (expectedRevision is not null
+                && !string.Equals(expectedRevision, package.Revision, StringComparison.Ordinal))
+            {
+                return SurfacePackageRefused(
+                    surfaceId,
+                    itemId,
+                    "package.changed",
+                    "The installed package changed after it was reviewed; refresh and review the current package.");
+            }
+            request = new SurfaceInstallRequest(surfaceId, itemId, package.Revision) { Remove = true };
+            selection = new SurfacePackageSelection(
+                match.Title.Trim(),
+                package.Target.Trim(),
+                IsUpdate: false);
+            return null;
+        }
+        if (package.Installed)
+        {
+            return SurfacePackageRefused(
+                surfaceId,
+                itemId,
+                "offer.installed",
+                "The package is already installed.");
+        }
+        if (!package.Compatible)
+        {
+            return SurfacePackageRefused(
+                surfaceId,
+                itemId,
+                "offer.incompatible",
+                "The package is not compatible with this host.");
+        }
+        if (string.IsNullOrWhiteSpace(package.Revision))
+        {
+            return SurfacePackageRefused(
+                surfaceId,
+                itemId,
+                "offer.revision-missing",
+                "The surface offer does not identify an installable revision.");
+        }
+        if (expectedRevision is not null
+            && !string.Equals(expectedRevision, package.Revision, StringComparison.Ordinal))
+        {
+            return SurfacePackageRefused(
+                surfaceId,
+                itemId,
+                "offer.changed",
+                "The surface offer changed after it was reviewed; refresh and review the current offer.");
+        }
+        request = new SurfaceInstallRequest(surfaceId, itemId, package.Revision);
+        selection = new SurfacePackageSelection(
+            string.IsNullOrWhiteSpace(match.Title) ? itemId : match.Title.Trim(),
+            package.Target?.Trim() ?? string.Empty,
+            !string.IsNullOrWhiteSpace(package.UpdateFrom));
+        return null;
+    }
+
+    private static ApiError SurfacePackageRefused(
+        string surfaceId,
+        string itemId,
+        string reason,
+        string message) =>
+        new(
+            ApiErrorCodes.PlanNotApplicable,
+            message,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["surfaceId"] = surfaceId,
+                ["itemId"] = itemId,
+                ["reason"] = reason,
+            });
+
+    private static ApiError SurfacePackageUnavailable(bool remove) =>
+        new(
+            ApiErrorCodes.CapabilityUnavailable,
+            remove
+                ? "Surface package removal is not provided by the connected host."
+                : "Surface package installation is not provided by the connected host.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["operation"] = remove ? "surface.remove" : "surface.install",
+                ["missingApi"] = nameof(ISurfaceInstallApi),
+            });
+
     /// <summary>Navigates to the game workspace for a library row when it carries a known
     /// navigation game id. Shared by the Library and Play surfaces. Returns false without
     /// navigating when no known ecosystem game id is established, such as an available registry
@@ -352,6 +645,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Navigation.DiagnosticRaised -= OnNavigationDiagnostic;
         Overview.Changed -= OnOverviewChanged;
         GameWorkspace.Changed -= OnGameWorkspaceChanged;
+        Library.PropertyChanged -= OnLibraryPropertyChanged;
         Overview.Dispose();
         GameWorkspace.Dispose();
         Library.Dispose();
@@ -380,12 +674,15 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         {
             case OverviewRoute:
             case LibraryRoute:
-            case PlayRoute:
             case DiscoverRoute:
             case ModulesRoute:
             case OperationsRoute:
             case SettingsRoute:
             case DiagnosticsRoute:
+                break;
+            case SurfaceRoute surface:
+                if (Library.HasLoaded && !ValidateSurfaceAvailable(surface.SurfaceId))
+                    return;
                 break;
             case GameRoute game:
                 Overview.SelectGame(game.GameId);
@@ -472,14 +769,49 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsOverviewRouteActive));
         OnPropertyChanged(nameof(IsGameRouteActive));
         OnPropertyChanged(nameof(IsLibraryRouteActive));
-        OnPropertyChanged(nameof(IsPlayRouteActive));
         OnPropertyChanged(nameof(IsDiscoverRouteActive));
+        OnPropertyChanged(nameof(IsSurfaceRouteActive));
+        OnPropertyChanged(nameof(ActiveSurface));
         OnPropertyChanged(nameof(IsModulesRouteActive));
         OnPropertyChanged(nameof(IsOperationsRouteActive));
         OnPropertyChanged(nameof(IsSettingsRouteActive));
         OnPropertyChanged(nameof(IsDiagnosticsRouteActive));
         ActivateCurrentRoute();
     }
+
+    private void OnLibraryPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(e.PropertyName)
+            && !string.Equals(e.PropertyName, nameof(LibraryViewModel.Surfaces), StringComparison.Ordinal))
+        {
+            return;
+        }
+        OnPropertyChanged(nameof(SurfaceScreens));
+        OnPropertyChanged(nameof(CatalogSurface));
+        OnPropertyChanged(nameof(ActiveSurface));
+        ValidateCurrentSurfaceRoute();
+    }
+
+    private void ValidateCurrentSurfaceRoute()
+    {
+        if (Navigation.CurrentRoute is SurfaceRoute route)
+            ValidateSurfaceAvailable(route.SurfaceId);
+    }
+
+    private bool ValidateSurfaceAvailable(string surfaceId)
+    {
+        if (!Library.HasLoaded)
+            return true;
+        if (SurfaceRouting.FindScreen(Library.Surfaces, surfaceId) is not null)
+            return true;
+        var existing = SurfaceRouting.FindAny(Library.Surfaces, surfaceId);
+        var unsupported = existing is not null && !SurfaceRouting.IsScreen(existing);
+        return !Navigation.ReportSurfaceUnavailable(surfaceId, unsupported);
+    }
+
+    private bool IsCurrentRouteSurface(string surfaceId) =>
+        Navigation.CurrentRoute is SurfaceRoute surface
+        && string.Equals(surface.SurfaceId, surfaceId, StringComparison.Ordinal);
 
     private void OnOverviewChanged()
     {
@@ -537,8 +869,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
                 case LibraryRoute:
                     _lastLibraryActivation = task;
                     break;
-                case PlayRoute:
-                    _lastPlayActivation = task;
+                case SurfaceRoute:
+                    _lastSurfaceActivation = task;
                     break;
                 case DiscoverRoute:
                     _lastDiscoverActivation = task;
@@ -633,9 +965,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
                 await ActivateGameRouteAsync(content.GameId, force, ct).ConfigureAwait(false);
                 break;
             case LibraryRoute:
-            case PlayRoute:
             case DiscoverRoute:
                 await ActivateLibraryRouteAsync(force, ct).ConfigureAwait(false);
+                break;
+            case SurfaceRoute surface:
+                await ActivateLibraryRouteAsync(force, ct).ConfigureAwait(false);
+                if (IsCurrentRouteSurface(surface.SurfaceId))
+                    ValidateSurfaceAvailable(surface.SurfaceId);
                 break;
             case ModulesRoute:
                 if (force)

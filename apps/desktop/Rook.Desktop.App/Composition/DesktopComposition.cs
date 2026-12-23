@@ -17,6 +17,7 @@ using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Preferences;
 using Rook.Desktop.Core.Session;
 using Rook.Desktop.Core.State;
+using Rook.Desktop.Sdk;
 
 namespace Rook.Desktop.App.Composition;
 
@@ -48,7 +49,8 @@ public sealed class DesktopComposition : IAsyncDisposable
         DaemonClient? client,
         DaemonClientOptions? clientOptions,
         bool sessionAutoStart,
-        bool isTestComposition)
+        bool isTestComposition,
+        IReadOnlyList<IDesktopSurface> desktopSurfaces)
     {
         _options = options;
         _preferencesPath = preferencesPath;
@@ -59,6 +61,7 @@ public sealed class DesktopComposition : IAsyncDisposable
         Client = client;
         ClientOptions = clientOptions;
         IsTestComposition = isTestComposition;
+        DesktopSurfaces = desktopSurfaces;
         PreferencesStore = new JsonDesktopPreferencesStore(preferencesPath);
         Theme = new ThemeService();
         State = new ApplicationStateCoordinator(
@@ -109,6 +112,9 @@ public sealed class DesktopComposition : IAsyncDisposable
 
     /// <summary>Whether this graph was built for tests over injected fakes.</summary>
     public bool IsTestComposition { get; }
+
+    /// <summary>Trusted native surface factories available to this composition.</summary>
+    public IReadOnlyList<IDesktopSurface> DesktopSurfaces { get; }
 
     /// <summary>Resolved shared daemon endpoint layout.</summary>
     public DaemonEndpointPathInfo EndpointPaths { get; }
@@ -231,7 +237,8 @@ public sealed class DesktopComposition : IAsyncDisposable
             client,
             clientOptions,
             sessionAutoStart: autoStart,
-            isTestComposition: false);
+            isTestComposition: false,
+            desktopSurfaces: options.DesktopSurfaces ?? BundledDesktopSurfaces.Create());
     }
 
     /// <summary>Builds a test graph over an injected API/control pair with the same coordinators
@@ -275,7 +282,8 @@ public sealed class DesktopComposition : IAsyncDisposable
             client: null,
             clientOptions: null,
             sessionAutoStart: options.AutoStart,
-            isTestComposition: true);
+            isTestComposition: true,
+            desktopSurfaces: options.DesktopSurfaces ?? BundledDesktopSurfaces.Create());
     }
 
     /// <summary>Loads preferences, probes/connects the daemon, restores the saved route and only
@@ -288,6 +296,7 @@ public sealed class DesktopComposition : IAsyncDisposable
             return;
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         Preferences = await PreferencesStore.LoadAsync(ct).ConfigureAwait(false);
+        var legacyPlayPreference = string.Equals(Preferences.LastRoute, "play", StringComparison.Ordinal);
         Theme.Apply(Preferences.ThemeId, Avalonia.Application.Current);
         PresentedError? connectFailure = null;
         try
@@ -314,6 +323,14 @@ public sealed class DesktopComposition : IAsyncDisposable
         {
             connectFailure ??= ErrorPresenter.Present(exception);
         }
+        if (legacyPlayPreference)
+        {
+            Preferences = Preferences with
+            {
+                LastRoute = ShellRouteCodec.ToToken(new LibraryRoute()),
+                PresentationMode = ShellPresentationModes.Play,
+            };
+        }
         var shell = new ShellViewModel(Session, Board, Navigation, Consent, State);
         if (connectFailure is not null)
             shell.ShowError(connectFailure);
@@ -337,7 +354,8 @@ public sealed class DesktopComposition : IAsyncDisposable
             Preferences,
             Theme,
             gate,
-            externalLinks ?? new ExternalLinkService());
+            externalLinks ?? new ExternalLinkService(),
+            DesktopSurfaces);
         _shellWindow = window;
         return window;
     }

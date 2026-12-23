@@ -9,7 +9,7 @@ namespace Rook.Desktop.Core.Tests.Support;
 /// <summary>Minimal hand-written IApplicationApi double for coordinator unit tests. Only the
 /// delegates assigned by a test are meaningful; every other API call throws so a test cannot pass
 /// by accidentally exercising an unconfigured path.</summary>
-internal sealed class ScriptedApplicationApi : IApplicationApi
+internal sealed class ScriptedApplicationApi : IApplicationApi, ISurfaceInstallApi
 {
     public Func<StateCursor, StateQuery?, CancellationToken, IAsyncEnumerable<StateEvent>>? WatchState { get; set; }
     public Func<string, long, CancellationToken, IAsyncEnumerable<OperationEvent>>? WatchOperation { get; set; }
@@ -22,6 +22,8 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
     public Func<string, CancellationToken, Task<ModuleDetail>>? GetModule { get; set; }
     public Func<ModuleRegistryQuery, CancellationToken, Task<ModuleRegistryPage>>? QueryModuleRegistry { get; set; }
     public Func<bool, CancellationToken, Task<ApplicationInstallTriggerSnapshot>>? QueryApplicationInstallTriggers { get; set; }
+    public Func<SurfaceInstallRequest, CancellationToken, Task<EffectPlanView>>? PlanSurfaceInstall { get; set; }
+    public Func<SurfaceInstallRequest, ConsentGrant, string?, CancellationToken, Task<OperationHandle<bool>>>? InstallSurfacePackage { get; set; }
     public Func<ModuleInstallRequest, CancellationToken, Task<ModuleInstallPlanView>>? PlanModuleInstall { get; set; }
     public Func<ModuleInstallRequest, ConsentGrant, string?, CancellationToken, Task<OperationHandle<ModuleInstallOutcome>>>? InstallModule { get; set; }
     public Func<string, CancellationToken, Task<ModuleUnsandboxedPlanView>>? PlanModuleUnsandboxedGrant { get; set; }
@@ -427,6 +429,29 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
         CancellationToken ct = default) =>
         RevokeModuleUnsandboxed?.Invoke(moduleId, consent, idempotencyKey, ct)
         ?? throw UnsandboxedUnavailable();
+
+    public Task<EffectPlanView> PlanSurfaceInstallAsync(
+        SurfaceInstallRequest request, CancellationToken ct = default) =>
+        PlanSurfaceInstall?.Invoke(request, ct)
+        ?? throw SurfaceInstallUnavailable();
+
+    public Task<OperationHandle<bool>> InstallSurfacePackageAsync(
+        SurfaceInstallRequest request,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default) =>
+        InstallSurfacePackage?.Invoke(request, consent, idempotencyKey, ct)
+        ?? throw SurfaceInstallUnavailable();
+
+    private static ApiException SurfaceInstallUnavailable() =>
+        new(new ApiError(
+            ApiErrorCodes.CapabilityUnavailable,
+            "Surface package installation is not provided by this scripted application API.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["operation"] = "surface.install",
+                ["missingApi"] = nameof(ISurfaceInstallApi),
+            }));
 
     private static ApiException ModuleInstallUnavailable() =>
         new(new ApiError(

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <DesktopRoot Condition="'$(DesktopRoot)' == ''">$(MSBuildThisFileDirectory)../../..</DesktopRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(DesktopRoot)/Rook.Desktop.Sdk/Rook.Desktop.Sdk.csproj" />
+    <ProjectReference Include="../../Sample.Controls/Sample.Controls.csproj" />
+    <PackageReference Include="Avalonia" />
+  </ItemGroup>
+</Project>

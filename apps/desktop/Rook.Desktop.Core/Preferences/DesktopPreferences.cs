@@ -2,62 +2,75 @@ using System.Text.Json.Serialization;
 
 namespace Rook.Desktop.Core.Preferences;
 
-/// <summary>Locally stored library view preferences. Row keys and collection names are validated
-/// and deduplicated during sanitization.</summary>
+/// <summary>Locally stored library view preferences (layout, ordering and pinned row keys).
+/// Favorites and named collections are owned by the module surface catalog; the legacy fields are
+/// only read for one-time, repeat-safe migration and are cleared on success.</summary>
 public sealed record LibraryPreferences
 {
     /// <summary>View layout token: <c>grid</c>, <c>portrait</c>, <c>list</c> or <c>table</c>.</summary>
-    public string Layout { get; init; } = "grid";
+    public string Layout { get; set; } = "grid";
 
     /// <summary>Sort token: <c>name</c>, <c>recent</c> or <c>time</c>.</summary>
-    public string Sort { get; init; } = "recent";
+    public string Sort { get; set; } = "recent";
 
     /// <summary>Whether sorting is descending.</summary>
-    public bool Descending { get; init; } = true;
+    public bool Descending { get; set; } = true;
 
     /// <summary>Whether rows are displayed compactly.</summary>
-    public bool Dense { get; init; }
+    public bool Dense { get; set; }
 
     /// <summary>Show captions outside the cover image.</summary>
-    public bool CaptionsBelow { get; init; }
+    public bool CaptionsBelow { get; set; }
 
     /// <summary>Keep recent games in the main grid instead of a separate shelf.</summary>
-    public bool FlatGrid { get; init; }
+    public bool FlatGrid { get; set; }
 
     /// <summary>Fold the pinned section in the expanded sidebar.</summary>
-    public bool PinsCollapsed { get; init; }
+    public bool PinsCollapsed { get; set; }
 
     /// <summary>Fold the collection section in the expanded sidebar.</summary>
-    public bool CollectionsCollapsed { get; init; }
+    public bool CollectionsCollapsed { get; set; }
 
-    /// <summary>Fold module shortcuts in the expanded sidebar.</summary>
-    public bool ModulesCollapsed { get; init; }
+    /// <summary>Stable placement keys whose visibility differs from the module default.</summary>
+    public string[] VisibilityOverrides { get; set; } = [];
 
-    /// <summary>Module ids whose sidebar visibility differs from the default.</summary>
-    public string[] ModuleVisibilityOverrides { get; init; } = [];
+    /// <summary>Preferred order of shell contributions, independent of module availability.</summary>
+    public string[] PlacementOrder { get; set; } = [];
 
-    /// <summary>Favorite library row keys, in display order.</summary>
-    public string[] Favorites { get; init; } = [];
+    /// <summary>Module groups folded in the expanded rail.</summary>
+    public string[] FoldedGroups { get; set; } = [];
 
-    /// <summary>Pinned library row keys, in display order.</summary>
-    public string[] Pins { get; init; } = [];
+    /// <summary>Legacy favorite library row keys in display order, read only to migrate into a
+    /// module catalog surface. Cleared after a successful import and never written by the UI.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Favorites { get; set; }
 
-    /// <summary>Named collections mapping collection name to ordered row keys.</summary>
-    public Dictionary<string, string[]> Collections { get; init; } = [];
+    /// <summary>Pinned library row keys, in display order. Pins remain local shell layout state.</summary>
+    public string[] Pins { get; set; } = [];
+
+    /// <summary>Legacy named collections mapping collection name to ordered row keys, read only to
+    /// migrate into a module catalog surface. Cleared after a successful import and never written
+    /// by the UI.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string[]>? Collections { get; set; }
 
     internal LibraryPreferences Sanitize()
     {
         var layout = Layout is "grid" or "portrait" or "list" or "table" ? Layout : "grid";
         var sort = Sort is "name" or "recent" or "time" ? Sort : "name";
-        var favorites = SanitizeKeys(Favorites);
+        var favorites = SanitizeLegacyKeys(Favorites);
         var pins = SanitizeKeys(Pins);
-        var overrides = SanitizeKeys(ModuleVisibilityOverrides);
-        var collections = SanitizeCollections(Collections);
+        var overrides = SanitizeKeys(VisibilityOverrides);
+        var order = SanitizeKeys(PlacementOrder);
+        var groups = SanitizeKeys(FoldedGroups);
+        var collections = SanitizeLegacyCollections(Collections);
         if (ReferenceEquals(layout, Layout)
             && ReferenceEquals(sort, Sort)
             && ReferenceEquals(favorites, Favorites)
             && ReferenceEquals(pins, Pins)
-            && ReferenceEquals(overrides, ModuleVisibilityOverrides)
+            && ReferenceEquals(overrides, VisibilityOverrides)
+            && ReferenceEquals(order, PlacementOrder)
+            && ReferenceEquals(groups, FoldedGroups)
             && ReferenceEquals(collections, Collections))
         {
             return this;
@@ -69,7 +82,9 @@ public sealed record LibraryPreferences
             Sort = sort,
             Favorites = favorites,
             Pins = pins,
-            ModuleVisibilityOverrides = overrides,
+            VisibilityOverrides = overrides,
+            PlacementOrder = order,
+            FoldedGroups = groups,
             Collections = collections,
         };
     }
@@ -89,8 +104,9 @@ public sealed record LibraryPreferences
             && FlatGrid == other.FlatGrid
             && PinsCollapsed == other.PinsCollapsed
             && CollectionsCollapsed == other.CollectionsCollapsed
-            && ModulesCollapsed == other.ModulesCollapsed
-            && KeysEqual(ModuleVisibilityOverrides, other.ModuleVisibilityOverrides)
+            && KeysEqual(VisibilityOverrides, other.VisibilityOverrides)
+            && KeysEqual(PlacementOrder, other.PlacementOrder)
+            && KeysEqual(FoldedGroups, other.FoldedGroups)
             && KeysEqual(Favorites, other.Favorites)
             && KeysEqual(Pins, other.Pins)
             && CollectionsEqual(Collections, other.Collections);
@@ -108,8 +124,9 @@ public sealed record LibraryPreferences
         hash.Add(FlatGrid);
         hash.Add(PinsCollapsed);
         hash.Add(CollectionsCollapsed);
-        hash.Add(ModulesCollapsed);
-        AddKeysHash(ref hash, ModuleVisibilityOverrides);
+        AddKeysHash(ref hash, VisibilityOverrides);
+        AddKeysHash(ref hash, PlacementOrder);
+        AddKeysHash(ref hash, FoldedGroups);
         AddKeysHash(ref hash, Favorites);
         AddKeysHash(ref hash, Pins);
         if (Collections is not null)
@@ -147,11 +164,19 @@ public sealed record LibraryPreferences
         return output?.ToArray() ?? keys;
     }
 
-    private static Dictionary<string, string[]> SanitizeCollections(
+    private static string[]? SanitizeLegacyKeys(string[]? keys)
+    {
+        if (keys is null || keys.Length == 0)
+            return null;
+        var sanitized = SanitizeKeys(keys);
+        return sanitized.Length == 0 ? null : sanitized;
+    }
+
+    private static Dictionary<string, string[]>? SanitizeLegacyCollections(
         Dictionary<string, string[]>? collections)
     {
         if (collections is null || collections.Count == 0)
-            return collections ?? [];
+            return null;
         var result = new Dictionary<string, string[]>(collections.Count, StringComparer.OrdinalIgnoreCase);
         var changed = false;
         foreach (var (raw, values) in collections)
@@ -166,6 +191,8 @@ public sealed record LibraryPreferences
             result.Add(name, keys);
             changed |= raw != name || values != keys;
         }
+        if (result.Count == 0)
+            return null;
         return changed ? result : collections;
     }
 
@@ -202,6 +229,24 @@ public sealed record LibraryPreferences
     }
 }
 
+/// <summary>Tokens for the independent shell presentation state. <see cref="Desktop"/> is the
+/// normal shell; <see cref="Play"/> presents the Library route as the Play shelf while other
+/// routes remain accessible without changing the mode.</summary>
+public static class ShellPresentationModes
+{
+    /// <summary>Normal desktop shell presentation.</summary>
+    public const string Desktop = "desktop";
+
+    /// <summary>Play shelf presentation for the Library route.</summary>
+    public const string Play = "play";
+
+    /// <summary>Normalizes persisted tokens, falling back to <see cref="Desktop"/>.</summary>
+    public static string Normalize(string? mode) =>
+        string.Equals(mode?.Trim(), Play, StringComparison.OrdinalIgnoreCase)
+            ? Play
+            : Desktop;
+}
+
 /// <summary>Locally stored desktop UI preferences. These never contain credentials and are kept
 /// separate from daemon product settings.</summary>
 public sealed record DesktopPreferences
@@ -217,6 +262,10 @@ public sealed record DesktopPreferences
 
     /// <summary>Serialized last valid shell route token, or null before first navigation.</summary>
     public string? LastRoute { get; init; }
+
+    /// <summary>Independent shell presentation token: <c>desktop</c> or <c>play</c>. Persisted
+    /// separately from the route so switching presentation never creates a history entry.</summary>
+    public string PresentationMode { get; init; } = ShellPresentationModes.Desktop;
 
     /// <summary>Sidebar width in device-independent pixels.</summary>
     public double SidebarWidth { get; init; } = 240;
@@ -253,6 +302,7 @@ public sealed record DesktopPreferences
             WindowState = windowState,
             SidebarWidth = sidebar,
             LastRoute = string.IsNullOrWhiteSpace(LastRoute) ? null : LastRoute,
+            PresentationMode = ShellPresentationModes.Normalize(PresentationMode),
             ThemeId = string.IsNullOrWhiteSpace(ThemeId) ? "system" : ThemeId,
             Locale = string.IsNullOrWhiteSpace(Locale) ? "system" : Locale,
             Library = (Library ?? new LibraryPreferences()).Sanitize(),

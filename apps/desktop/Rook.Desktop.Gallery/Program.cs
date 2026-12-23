@@ -7,9 +7,12 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Re.Product;
 using Re.Product.Api;
+using Rook.Desktop.App.Composition;
 using Rook.Desktop.App.Headless.Tests.Support;
 using Rook.Desktop.App.Views;
+using Rook.Desktop.Core.Navigation;
 using Rook.Desktop.Core.Preferences;
+using Rook.Desktop.Sdk;
 
 namespace Rook.Desktop.Gallery;
 
@@ -142,7 +145,8 @@ internal static class Program
         var store = new JsonDesktopPreferencesStore(temp.File("desktop.json"));
         await store.SaveAsync(preferences).ConfigureAwait(true);
         await using var host = await UiTestHost.CreateAsync(api, temp: temp, preferencesPath: store.FilePath,
-            links: new RecordingExternalLinkService())
+            links: new RecordingExternalLinkService(),
+            options: story.Companion is null ? null : new DesktopCompositionOptions { DesktopSurfaces = [story.Companion] })
             .ConfigureAwait(true);
         var window = host.Window
             ?? throw new InvalidOperationException($"Story {story.Name} did not create a window.");
@@ -367,6 +371,21 @@ internal static class Program
                         && host.ViewModel.Library.HasLoaded
                         && host.ViewModel.Library.InstalledGames.Count == 2);
             }),
+        new("desktop-queues", static api =>
+        {
+            var queues = new ModuleSurface("sample.queues", "Queues",
+            [
+                new("sample.today", "Today", [new("a", "Artwork"), new("b", "Translations"), new("c", "Soundtrack")]),
+                new("sample.later", "Later", [new("d", "High resolution textures")]),
+                new("sample.done", "Completed", [new("e", "Fonts"), new("f", "Subtitles")]),
+            ]);
+            api.GetOverview = (_, _) => Task.FromResult(WorkspaceTestData.Snapshot([], surfaces: [queues]));
+        }, static async host =>
+        {
+            await host.PumpUntilAsync(() => host.ViewModel.SurfaceScreens.Count == 1);
+            host.ViewModel.SurfaceScreens.Single().Open.Execute(null);
+            await host.PumpUntilAsync(() => host.ViewModel.HasNativeSurface);
+        }, Companion: new Sample.Shelf.Queues()),
         ShelfStory("grid"),
         ShelfStory("portrait"),
         ShelfStory("below"),
@@ -376,9 +395,25 @@ internal static class Program
         new("play", null, static async host =>
         {
             host.ViewModel.NavigatePlayCommand.Execute(null);
-            await host.AwaitProjectedAsync(host.Shell.LastPlayActivation,
-                () => host.ViewModel.IsPlayActive && host.ViewModel.Library.HasLoaded);
+            await host.AwaitProjectedAsync(host.Shell.LastLibraryActivation,
+                () => host.ViewModel.IsPlayMode
+                    && host.ViewModel.IsPlayActive
+                    && host.ViewModel.Library.HasLoaded);
         }, "grid"),
+        new("extensions", null, static async host =>
+        {
+            host.ViewModel.NavigateLibraryCommand.Execute(null);
+            await host.AwaitProjectedAsync(
+                host.Shell.LastLibraryActivation,
+                () => host.ViewModel.Library.HasLoaded
+                    && host.Shell.Library.Surfaces.Any(surface => surface.Id == "gallery.extensions"));
+            host.ViewModel.Navigate(new SurfaceRoute("gallery.extensions"));
+            await host.AwaitProjectedAsync(
+                host.Shell.LastSurfaceActivation,
+                () => host.ViewModel.IsSurfaceActive
+                    && host.ViewModel.Surface.SurfaceId == "gallery.extensions"
+                    && host.ViewModel.Surface.Sections.Count > 0);
+        }, "extensions"),
         new("discover", null, static async host =>
         {
             host.ViewModel.NavigateDiscoverCommand.Execute(null);
@@ -553,7 +588,8 @@ internal static class Program
         string Name,
         Action<ScriptedApplicationApi>? Configure,
         Func<UiTestHost, Task>? Activate = null,
-        string? Mode = null);
+        string? Mode = null,
+        IDesktopSurface? Companion = null);
 
     private sealed class DispatcherSynchronizationContext : SynchronizationContext
     {

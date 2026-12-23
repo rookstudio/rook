@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <Description>Bundled Discover presentation for Rook Desktop, built against the public desktop SDK.</Description>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Rook.Desktop.Core.Common" />
+    <Using Include="Rook.Desktop.Sdk" />
+    <Using Include="Rook.Desktop.Library" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rook.Desktop.Sdk\Rook.Desktop.Sdk.csproj" />
+    <ProjectReference Include="..\Respect.Avalonia.UI\Respect.Avalonia.UI.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Library\Rook.Desktop.Library.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+  </ItemGroup>
+</Project>

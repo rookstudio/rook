@@ -13,6 +13,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Rook.Desktop.App\Rook.Desktop.App.csproj" />
+    <ProjectReference Include="..\Examples\Sample.Shelf\Desktop\Sample.Shelf.Desktop.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Library\Rook.Desktop.Library.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Discover\Rook.Desktop.Discover.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Play\Rook.Desktop.Play.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Sdk\Rook.Desktop.Sdk.csproj" />
     <ProjectReference Include="..\Rook.Desktop.TestSupport\Rook.Desktop.TestSupport.csproj" />
     <ProjectReference Include="..\Rook.Desktop.Core\Rook.Desktop.Core.csproj" />
     <ProjectReference Include="..\..\..\src\Re.Product\Re.Product.csproj" />

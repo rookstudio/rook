@@ -101,6 +101,8 @@ public sealed class Glyph : TemplatedControl
     public static readonly StyledProperty<double> EngagementProperty = AvaloniaProperty.Register<Glyph, double>(nameof(Engagement));
     /// <summary>Identifies press depth.</summary>
     public static readonly StyledProperty<double> PressureProperty = AvaloniaProperty.Register<Glyph, double>(nameof(Pressure));
+    /// <summary>Identifies custom artwork drawn instead of the built-in symbol.</summary>
+    public static readonly StyledProperty<GlyphArtwork?> ArtworkProperty = AvaloniaProperty.Register<Glyph, GlyphArtwork?>(nameof(Artwork));
 
     /// <summary>Symbol to draw.</summary>
     public GlyphKind Kind { get => GetValue(KindProperty); set => SetValue(KindProperty, value); }
@@ -108,6 +110,8 @@ public sealed class Glyph : TemplatedControl
     public double Engagement { get => GetValue(EngagementProperty); set => SetValue(EngagementProperty, value); }
     /// <summary>Travel from released (0) to pressed (1).</summary>
     public double Pressure { get => GetValue(PressureProperty); set => SetValue(PressureProperty, value); }
+    /// <summary>Custom artwork to draw instead of the built-in symbol.</summary>
+    public GlyphArtwork? Artwork { get => GetValue(ArtworkProperty); set => SetValue(ArtworkProperty, value); }
 
     private sealed class Parts(string outline, string? detail = null, bool tint = false)
     {
@@ -162,19 +166,36 @@ public sealed class Glyph : TemplatedControl
 
     private readonly Pen _pen = new() { Thickness = 1.95, LineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
 
-    static Glyph() => AffectsRender<Glyph>(KindProperty, ForegroundProperty, EngagementProperty, PressureProperty);
+    static Glyph() => AffectsRender<Glyph>(KindProperty, ForegroundProperty, EngagementProperty, PressureProperty, ArtworkProperty);
 
     /// <inheritdoc />
     public override void Render(DrawingContext context)
     {
         var size = Math.Min(Bounds.Width, Bounds.Height);
-        if (size <= 0 || Kind == GlyphKind.None || Foreground is not { } ink)
+        if (size <= 0 || Foreground is not { } ink)
             return;
         var t = Engagement;
         var scale = size / 24 * (1 - 0.16 * Pressure);
         using var box = context.PushTransform(Matrix.CreateTranslation(-12, -12) * Matrix.CreateScale(scale, scale)
             * Matrix.CreateTranslation(Bounds.Width / 2, Bounds.Height / 2));
         _pen.Brush = ink;
+        if (Artwork is { } artwork)
+        {
+            using var clip = context.PushClip(new Rect(0, 0, 24, 24));
+            using var body = context.PushTransform(
+                Turn(artwork.Rotation * t) * Matrix.CreateTranslation(0, -artwork.Lift * t));
+            using (var wash = context.PushOpacity(0.08 + 0.14 * t))
+                context.DrawGeometry(ink, null, artwork.Outline);
+            context.DrawGeometry(null, _pen, artwork.Outline);
+            if (artwork.Detail is { } detail)
+            {
+                using var detailTurn = context.PushTransform(Turn(artwork.DetailRotation * t));
+                context.DrawGeometry(null, _pen, detail);
+            }
+            return;
+        }
+        if (Kind == GlyphKind.None)
+            return;
         if (Kind == GlyphKind.More)
         {
             for (var i = 0; i < 3; i++)

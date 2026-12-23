@@ -2,8 +2,10 @@ using System.ComponentModel;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
+using Re.Application;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
+using Re.Product;
 using Re.Product.Api;
 using Rook.Desktop.App.Platform;
 using Rook.Desktop.App.Theme;
@@ -23,7 +25,7 @@ namespace Rook.Desktop.App.ViewModels;
 /// marshaled through <see cref="UiThreadGate"/>; views bind only to App projection properties and
 /// commands, never to Core view models or background-raised Core events. The adapter forwards
 /// user intent to Core and keeps all consent, plan and prompt validation in Core.</summary>
-public sealed class ShellWindowViewModel : ObservableObject, IDisposable
+public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibraryNavigation, IDiscoverNavigation
 {
     private readonly ShellViewModel _shell;
     private readonly IDesktopPreferencesStore _preferencesStore;
@@ -31,6 +33,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     private readonly UiThreadGate _gate;
     private readonly ExternalLinkService _links;
     private readonly object _saveLock = new();
+    private ShellRoute _observedRoute = new LibraryRoute();
+    private string? _gameParentSurfaceId;
     private readonly Dictionary<string, OperationSession> _observedSessions = new(StringComparer.Ordinal);
     private Task _saveTail = Task.CompletedTask;
     private DesktopPreferences _preferences;
@@ -59,6 +63,15 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     private bool _isGameActive;
     private bool _isLibraryActive;
     private bool _isDiscoverActive;
+    private bool _isSurfaceActive;
+    private bool _isPlayActive;
+    private bool _isPlayMode;
+    private bool _isLibraryRouteActive;
+    private string _presentationMode = ShellPresentationModes.Desktop;
+    private bool _showLibraryManagement;
+    private ModuleSurface? _lastCatalogSurface;
+    private ModuleSurface? _projectedSurface;
+    private ModuleSurface? _catalogProjected;
     private bool _isModulesActive;
     private bool _isOperationsActive;
     private bool _isSettingsActive;
@@ -76,6 +89,10 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     private string _stateWatchText = string.Empty;
     private bool _resyncPending;
     private string _stateErrorText = string.Empty;
+    private readonly IReadOnlyList<IDesktopSurface> _desktopSurfaces;
+    private Control? _nativeSurfaceView;
+    private IDesktopSurface? _nativeSurfaceFactory;
+    private ModuleSurface? _nativeSurfaceSnapshot;
 
     /// <summary>Creates the root adapter and starts observing Core notifications through the gate.</summary>
     public ShellWindowViewModel(
@@ -84,7 +101,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         DesktopPreferences initialPreferences,
         ThemeService theme,
         UiThreadGate gate,
-        ExternalLinkService externalLinks)
+        ExternalLinkService externalLinks,
+        IReadOnlyList<IDesktopSurface>? desktopSurfaces = null)
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(preferencesStore);
@@ -98,11 +116,17 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         _theme = theme;
         _gate = gate;
         _links = externalLinks;
+        _desktopSurfaces = desktopSurfaces?.ToArray() ?? [];
+        DesktopViews = new DesktopViewSession(shell, _desktopSurfaces, id => Navigate(new SurfaceRoute(id)));
         _selectedTheme = ThemeService.Normalize(initialPreferences.ThemeId);
         _windowWidth = initialPreferences.WindowWidth;
         _windowHeight = initialPreferences.WindowHeight;
         _windowStateToken = initialPreferences.WindowState;
         _isOperationDockOpen = initialPreferences.OperationDockOpen;
+        _presentationMode = string.Equals(initialPreferences.LastRoute, "play", StringComparison.Ordinal)
+            ? ShellPresentationModes.Play
+            : ShellPresentationModes.Normalize(initialPreferences.PresentationMode);
+        _isPlayMode = _presentationMode == ShellPresentationModes.Play;
         _connectionState = shell.Session.State;
 
         Overview = new OverviewScreenViewModel(
@@ -133,7 +157,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
             shell.Library,
             OpenLibraryRow,
             FindGames,
-            () => Navigate(new LibraryRoute()),
+            OpenLibraryManagement,
             initialPreferences.Library,
             library => _ = EnqueuePreferenceUpdateAsync(current => current with { Library = library }),
             () => _shell.RefreshCurrentRouteAsync(),
@@ -147,7 +171,10 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
             ScheduleRefresh,
             ReportErrorAsync,
             CreateError);
-        Play = new PlayScreenViewModel(Library, shell.GameActions, ShowLaunchPlan);
+        Presentation = new Rook.Desktop.Play.PlayModule(
+            new LibraryPresentationContext(Library, shell.GameActions.LaunchTargets, ShowLaunchPlan));
+        Surface = new SurfaceScreenViewModel(OpenGame, RefreshCurrentRouteAsync);
+        CatalogSections = new SurfaceScreenViewModel(OpenGame, RefreshCurrentRouteAsync);
         Library.PropertyChanged += OnLibraryPropertyChanged;
         Settings = new SettingsScreenViewModel(
             shell.Settings,
@@ -170,14 +197,16 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         _promptDialog = new PromptDialogViewModel(AnswerPromptAsync, CreateError);
 
         NavigateOverviewCommand = new RelayCommand(() => Navigate(new OverviewRoute()));
-        NavigatePlayCommand = new RelayCommand(() => Navigate(new PlayRoute()));
-        ReturnToShelfCommand = new RelayCommand(() => Navigate(_gameFromPlay ? new PlayRoute() : new LibraryRoute()));
-        NavigateLibraryCommand = new RelayCommand(() => Navigate(new LibraryRoute()));
+        NavigatePlayCommand = new RelayCommand(OpenPlayShelf);
+        ReturnToShelfCommand = new RelayCommand(ReturnToShelf);
+        NavigateLibraryCommand = new RelayCommand(OpenLibraryManagement);
         NavigateDiscoverCommand = new RelayCommand(() => Navigate(new DiscoverRoute()));
         NavigateOperationsCommand = new RelayCommand(() => Navigate(new OperationsRoute()));
         NavigateModulesCommand = new RelayCommand(() => Navigate(new ModulesRoute()));
         NavigateSettingsCommand = new RelayCommand(() => Navigate(new SettingsRoute()));
         NavigateDiagnosticsCommand = new RelayCommand(() => Navigate(new DiagnosticsRoute()));
+        ToggleCatalogModeCommand = new RelayCommand(ToggleCatalogMode);
+        TogglePresentationModeCommand = new RelayCommand(() => _ = TogglePresentationModeAsync());
         BackCommand = new RelayCommand(() => NavigateAction(_shell.Back), () => CanGoBack);
         ForwardCommand = new RelayCommand(() => NavigateAction(_shell.Forward), () => CanGoForward);
         DismissErrorCommand = new RelayCommand(DismissError);
@@ -238,14 +267,99 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     /// <summary>Installed-only library screen adapter.</summary>
     public LibraryScreenViewModel Library { get; }
 
-    internal PlayScreenViewModel Play { get; }
+    internal IDesktopPresentation Presentation { get; }
     private bool _gameFromPlay;
 
     /// <summary>Parent shelf of the game workspace, independent of history within the workspace.</summary>
-    public string ParentShelf => _gameFromPlay ? "Play" : Library.Title;
+    public string ParentShelf => _gameFromPlay
+        ? "Play"
+        : _gameParentSurfaceId is { } surfaceId
+            && SurfaceRouting.FindScreen(_shell.Library.Surfaces, surfaceId) is { } surface
+                ? SurfaceNavItem.DisplayTitle(surface)
+                : Library.Title;
 
-    /// <summary>Whether the installed games player is visible.</summary>
-    public bool IsPlayActive { get; private set; }
+    /// <summary>Whether the Play shelf presentation is visible for the Library route.</summary>
+    public bool IsPlayActive
+    {
+        get => _isPlayActive;
+        private set => SetProperty(ref _isPlayActive, value);
+    }
+
+    /// <summary>Persisted independent shell presentation mode token (<c>desktop</c> or <c>play</c>).</summary>
+    public string PresentationMode => _presentationMode;
+
+    /// <summary>Whether the shell presentation mode is Play. The mode persists across routes and
+    /// management/other screens without creating navigation history.</summary>
+    public bool IsPlayMode
+    {
+        get => _isPlayMode;
+        private set
+        {
+            if (SetProperty(ref _isPlayMode, value))
+                OnPropertyChanged(nameof(IsDesktopMode));
+        }
+    }
+
+    /// <summary>Whether normal desktop presentation is selected.</summary>
+    public bool IsDesktopMode => !_isPlayMode;
+
+    /// <summary>Whether the current semantic route is the single real Library route.</summary>
+    public bool IsLibraryRouteActive
+    {
+        get => _isLibraryRouteActive;
+        private set => SetProperty(ref _isLibraryRouteActive, value);
+    }
+
+    /// <summary>Whether a module-supplied surface screen owns the content area.</summary>
+    public bool IsSurfaceActive
+    {
+        get => _isSurfaceActive;
+        private set => SetProperty(ref _isSurfaceActive, value);
+    }
+
+    /// <summary>Ordinary version 1 module surfaces exposed as dynamic navigation screens.</summary>
+    public IReadOnlyList<SurfaceNavItem> SurfaceScreens { get; private set; } = [];
+
+    /// <summary>Review and enable a signed companion for this process only.</summary>
+    public DesktopViewSession DesktopViews { get; }
+
+    /// <summary>Active ordinary surface screen projection.</summary>
+    public SurfaceScreenViewModel Surface { get; }
+
+    /// <summary>Native presentation for the active routed surface snapshot, when a trusted
+    /// companion claims it and can render this snapshot; otherwise null for the data fallback.</summary>
+    public Control? NativeSurfaceView
+    {
+        get => _nativeSurfaceView;
+        private set
+        {
+            if (ReferenceEquals(_nativeSurfaceView, value))
+                return;
+            _nativeSurfaceView = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasNativeSurface));
+        }
+    }
+
+    /// <summary>Whether a native surface view owns the routed surface content.</summary>
+    public bool HasNativeSurface => _nativeSurfaceView is not null;
+
+    /// <summary>Sections supplied alongside the catalog surface, rendered in Library.</summary>
+    public SurfaceScreenViewModel CatalogSections { get; }
+
+    /// <summary>The authoritative module-supplied catalog surface, when present.</summary>
+    public ModuleSurface? CatalogSurface => SurfaceRouting.Catalog(_shell.Library.Surfaces);
+
+    /// <summary>Whether the shell has a module-supplied catalog mapped to Library/Play.</summary>
+    public bool HasCatalogSurface => CatalogSurface is not null;
+
+    /// <summary>Whether the Library/Play presentation switch is available on the Library route.
+    /// Legacy Library routes stay usable without a catalog surface and keep the existing rail.</summary>
+    public bool IsCatalogModeAvailable =>
+        !IsDaemonUnavailable && HasCatalogSurface && IsLibraryRouteActive;
+
+    /// <summary>Label for switching between Library management and Play presentation.</summary>
+    public string CatalogModeLabel => IsPlayActive ? "Manage library" : "Presentation";
 
     /// <summary>Discover screen adapter over signed registry offers and advisory suggestions.</summary>
     public DiscoverScreenViewModel Discover { get; }
@@ -488,28 +602,6 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     /// <summary>Game workspaces select their own pin rather than the library.</summary>
     public bool LibraryRootSelected => IsDiscoverActive || IsLibraryActive && Library.AllSelected;
 
-    private IReadOnlyList<ModuleInfo>? _inventory;
-    /// <summary>Non-game shortcuts in inventory order.</summary>
-    public IReadOnlyList<ModuleShortcut> Shortcuts { get; private set; } = [];
-
-    /// <summary>Only visible providers participate in sidebar layout and keyboard navigation.</summary>
-    public IReadOnlyList<ModuleShortcut> VisibleShortcuts { get; private set; } = [];
-    /// <summary>Keep the manager accessible when there are no visible provider shortcuts.</summary>
-    public bool ShowManager => VisibleShortcuts.Count == 0;
-
-    internal void ToggleModule(string id)
-    {
-        Library.ToggleModule(id);
-        ProjectShortcuts();
-    }
-
-    private void ProjectShortcuts()
-    {
-        VisibleShortcuts = Shortcuts.Where(item => Library.ShowsModule(item.Id)).ToArray();
-        OnPropertyChanged(nameof(VisibleShortcuts));
-        OnPropertyChanged(nameof(ShowManager));
-    }
-
     private void RefreshSidebar()
     {
         var name = Overview.Accounts.FirstOrDefault(a => a.Selected || a.Id == Overview.SelectedAccountId)?.Username;
@@ -524,23 +616,6 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         };
         foreach (var pin in Library.Pins)
             pin.IsCurrent = gameId != null && pin.NavigationId == gameId;
-
-        var inventory = _shell.Library.Inventory;
-        if (!ReferenceEquals(inventory, _inventory))
-        {
-            _inventory = inventory;
-            Shortcuts = inventory.Where(m => m.Kind != "game" && m.Games.Count == 0)
-                .Select(m => new ModuleShortcut(m.Id, async () =>
-                {
-                    NavigateModulesCommand.Execute(null);
-                    await Modules.ShowInstalledTabCommand.ExecuteAsync(null);
-                    await Modules.SelectModuleAsync(m.Id);
-                })).ToArray();
-            OnPropertyChanged(nameof(Shortcuts));
-            ProjectShortcuts();
-        }
-        foreach (var item in Shortcuts)
-            item.Current = IsModulesActive && Modules.IsInstalledTab && Modules.SelectedModuleId == item.Id;
     }
 
     /// <summary>Whether the breadcrumb opens the collection picker.</summary>
@@ -548,7 +623,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
 
     private static string SectionName(ShellRoute route) => route switch
     {
-        PlayRoute => "Play",
+        SurfaceRoute => "Surface",
         LibraryRoute or GameRoute or GameContentRoute => "Library",
         DiscoverRoute => "Discover",
         ModulesRoute => "Modules",
@@ -558,10 +633,285 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         _ => "Overview",
     };
 
+    private (string Surface, string Section, string? Item)? _surfaceTarget;
+
+    internal void OpenSection(string surfaceId, string sectionId, string? itemId = null)
+    {
+        _surfaceTarget = (surfaceId, sectionId, itemId);
+        Navigate(new SurfaceRoute(surfaceId));
+    }
+
+    private void RefreshSurfaceProjection(ShellRoute route)
+    {
+        var surfaces = _shell.Library.Surfaces;
+        var screens = SurfaceRouting.Screens(surfaces);
+        var currentSurfaceId = route is SurfaceRoute surfaceRoute ? surfaceRoute.SurfaceId : null;
+        var changed = screens.Count != SurfaceScreens.Count;
+        if (!changed)
+        {
+            for (var index = 0; index < screens.Count; index++)
+            {
+                if (SurfaceScreens[index].Matches(screens[index])
+                    && ReferenceEquals(SurfaceScreens[index].Companion, Companion(screens[index].Id)))
+                {
+                    continue;
+                }
+                changed = true;
+                break;
+            }
+        }
+        if (changed)
+        {
+            SurfaceScreens = screens
+                .Select(screen => new SurfaceNavItem(screen, id => Navigate(new SurfaceRoute(id)))
+                {
+                    Companion = Companion(screen.Id),
+                })
+                .ToArray();
+            OnPropertyChanged(nameof(SurfaceScreens));
+        }
+        foreach (var entry in SurfaceScreens)
+        {
+            entry.IsCurrent = currentSurfaceId is not null
+                && string.Equals(entry.Id, currentSurfaceId, StringComparison.Ordinal);
+        }
+
+        var catalog = SurfaceRouting.Catalog(surfaces);
+        if (!ReferenceEquals(_lastCatalogSurface, catalog))
+        {
+            _lastCatalogSurface = catalog;
+            OnPropertyChanged(nameof(CatalogSurface));
+            OnPropertyChanged(nameof(HasCatalogSurface));
+        }
+        if (route is SurfaceRoute activeRoute)
+        {
+            var active = SurfaceRouting.FindScreen(surfaces, activeRoute.SurfaceId);
+            if (active is not null)
+            {
+                if (!ReferenceEquals(_projectedSurface, active)
+                    || !Surface.IsActive
+                    || !string.Equals(Surface.SurfaceId, active.Id, StringComparison.Ordinal))
+                {
+                    Surface.Project(active, active: true);
+                    _projectedSurface = active;
+                }
+                if (_surfaceTarget is { } target && active.Id == target.Surface)
+                {
+                    _surfaceTarget = null;
+                    Surface.Select(Surface.Items.FirstOrDefault(item => item.SectionId == target.Section
+                        && (target.Item is null || item.Id == target.Item)));
+                }
+                SyncNativeSurface(active);
+            }
+            else if (_shell.Library.HasLoaded)
+            {
+                Surface.ShowUnavailable(activeRoute.SurfaceId);
+                _projectedSurface = null;
+                DetachNativeSurface();
+            }
+            else
+            {
+                Surface.ShowLoading(activeRoute.SurfaceId);
+                _projectedSurface = null;
+                DetachNativeSurface();
+            }
+        }
+        else
+        {
+            _surfaceTarget = null;
+            Surface.Deactivate();
+            PruneInactiveNativeSurface(surfaces);
+        }
+
+        if (catalog is not null && IsLibraryActive)
+        {
+            if (!ReferenceEquals(_catalogProjected, catalog)
+                || !CatalogSections.IsActive
+                || !string.Equals(CatalogSections.SurfaceId, catalog.Id, StringComparison.Ordinal))
+            {
+                CatalogSections.Project(catalog, active: true);
+                _catalogProjected = catalog;
+            }
+        }
+        else
+        {
+            CatalogSections.Deactivate();
+        }
+        OnPropertyChanged(nameof(IsCatalogModeAvailable));
+        OnPropertyChanged(nameof(CatalogModeLabel));
+    }
+
+    private void SyncNativeSurface(ModuleSurface surface)
+    {
+        var factory = FindDesktopSurface(surface);
+        if (factory is null)
+        {
+            DetachNativeSurface();
+            return;
+        }
+        if (ReferenceEquals(_nativeSurfaceFactory, factory)
+            && ReferenceEquals(_nativeSurfaceSnapshot, surface))
+        {
+            return;
+        }
+        DetachNativeSurface();
+        try
+        {
+            var view = factory.CreateView(new DesktopSurfaceContext(
+                surface,
+                itemId => RequestSurfaceInstall(surface.Id, itemId),
+                () => _ = RefreshCurrentRouteAsync(),
+                () =>
+                {
+                    if (_shell.Navigation.CanGoBack)
+                        NavigateAction(_shell.Back);
+                },
+                _shell.Navigation.CanGoBack)
+            {
+                RequestRemove = itemId => RequestSurfaceRemove(surface.Id, itemId),
+            });
+            _nativeSurfaceFactory = factory;
+            _nativeSurfaceSnapshot = surface;
+            if (view is not null)
+                NativeSurfaceView = view;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _nativeSurfaceFactory = factory;
+            _nativeSurfaceSnapshot = surface;
+            _shell.ShowError(exception);
+        }
+    }
+
+    internal void ReportPlacementFailure(Exception error) => _shell.ShowError(error);
+
+    private IDesktopSurface? Companion(string id)
+    {
+        foreach (var factory in _desktopSurfaces)
+            if (factory.SurfaceId == id) return factory;
+        return DesktopViews.Resolve(id);
+    }
+
+    private IDesktopSurface? FindDesktopSurface(ModuleSurface surface)
+    {
+        try
+        {
+            var factory = Companion(surface.Id);
+            return factory?.CanRender(surface) == true ? factory : null;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _shell.ShowError(exception);
+            return null;
+        }
+    }
+
+    private void PruneInactiveNativeSurface(IReadOnlyList<ModuleSurface> surfaces)
+    {
+        if (_nativeSurfaceSnapshot is null)
+            return;
+        foreach (var surface in surfaces)
+        {
+            if (ReferenceEquals(surface, _nativeSurfaceSnapshot))
+                return;
+        }
+        DetachNativeSurface();
+    }
+
+    private void DetachNativeSurface(bool notify = true)
+    {
+        var view = _nativeSurfaceView;
+        _nativeSurfaceFactory = null;
+        _nativeSurfaceSnapshot = null;
+        if (view is null)
+            return;
+        if (notify)
+            NativeSurfaceView = null;
+        else
+            _nativeSurfaceView = null;
+        if (view is IDisposable disposable)
+        {
+            try { disposable.Dispose(); }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                if (!_disposed) _shell.ShowError(error);
+            }
+        }
+    }
+
+    private void ApplyPresentationMode(string mode, bool persist = true)
+    {
+        var normalized = ShellPresentationModes.Normalize(mode);
+        var changed = !string.Equals(_presentationMode, normalized, StringComparison.Ordinal);
+        _presentationMode = normalized;
+        _showLibraryManagement = false;
+        if (changed)
+        {
+            OnPropertyChanged(nameof(PresentationMode));
+            IsPlayMode = normalized == ShellPresentationModes.Play;
+            if (persist)
+            {
+                _ = EnqueuePreferenceUpdateAsync(current =>
+                    string.Equals(current.PresentationMode, normalized, StringComparison.Ordinal)
+                        ? current
+                        : current with { PresentationMode = normalized });
+            }
+        }
+    }
+
+    private void OpenPlayShelf()
+    {
+        ApplyPresentationMode(ShellPresentationModes.Play);
+        _showLibraryManagement = false;
+        if (_shell.CurrentRoute is not LibraryRoute)
+            Navigate(new LibraryRoute());
+        else
+            ScheduleRefresh();
+    }
+
+    private void OpenLibraryManagement()
+    {
+        _showLibraryManagement = true;
+        if (_shell.CurrentRoute is not LibraryRoute)
+            Navigate(new LibraryRoute());
+        else
+            ScheduleRefresh();
+    }
+
+    private void ToggleCatalogMode()
+    {
+        if (IsPlayActive)
+        {
+            _showLibraryManagement = true;
+            ScheduleRefresh();
+            return;
+        }
+        _showLibraryManagement = false;
+        if (!IsPlayMode)
+            ApplyPresentationMode(ShellPresentationModes.Play);
+        ScheduleRefresh();
+    }
+
+    private void ReturnToShelf()
+    {
+        if (_gameFromPlay)
+        {
+            OpenPlayShelf();
+            return;
+        }
+        if (_gameParentSurfaceId is { } surfaceId
+            && SurfaceRouting.FindScreen(_shell.Library.Surfaces, surfaceId) is not null)
+        {
+            Navigate(new SurfaceRoute(surfaceId));
+            return;
+        }
+        OpenLibraryManagement();
+    }
+
     private void OnLibraryPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (IsPlayActive && e.PropertyName is nameof(Library.InstalledGames) or nameof(Library.FavoriteCount) or nameof(Library.Collections))
-            Play.Refresh();
+            Presentation.Refresh();
         if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(Library.AllSelected))
             OnPropertyChanged(nameof(LibraryRootSelected));
         if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(Library.InCollection))
@@ -711,11 +1061,39 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     /// <summary>Modules route command.</summary>
     public RelayCommand NavigateModulesCommand { get; }
 
+    ICommand ILibraryNavigation.ManageModulesCommand => NavigateModulesCommand;
+    ICommand IDiscoverNavigation.NavigateLibraryCommand => NavigateLibraryCommand;
+
     /// <summary>Settings route command.</summary>
     public RelayCommand NavigateSettingsCommand { get; }
 
     /// <summary>Diagnostics route command.</summary>
     public RelayCommand NavigateDiagnosticsCommand { get; }
+
+    /// <summary>Switches between Library management and Play shelf presentation without changing
+    /// the persistent Desktop/Play mode or navigation history.</summary>
+    public RelayCommand ToggleCatalogModeCommand { get; }
+
+    /// <summary>Explicitly toggles the persistent Desktop/Play presentation mode without changing
+    /// the current route, history, parent shelf, selection or query.</summary>
+    public RelayCommand TogglePresentationModeCommand { get; }
+
+    /// <summary>Switches the persistent presentation mode while preserving route, history, parent,
+    /// selection and query.</summary>
+    public async Task SetPresentationModeAsync(string? mode)
+    {
+        var normalized = ShellPresentationModes.Normalize(mode);
+        ApplyPresentationMode(normalized, persist: false);
+        ScheduleRefresh();
+        await EnqueuePreferenceUpdateAsync(current =>
+            string.Equals(current.PresentationMode, normalized, StringComparison.Ordinal)
+                ? current
+                : current with { PresentationMode = normalized }).ConfigureAwait(true);
+    }
+
+    /// <summary>Flips between Desktop and Play presentation without navigating.</summary>
+    public Task TogglePresentationModeAsync() =>
+        SetPresentationModeAsync(IsPlayMode ? ShellPresentationModes.Desktop : ShellPresentationModes.Play);
 
     /// <summary>Back command.</summary>
     public RelayCommand BackCommand { get; }
@@ -860,6 +1238,121 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
             title: $"Install {request.DisplayName}",
             description: "Review the signed module install plan and confirm each required effect explicitly before applying.");
         ShowConsentDialog(dialog);
+    }
+
+    private void RequestSurfaceInstall(string surfaceId, string itemId) =>
+        RequestSurfacePackage(surfaceId, itemId, remove: false);
+
+    private void RequestSurfaceRemove(string surfaceId, string itemId) =>
+        RequestSurfacePackage(surfaceId, itemId, remove: true);
+
+    private void RequestSurfacePackage(string surfaceId, string itemId, bool remove)
+    {
+        if (_disposed)
+            return;
+        if (!_gate.CheckAccess)
+        {
+            _gate.Post(() =>
+            {
+                if (!_disposed)
+                    RequestSurfacePackage(surfaceId, itemId, remove);
+            });
+            return;
+        }
+        if (ConsentDialog is not null || HasPromptDialog)
+            return;
+        SurfacePackageReview? review;
+        ApiError? error;
+        var accepted = remove
+            ? _shell.TryCreateSurfaceRemove(surfaceId, itemId, out review, out error)
+            : _shell.TryCreateSurfaceInstall(surfaceId, itemId, out review, out error);
+        if (!accepted || review is null)
+        {
+            if (error is not null)
+                _shell.ShowError(error);
+            ScheduleRefresh();
+            return;
+        }
+        var (title, description) = SurfacePackageConsentText(review);
+        var dialog = ConsentDialogViewModel.ForPlanned(
+            review.Action,
+            _gate,
+            CreateError,
+            title: title,
+            description: description);
+        dialog.OperationStarted += session => _ = ObserveSurfacePackageTerminalAsync(session);
+        ShowConsentDialog(dialog);
+    }
+
+    private static (string Title, string Description) SurfacePackageConsentText(SurfacePackageReview review)
+    {
+        var item = review.ItemTitle;
+        var target = review.Target;
+        if (review.IsRemove)
+        {
+            return (
+                $"Remove {item} from {target}",
+                $"Review the removal plan for {item} from {target}. This deletes the exact installed build; confirm each required effect explicitly before applying.");
+        }
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return review.IsUpdate
+                ? ($"Update {item}",
+                    $"Review the update plan for {item}. The newer build is installed alongside the existing version, preserving current pins; confirm each required effect explicitly before applying.")
+                : ($"Install {item}",
+                    $"Review the install plan for {item} and confirm each required effect explicitly before applying.");
+        }
+        return review.IsUpdate
+            ? ($"Update {item} for {target}",
+                $"Review the update plan for {item} for {target}. The newer build is installed alongside the existing version, preserving current pins; confirm each required effect explicitly before applying.")
+            : ($"Install {item} for {target}",
+                $"Review the install plan for {item} for {target} and confirm each required effect explicitly before applying.");
+    }
+
+    private async Task ObserveSurfacePackageTerminalAsync(OperationSession session)
+    {
+        try
+        {
+            await session.WaitForTerminalAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return;
+        }
+        if (_disposed)
+            return;
+        var outcome = session.TypedOutcome as OperationOutcome<bool>;
+        var error = session.Error ?? outcome?.Error;
+        var succeeded = error is null
+            && (outcome is { IsSuccess: true, Value: true }
+                || (outcome is null && session.Status == OperationStatus.Succeeded));
+        if (succeeded)
+        {
+            try
+            {
+                await _shell.Library.RefreshAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception exception) when (!_disposed && exception is not OutOfMemoryException)
+            {
+                await ReportErrorAsync(exception).ConfigureAwait(false);
+            }
+            if (!_disposed)
+                ScheduleRefresh();
+            return;
+        }
+        if (error is not null)
+        {
+            _gate.Post(() =>
+            {
+                if (_disposed)
+                    return;
+                _shell.ShowError(error);
+                ScheduleRefresh();
+            });
+        }
     }
 
     private void OnModuleUnsandboxedRequested(ModuleUnsandboxedRequest request)
@@ -1165,12 +1658,13 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        DesktopViews.Select(null);
         _shell.PropertyChanged -= OnShellPropertyChanged;
         _shell.Overview.Changed -= OnCoreChanged;
         _shell.GameWorkspace.Changed -= OnCoreChanged;
         _shell.Library.Changed -= OnCoreChanged;
         Library.PropertyChanged -= OnLibraryPropertyChanged;
-        Play.Deactivate();
+        Presentation.Dispose();
         _shell.Library.InstallRequested -= OnLibraryInstallRequested;
         _shell.Modules.Changed -= OnCoreChanged;
         _shell.Modules.UnsandboxedRequested -= OnModuleUnsandboxedRequested;
@@ -1203,6 +1697,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         consent?.Dispose();
         _promptDialog?.Clear();
         _promptDialog = null;
+        DetachNativeSurface(notify: false);
         _gate.Dispose();
     }
 
@@ -1236,8 +1731,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
             DaemonConnectionState.Unavailable => "Daemon unavailable",
             _ => "Stopped",
         };
-        ConnectionTone = Presentation.Tone(StatusPresentation.FromDaemonConnection(session.State));
-        ConnectionObservedAt = Presentation.Timestamp(session.ObservedAt);
+        ConnectionTone = Rook.Desktop.Sdk.Presentation.Tone(StatusPresentation.FromDaemonConnection(session.State));
+        ConnectionObservedAt = Rook.Desktop.Sdk.Presentation.Timestamp(session.ObservedAt);
         ConnectionEndpoint = session.Status?.Endpoint ?? string.Empty;
         ConnectionDaemonVersion = session.Status?.Snapshot?.DaemonVersion ?? string.Empty;
         ConnectionError = CreateError(session.Error);
@@ -1255,27 +1750,44 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         CanRestartDaemon = session.State == DaemonConnectionState.RestartRequired;
         CanRetryConnection = session.State is not DaemonConnectionState.Connecting;
 
-        RouteToken = ShellRouteCodec.ToToken(_shell.CurrentRoute);
-        RouteTitle = SectionName(_shell.CurrentRoute);
-        IsOverviewActive = _shell.CurrentRoute is OverviewRoute;
-        if (_shell.CurrentRoute is GameRoute or GameContentRoute && !IsGameActive)
+        var route = _shell.CurrentRoute;
+        var previousRoute = _observedRoute;
+        _observedRoute = route;
+        RouteToken = ShellRouteCodec.ToToken(route);
+        IsOverviewActive = route is OverviewRoute;
+        if (route is GameRoute or GameContentRoute && !IsGameActive)
+        {
             _gameFromPlay = IsPlayActive;
+            _gameParentSurfaceId = previousRoute is SurfaceRoute parentSurface
+                ? parentSurface.SurfaceId
+                : null;
+        }
         var wasPlaying = IsPlayActive;
-        IsPlayActive = _shell.CurrentRoute is PlayRoute && !IsDaemonUnavailable;
-        if (wasPlaying && !IsPlayActive)
-            Play.Deactivate();
-        IsGameActive = _shell.CurrentRoute is GameRoute or GameContentRoute;
-        IsLibraryActive = _shell.CurrentRoute is LibraryRoute;
-        IsDiscoverActive = _shell.CurrentRoute is DiscoverRoute;
+        IsPlayMode = _presentationMode == ShellPresentationModes.Play;
+        var libraryRoute = route is LibraryRoute;
+        IsLibraryRouteActive = libraryRoute;
+        IsPlayActive = libraryRoute && IsPlayMode && !_showLibraryManagement && !IsDaemonUnavailable;
+        IsGameActive = route is GameRoute or GameContentRoute;
+        IsLibraryActive = libraryRoute && (!IsPlayMode || _showLibraryManagement);
+        IsDiscoverActive = route is DiscoverRoute;
+        IsSurfaceActive = route is SurfaceRoute && !IsDaemonUnavailable;
         OnPropertyChanged(nameof(InLibrary));
         OnPropertyChanged(nameof(LibraryRootSelected));
-        IsModulesActive = _shell.CurrentRoute is ModulesRoute;
-        IsOperationsActive = _shell.CurrentRoute is OperationsRoute;
-        IsSettingsActive = _shell.CurrentRoute is SettingsRoute;
-        IsDiagnosticsActive = _shell.CurrentRoute is DiagnosticsRoute;
+        IsModulesActive = route is ModulesRoute;
+        IsOperationsActive = route is OperationsRoute;
+        IsSettingsActive = route is SettingsRoute;
+        IsDiagnosticsActive = route is DiagnosticsRoute;
         CanGoBack = _shell.Navigation.CanGoBack;
         CanGoForward = _shell.Navigation.CanGoForward;
         OnPropertyChanged(nameof(CollectionPath));
+        RefreshSurfaceProjection(route);
+        RouteTitle = IsPlayActive
+            ? "Play"
+            : route is SurfaceRoute surfaceRoute
+                ? (SurfaceRouting.FindScreen(_shell.Library.Surfaces, surfaceRoute.SurfaceId) is { } activeSurface
+                    ? SurfaceNavItem.DisplayTitle(activeSurface)
+                    : "Surface")
+                : SectionName(route);
 
         ErrorBanner = CreateError(_shell.ErrorBanner);
         HasErrorBanner = ErrorBanner is not null;
@@ -1295,10 +1807,11 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         Workspace.Refresh();
         Library.Refresh();
         if (!wasPlaying && IsPlayActive)
-            Play.Refresh();
+            Presentation.Refresh();
         Discover.Refresh();
         Operations.Refresh();
         Modules.Refresh();
+        DesktopViews.Select(IsModulesActive ? _shell.Modules.SelectedModule : null);
         RefreshSidebar();
         Settings.Refresh();
         Doctor.Refresh();
@@ -1362,9 +1875,9 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     }
 
     private ErrorViewModel? CreateError(PresentedError? error) =>
-        ErrorViewModel.From(error, CreateActionCommand);
+        error is null ? null : ErrorViewModel.From(error, action => CreateActionCommand(action, error.Code));
 
-    private ICommand? CreateActionCommand(PresentedAction action)
+    private ICommand? CreateActionCommand(PresentedAction action, string errorCode)
     {
         if (action is null)
             return null;
@@ -1372,6 +1885,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         {
             PresentedActionKinds.StartDaemon => new AsyncRelayCommand(StartDaemonAsync),
             PresentedActionKinds.RestartDaemon => new AsyncRelayCommand(RestartDaemonAsync),
+            PresentedActionKinds.Retry when errorCode is ModuleErrorCodes.RegistryUnavailable
+                or ModuleErrorCodes.CatalogUnavailable => new AsyncRelayCommand(RefreshCurrentRouteAsync),
             PresentedActionKinds.Retry => new AsyncRelayCommand(RetryConnectionAsync),
             PresentedActionKinds.RefreshState
                 or PresentedActionKinds.ResetPagination

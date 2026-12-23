@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Windows.Input;
 using Re.Product.Api;
-using Rook.Desktop.Core.Common;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Modules;
 

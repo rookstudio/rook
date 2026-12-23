@@ -2,8 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace Rook.Desktop.App.Input;
 
-internal enum PadKey { None, Accept, Back, Option, About, Previous, Next, Couch, Menu, Up, Down, Left, Right }
-
 /// <summary>Only directions repeat. Refocusing never accepts a button held in the game.</summary>
 internal struct PadRepeat
 {
@@ -40,8 +38,11 @@ internal sealed class Gamepad : IDisposable
         (11, PadKey.Up), (12, PadKey.Down), (13, PadKey.Left), (14, PadKey.Right),
     ];
     private PadRepeat _repeat;
-    private nint _device;
-    internal bool Connected => _device != 0;
+    private readonly Dictionary<uint, nint> _devices = [];
+    private long _nextScan;
+    private nint _current;
+    internal bool Connected => _current != 0;
+    internal string? Name { get; private set; }
     internal bool Available { get; private set; }
 
     static Gamepad()
@@ -64,33 +65,63 @@ internal sealed class Gamepad : IDisposable
     internal PadKey Poll(bool active)
     {
         if (!Available) return PadKey.None;
-        SDL_UpdateGamepads();
+        SDL_PumpEvents();
         // Consume only controller events, never events owned by another SDL subsystem.
         SDL_FlushEvents(0x600, 0x65F);
-        if (Connected && SDL_GamepadConnected(_device) == 0)
+        var now = Environment.TickCount64;
+        foreach (var (id, handle) in _devices)
         {
-            SDL_CloseGamepad(_device);
-            _device = 0;
-            _repeat = default;
+            if (SDL_GamepadConnected(handle) != 0) continue;
+            _devices.Remove(id);
+            SDL_CloseGamepad(handle);
+            if (handle == _current)
+            {
+                SetCurrent(0);
+                _repeat = default;
+            }
+            _nextScan = 0;
         }
-        if (!Connected)
+        if (now >= _nextScan)
         {
+            _nextScan = now + 500;
             var ids = SDL_GetGamepads(out var count);
             try
             {
-                for (var i = 0; i < count && !Connected; i++)
-                    _device = SDL_OpenGamepad(unchecked((uint)Marshal.ReadInt32(ids, i * sizeof(uint))));
+                for (var i = 0; i < count; i++)
+                {
+                    var id = unchecked((uint)Marshal.ReadInt32(ids, i * sizeof(uint)));
+                    if (_devices.ContainsKey(id)) continue;
+                    var handle = SDL_OpenGamepad(id);
+                    if (handle != 0) _devices.Add(id, handle);
+                }
             }
             finally { SDL_free(ids); }
         }
-        return _repeat.Sample(active && Connected ? Read() : PadKey.None, active, Environment.TickCount64);
+        // A receiver or virtual controller can be first in SDL's list but idle.
+        var key = PadKey.None;
+        foreach (var handle in _devices.Values)
+        {
+            if (!Connected) SetCurrent(handle);
+            if (active && (key = Read(handle)) != PadKey.None)
+            {
+                if (_current != handle) SetCurrent(handle);
+                break;
+            }
+        }
+        return _repeat.Sample(key, active, now);
     }
 
-    private PadKey Read()
+    private void SetCurrent(nint handle)
+    {
+        _current = handle;
+        Name = handle == 0 ? null : Marshal.PtrToStringUTF8(SDL_GetGamepadName(handle)) ?? "Gamepad";
+    }
+
+    private static PadKey Read(nint device)
     {
         foreach (var (button, key) in Buttons)
-            if (SDL_GetGamepadButton(_device, button) != 0) return key;
-        return Stick(SDL_GetGamepadAxis(_device, 0), SDL_GetGamepadAxis(_device, 1));
+            if (SDL_GetGamepadButton(device, button) != 0) return key;
+        return Stick(SDL_GetGamepadAxis(device, 0), SDL_GetGamepadAxis(device, 1));
     }
 
     internal static PadKey Stick(int x, int y)
@@ -103,15 +134,17 @@ internal sealed class Gamepad : IDisposable
     public void Dispose()
     {
         if (!Available) return;
-        if (Connected) SDL_CloseGamepad(_device);
-        _device = 0;
+        foreach (var handle in _devices.Values) SDL_CloseGamepad(handle);
+        _devices.Clear();
+        SetCurrent(0);
         SDL_QuitSubSystem(GamepadSubsystem);
         Available = false;
     }
 
     [DllImport("SDL3")] private static extern byte SDL_InitSubSystem(uint flags);
     [DllImport("SDL3")] private static extern void SDL_QuitSubSystem(uint flags);
-    [DllImport("SDL3")] private static extern void SDL_UpdateGamepads();
+    [DllImport("SDL3")] private static extern void SDL_PumpEvents();
+    [DllImport("SDL3")] private static extern nint SDL_GetGamepadName(nint gamepad);
     [DllImport("SDL3")] private static extern void SDL_FlushEvents(uint first, uint last);
     [DllImport("SDL3")] private static extern nint SDL_GetGamepads(out int count);
     [DllImport("SDL3")] private static extern void SDL_free(nint memory);

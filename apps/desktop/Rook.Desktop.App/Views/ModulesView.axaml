@@ -228,6 +228,23 @@
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </StackPanel>
+                  <Border Classes="subtle"
+                          DataContext="{Binding $parent[Window].((vm:ShellWindowViewModel)DataContext).DesktopViews}"
+                          x:DataType="vm:DesktopViewSession" IsVisible="{Binding IsOffered}">
+                    <StackPanel Spacing="8">
+                      <TextBlock Text="Optional desktop view" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding Identity}" Classes="muted" TextWrapping="Wrap" />
+                      <StackPanel Spacing="6" IsVisible="{Binding CanEnable}">
+                        <TextBlock Text="This code runs inside Rook with your account’s access to files and the network. A signature confirms its source, not its safety. Keep the standard view if you’re unsure."
+                                   TextWrapping="Wrap" />
+                        <CheckBox IsChecked="{Binding Accepted, Mode=TwoWay}">
+                          <TextBlock Text="I trust these files to run on this computer" TextWrapping="Wrap" />
+                        </CheckBox>
+                        <Button Content="Run view until exit" Command="{Binding Enable}" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
                   <Border Classes="subtle">
                     <StackPanel Spacing="4">
                       <TextBlock Text="Unsandboxed execution (dangerous)" FontWeight="SemiBold" />

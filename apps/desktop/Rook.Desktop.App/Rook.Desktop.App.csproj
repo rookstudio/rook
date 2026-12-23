@@ -11,10 +11,18 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Rook.Desktop.App.Headless.Tests" />
+    <Using Include="Rook.Desktop.Core.Common" />
+    <Using Include="Rook.Desktop.Sdk" />
+    <Using Include="Rook.Desktop.Library" />
+    <Using Include="Rook.Desktop.Discover" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Respect.Avalonia.UI\Respect.Avalonia.UI.csproj" />
     <ProjectReference Include="..\Rook.Desktop.Core\Rook.Desktop.Core.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Sdk\Rook.Desktop.Sdk.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Play\Rook.Desktop.Play.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Library\Rook.Desktop.Library.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Discover\Rook.Desktop.Discover.csproj" />
     <ProjectReference Include="..\..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />
     <ProjectReference Include="..\..\..\src\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
@@ -24,4 +32,6 @@
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
+  <Import Project="$(RookModulesRoot)\src\DesktopCompanions.targets"
+          Condition="Exists('$(RookModulesRoot)\src\DesktopCompanions.targets')" />
 </Project>

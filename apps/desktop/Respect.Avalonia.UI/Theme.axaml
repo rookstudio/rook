@@ -333,6 +333,36 @@
   <Style Selector="Button:focus-visible /template/ ContentPresenter#PART_ContentPresenter, ToggleButton:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
   </Style>
+  <Style Selector="Button.tab">
+    <Setter Property="Height" Value="50" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontSize" Value="13.5" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.tab.active, Button.tab:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+  </Style>
+  <Style Selector="Button.tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="StackPanel.tabs ui|SelectionMarker">
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Height" Value="3" />
+    <Setter Property="CornerRadius" Value="1.5" />
+    <Setter Property="Background" Value="{DynamicResource RespectAccentBrush}" />
+  </Style>
+  <Style Selector="TextBlock.count">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+  </Style>
+  <Style Selector="Button.tab.active TextBlock.count">
+    <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
+  </Style>
   <Style Selector="TextBox">
     <Setter Property="MinHeight" Value="36" />
     <Setter Property="Padding" Value="11,7" />
@@ -396,7 +426,7 @@
                 <ui:SelectionMarker Active="{TemplateBinding IsCurrent}" CornerRadius="{Binding CornerRadius, ElementName=Glyph}"
                                     Background="{DynamicResource RespectAccentBrush}"
                                     BoxShadow="inset 0 1 0 0 #52FFFFFF, 0 3 12 0 #18FF6823" />
-                <ui:Glyph Width="22" Height="22" Kind="{TemplateBinding Icon}" />
+                <ui:Glyph Width="22" Height="22" Kind="{TemplateBinding Icon}" Artwork="{TemplateBinding Artwork}" />
               </Panel>
             </Border>
             <ContentPresenter x:Name="Label" Grid.Column="1" Margin="8,0" VerticalAlignment="Center" ClipToBounds="True"

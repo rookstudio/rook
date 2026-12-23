@@ -1,5 +1,6 @@
 using Re.Daemon.Client;
 using Re.Product.Api;
+using Rook.Desktop.Sdk;
 
 namespace Rook.Desktop.App.Composition;
 
@@ -35,4 +36,8 @@ public sealed record DesktopCompositionOptions
 
     /// <summary>Fake daemon control honored only by <see cref="DesktopComposition.CreateForTests"/>.</summary>
     public IDaemonControl? DaemonControl { get; init; }
+
+    /// <summary>Trusted desktop surface factories overriding
+    /// <see cref="BundledDesktopSurfaces.Create"/> in tests.</summary>
+    public IReadOnlyList<IDesktopSurface>? DesktopSurfaces { get; init; }
 }

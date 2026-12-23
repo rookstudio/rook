@@ -2,6 +2,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Rook.Desktop.App.ViewModels"
         xmlns:views="using:Rook.Desktop.App.Views"
+        xmlns:lib="using:Rook.Desktop.Library"
+        xmlns:sdk="using:Rook.Desktop.Sdk"
         xmlns:dialogs="using:Rook.Desktop.App.Views.Dialogs"
         xmlns:ui="using:Respect.Avalonia.UI"
         x:Class="Rook.Desktop.App.Views.MainWindow"
@@ -208,7 +210,7 @@
     <Style Selector="Grid#ShellGrid.compact ui|NavigationItem">
       <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Grid#ShellGrid:not(.compact) :is(Control).folded, Grid#ShellGrid:not(.compact) Separator.collapsed">
+    <Style Selector="Grid#ShellGrid:not(.compact) :is(Control).folded">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="Grid#ShellGrid.compact.short ItemsControl#Pins, Grid#ShellGrid:not(.short) Button#PinList">
@@ -354,139 +356,14 @@
             </Button>
           </Panel>
           <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <DockPanel Margin="13,6">
-            <StackPanel DockPanel.Dock="Top" x:Name="Destinations" Classes="navGroup">
-              <ui:NavigationItem x:Name="PlayLink" Content="Play" Icon="Play"
-                                 Command="{Binding NavigatePlayCommand}" IsCurrent="{Binding IsPlayActive}" />
-              <Panel>
-                <ui:NavigationItem Content="Library" Icon="Library"
-                                   Command="{Binding Library.SelectScopeCommand}" CommandParameter="all">
-                  <ui:NavigationItem.IsCurrent>
-                    <MultiBinding Converter="{x:Static BoolConverters.And}">
-                      <Binding Path="InLibrary" /><Binding Path="LibraryRootSelected" />
-                    </MultiBinding>
-                  </ui:NavigationItem.IsCurrent>
-                </ui:NavigationItem>
-                <Border Classes="expanded badge tally">
-                  <TextBlock Text="{Binding Library.Total}" />
-                </Border>
-              </Panel>
-              <Panel>
-                <ui:NavigationItem Content="Favorites" Icon="Star"
-                                   Command="{Binding Library.SelectScopeCommand}" CommandParameter="favorites"
-                                   Classes="dropTarget" Tag="favorites">
-                  <ui:NavigationItem.IsCurrent>
-                    <MultiBinding Converter="{x:Static BoolConverters.And}">
-                      <Binding Path="IsLibraryActive" /><Binding Path="Library.FavoritesSelected" />
-                    </MultiBinding>
-                  </ui:NavigationItem.IsCurrent>
-                </ui:NavigationItem>
-                <Border Classes="expanded badge tally">
-                  <TextBlock Text="{Binding Library.FavoriteCount}" />
-                </Border>
-              </Panel>
-              <ui:NavigationItem Content="Recently played" Icon="Clock"
-                                 Command="{Binding Library.SelectScopeCommand}" CommandParameter="recent">
-                <ui:NavigationItem.IsCurrent>
-                  <MultiBinding Converter="{x:Static BoolConverters.And}">
-                    <Binding Path="IsLibraryActive" /><Binding Path="Library.RecentSelected" />
-                  </MultiBinding>
-                </ui:NavigationItem.IsCurrent>
-              </ui:NavigationItem>
-              <DockPanel Classes="expanded railHeader dropTarget" Tag="pins">
-                <Button DockPanel.Dock="Right" Classes="icon" ToolTip.Tip="Configure pins" Click="ConfigurePins">
-                  <ui:Glyph Kind="Plus" />
-                </Button>
-                <Button Classes="quiet section" Content="Pinned" Classes.open="{Binding Library.PinsExpanded}"
-                        Tag="pins" Click="ToggleSection" />
-              </DockPanel>
-              <Separator Classes="collapsed" Height="1" Margin="9,22,9,21" />
-              <Button x:Name="PinList" Classes="collapsed icon sideHint" ToolTip.Tip="Pinned games"
-                      HorizontalAlignment="Center" Width="44" Height="42" Click="PinnedGames">
-                <ui:Glyph Width="18" Height="18" Kind="Pin" />
-              </Button>
-              <ItemsControl x:Name="Pins" Classes="navGroup" ItemsSource="{Binding Library.Pins}" Classes.folded="{Binding !Library.PinsExpanded}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:LibraryRowViewModel">
-                    <Button Classes="quiet pin sideHint" Classes.current="{Binding IsCurrent}" Padding="4,4" HorizontalContentAlignment="Stretch"
-                            Command="{Binding OpenCommand}" ToolTip.Tip="{Binding DisplayName}"
-                            ContextRequested="PinMenu" AutomationProperties.Name="{Binding DisplayName}">
-                      <Grid ColumnDefinitions="36,*">
-                        <views:GameArtwork Width="36" Height="36" CornerRadius="10" />
-                        <Border Classes="artRing" Margin="-3" CornerRadius="13" BorderThickness="2" IsHitTestVisible="False" />
-                        <StackPanel Grid.Column="1" Classes="expanded" Margin="11,0,0,0" VerticalAlignment="Center" Spacing="2">
-                          <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                          <TextBlock Text="{Binding Caption}" Classes="caption" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                      </Grid>
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <Button x:Name="CollectionList" Classes="collapsed icon sideHint" ToolTip.Tip="Collections"
-                      Width="44" Height="42" Classes.active="{Binding CollectionPath}" Click="ChooseCollection">
-                <ui:Glyph Width="19" Height="17" Kind="Folder" />
-              </Button>
-              <StackPanel Classes="expanded navGroup">
-                <DockPanel Classes="railHeader">
-                  <Button DockPanel.Dock="Right" Classes="icon" ToolTip.Tip="New collection" Click="NewCollection">
-                    <ui:Glyph Kind="Plus" />
-                  </Button>
-                  <Button Classes="quiet section" Content="Collections" Classes.open="{Binding Library.CollectionsExpanded}"
-                          Tag="collections" Click="ToggleSection" />
-                </DockPanel>
-                <ItemsControl x:Name="Folders" Classes="navGroup" ItemsSource="{Binding Library.Collections}" IsVisible="{Binding Library.CollectionsExpanded}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:LibraryCollection">
-                      <ui:NavigationItem Icon="Folder"
-                                         AutomationProperties.Name="{Binding Name}" Classes="dropTarget"
-                                         Command="{Binding $parent[Window].((vm:ShellWindowViewModel)DataContext).Library.SelectScopeCommand}"
-                                         CommandParameter="{Binding Scope}" ContextRequested="CollectionMenu">
-                        <ui:NavigationItem.IsCurrent>
-                          <MultiBinding Converter="{x:Static BoolConverters.And}">
-                            <Binding Path="Selected" />
-                            <Binding Path="$parent[Window].((vm:ShellWindowViewModel)DataContext).IsLibraryActive" />
-                          </MultiBinding>
-                        </ui:NavigationItem.IsCurrent>
-                        <DockPanel>
-                          <Border DockPanel.Dock="Right" Classes="badge" Margin="6,0,4,0" Padding="6,2">
-                            <TextBlock Text="{Binding Count}" />
-                          </Border>
-                          <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                        </DockPanel>
-                      </ui:NavigationItem>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
+            <StackPanel Margin="13,6" x:Name="Destinations" Classes="navGroup">
+              <StackPanel.Resources>
+              <DataTemplate x:Key="ModuleManager" x:DataType="vm:ShellWindowViewModel">
+                <ui:NavigationItem Content="Manage modules" Icon="Modules"
+                                   Command="{Binding NavigateModulesCommand}" IsCurrent="{Binding IsModulesActive}" />
+              </DataTemplate>
+              </StackPanel.Resources>
             </StackPanel>
-            <StackPanel Classes="navGroup" VerticalAlignment="Bottom">
-              <DockPanel Classes="expanded railHeader">
-                <Button DockPanel.Dock="Right" Classes="icon" ToolTip.Tip="Configure modules" Click="ConfigureModules">
-                  <ui:Glyph Kind="Filter" />
-                </Button>
-                <Button Classes="quiet section" Content="Modules" Classes.open="{Binding Library.ModulesExpanded}" Click="ToggleModules" />
-              </DockPanel>
-              <Separator Classes="collapsed" Height="1" Margin="9,12" />
-              <Panel Classes.folded="{Binding !Library.ModulesExpanded}">
-                <ItemsControl Classes="navGroup" ItemsSource="{Binding VisibleShortcuts}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:ModuleShortcut">
-                      <ui:NavigationItem Content="{Binding Name}" Icon="{Binding Icon}" Command="{Binding Open}" IsCurrent="{Binding Current}" />
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <ui:NavigationItem Content="Manage modules" Icon="Modules" IsVisible="{Binding ShowManager}"
-                                   Command="{Binding NavigateModulesCommand}">
-                  <ui:NavigationItem.IsCurrent>
-                    <MultiBinding Converter="{x:Static BoolConverters.And}">
-                      <Binding Path="IsModulesActive" /><Binding Path="ShowManager" />
-                    </MultiBinding>
-                  </ui:NavigationItem.IsCurrent>
-                </ui:NavigationItem>
-              </Panel>
-            </StackPanel>
-            </DockPanel>
           </ScrollViewer>
           <StackPanel Grid.Row="2" Classes="navGroup" Margin="13,0,13,12">
             <Separator Margin="9,5" />
@@ -567,11 +444,24 @@
             </Panel>
           </Grid>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+            <StackPanel x:Name="AppTools" Orientation="Horizontal" Spacing="6">
+              <StackPanel.Resources>
+              <DataTemplate x:Key="PresentationSwitch" x:DataType="vm:ShellWindowViewModel">
+            <Button IsVisible="{Binding IsCatalogModeAvailable}" Command="{Binding ToggleCatalogModeCommand}"
+                    ToolTip.Tip="Switch between Library management and Play presentation" CornerRadius="10">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ui:Glyph Kind="Library" Width="18" Height="18" /><TextBlock Text="{Binding CatalogModeLabel}" FontSize="13" />
+              </StackPanel>
+            </Button>
+              </DataTemplate>
+              <DataTemplate x:Key="CouchSwitch" x:DataType="vm:ShellWindowViewModel">
             <Button IsVisible="{Binding IsPlayActive}" Click="ToggleCouch" ToolTip.Tip="Couch mode" CornerRadius="10">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <ui:Glyph Kind="Gamepad" Width="18" Height="18" /><TextBlock Text="Couch mode" FontSize="13" />
               </StackPanel>
             </Button>
+              </DataTemplate>
+              <DataTemplate x:Key="Appearance" x:DataType="vm:ShellWindowViewModel">
             <Button Classes="icon" ToolTip.Tip="Appearance">
               <ui:Glyph Kind="Palette" />
               <Button.Flyout>
@@ -596,9 +486,14 @@
                 </Flyout>
               </Button.Flyout>
             </Button>
+              </DataTemplate>
+              <DataTemplate x:Key="Operations" x:DataType="vm:ShellWindowViewModel">
             <Button Classes="icon" ToolTip.Tip="Operations" Command="{Binding ToggleOperationDockCommand}">
               <ui:Glyph Kind="Download" />
             </Button>
+              </DataTemplate>
+              </StackPanel.Resources>
+            </StackPanel>
             <Button Classes="icon" ToolTip.Tip="More options" Click="MoreOptions">
               <ui:Glyph Kind="More" />
             </Button>
@@ -643,60 +538,37 @@
       <Border x:Name="WorkspaceInset" Grid.Column="1" Grid.Row="2">
         <Panel>
           <Panel x:Name="Routes" IsVisible="{Binding !IsDaemonUnavailable}">
-            <Panel IsVisible="{Binding IsOverviewActive}">
-              <views:OverviewView DataContext="{Binding Overview}" />
+            <Panel x:Name="SurfaceHost" IsVisible="{Binding IsSurfaceActive}">
+              <Panel IsVisible="{Binding !HasNativeSurface}">
+                <views:SurfaceView x:Name="SurfacePage" DataContext="{Binding Surface}" />
+              </Panel>
+              <ContentControl x:Name="NativeSurfacePage"
+                              IsVisible="{Binding HasNativeSurface}"
+                              Content="{Binding NativeSurfaceView}"
+                              HorizontalContentAlignment="Stretch"
+                              VerticalContentAlignment="Stretch"
+                              Focusable="True" />
             </Panel>
-            <Panel IsVisible="{Binding IsGameActive}">
+            <DockPanel x:Name="GamePage" IsVisible="{Binding IsGameActive}">
+              <Button x:Name="CouchReturn" DockPanel.Dock="Top" IsVisible="False" HorizontalAlignment="Left"
+                      Margin="0,0,0,12" Command="{Binding ReturnToShelfCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="9">
+                  <ui:Glyph Kind="Back" Width="20" Height="20" /><TextBlock Text="Play" />
+                </StackPanel>
+              </Button>
+              <ScrollViewer DockPanel.Dock="Top" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="GameTools" Orientation="Horizontal" Spacing="6" />
+              </ScrollViewer>
               <views:GameWorkspaceView DataContext="{Binding Workspace}" />
-            </Panel>
+            </DockPanel>
             <Panel IsVisible="{Binding IsLibraryActive}">
-              <views:LibraryView x:Name="LibraryPage" DataContext="{Binding Library}" />
-            </Panel>
-            <Panel IsVisible="{Binding IsDiscoverActive}">
-              <views:DiscoverView x:Name="DiscoverPage" DataContext="{Binding Discover}" />
-            </Panel>
-            <Panel IsVisible="{Binding IsOperationsActive}">
-              <views:OperationsView DataContext="{Binding Operations}" />
-            </Panel>
-            <Panel IsVisible="{Binding IsModulesActive}">
-              <views:ModulesView DataContext="{Binding Modules}" />
-            </Panel>
-            <Panel IsVisible="{Binding IsSettingsActive}">
-              <views:SettingsView DataContext="{Binding Settings}" />
-            </Panel>
-            <Panel IsVisible="{Binding IsDiagnosticsActive}">
               <Grid RowDefinitions="Auto,*">
-                <Button Classes="quiet" HorizontalAlignment="Right" Margin="0,0,0,8" Content="Connection details">
-                  <Button.Flyout>
-                    <Flyout Placement="BottomEdgeAlignedRight" VerticalOffset="8">
-                      <ScrollViewer MaxHeight="420" Width="320" Margin="4">
-                        <StackPanel Spacing="8">
-                          <TextBlock Text="{Binding ConnectionText}" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" />
-                          <SelectableTextBlock Text="{Binding ConnectionDaemonVersion}" TextWrapping="Wrap"
-                                               FontSize="{DynamicResource RespectFontSizeSm}" Foreground="{DynamicResource RespectMutedTextBrush}"
-                                               IsVisible="{Binding ConnectionDaemonVersion, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                          <SelectableTextBlock Text="{Binding ConnectionEndpoint}" TextWrapping="Wrap" IsVisible="{Binding ConnectionEndpoint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                          <TextBlock Text="{Binding ConnectionObservedAt}" Classes="caption" />
-                          <Border Classes="subtle" IsVisible="{Binding HasConnectionError}">
-                            <views:ErrorDetailView DataContext="{Binding ConnectionError}" />
-                          </Border>
-                          <Separator Margin="0,6" />
-                          <DockPanel>
-                            <TextBlock DockPanel.Dock="Right" Text="{Binding StateWatchText}" Classes="muted" />
-                            <TextBlock Text="State watch" FontWeight="SemiBold" />
-                          </DockPanel>
-                          <TextBlock Text="Resync acknowledgement pending" IsVisible="{Binding ResyncPending}" />
-                          <TextBlock Text="{Binding StateErrorText}" TextWrapping="Wrap" IsVisible="{Binding StateErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                          <TextBlock Text="CURRENT ROUTE" Classes="kicker" Margin="0,8,0,0" />
-                          <SelectableTextBlock Text="{Binding RouteToken}" TextWrapping="Wrap" />
-                          <TextBlock Text="{Binding Overview.SnapshotStamp, StringFormat='Overview: {0}'}" IsVisible="{Binding Overview.HasLoaded}" Classes="caption" />
-                          <TextBlock Text="{Binding Library.SnapshotStamp, StringFormat='Library: {0}'}" IsVisible="{Binding Library.HasLoaded}" Classes="caption" />
-                        </StackPanel>
-                      </ScrollViewer>
-                    </Flyout>
-                  </Button.Flyout>
-                </Button>
-                <views:DoctorView Grid.Row="1" DataContext="{Binding Doctor}" />
+                <Border Grid.Row="0" Classes="card" Margin="0,0,0,10" IsVisible="{Binding CatalogSections.HasSections}">
+                  <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                    <views:SurfaceSectionsView DataContext="{Binding CatalogSections}" />
+                  </ScrollViewer>
+                </Border>
+                <lib:LibraryView Grid.Row="1" x:Name="LibraryPage" DataContext="{Binding Library}" />
               </Grid>
             </Panel>
           </Panel>
@@ -721,7 +593,7 @@
           </ScrollViewer>
         </Panel>
       </Border>
-      <views:PlayView x:Name="PlayPage" Grid.Column="1" Grid.Row="2" IsVisible="{Binding IsPlayActive}" />
+      <Panel x:Name="Presentations" Grid.Column="1" Grid.Row="2" />
       <Border Grid.Row="2" Grid.Column="1" x:Name="Notice" IsVisible="False" HorizontalAlignment="Center"
               VerticalAlignment="Bottom" MaxWidth="510" Margin="18" Padding="14,6,7,6" CornerRadius="14"
               Background="{DynamicResource RespectSurfaceAltBrush}" BorderThickness="1"
@@ -750,8 +622,8 @@
       <Border x:Name="DragBadge" IsVisible="False" CornerRadius="11" Padding="7" MaxWidth="240"
               Background="{DynamicResource RespectSurfaceAltBrush}" BorderThickness="1"
               BorderBrush="{DynamicResource RespectAccentBrush}" BoxShadow="0 6 20 0 #60000000">
-        <DockPanel x:DataType="vm:LibraryRowViewModel">
-          <views:GameArtwork Width="36" Height="36" CornerRadius="7" />
+        <DockPanel x:DataType="lib:LibraryRowViewModel">
+          <sdk:GameArtwork Width="36" Height="36" CornerRadius="7" />
           <StackPanel Margin="10,0,6,0" VerticalAlignment="Center" Spacing="2">
             <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
             <TextBlock x:Name="DropHint" Classes="caption" TextTrimming="CharacterEllipsis" />

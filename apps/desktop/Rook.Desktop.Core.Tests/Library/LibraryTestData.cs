@@ -1,4 +1,5 @@
 using Re.Module.Sdk;
+using Re.Product;
 using Re.Product.Api;
 using Rook.Desktop.Core.Library;
 using Rook.Desktop.Core.State;
@@ -104,10 +105,11 @@ internal static class LibraryTestData
     public static OverviewSnapshot Overview(
         IReadOnlyList<GameCard> games,
         StateStamp? stamp = null,
-        IReadOnlyList<ApiDiagnostic>? diagnostics = null)
+        IReadOnlyList<ApiDiagnostic>? diagnostics = null,
+        IReadOnlyList<ModuleSurface>? surfaces = null)
     {
         var value = stamp ?? DefaultStamp;
-        return WorkspaceTestData.Snapshot(
+        var snapshot = WorkspaceTestData.Snapshot(
             games.Select(card => card with
             {
                 CatalogGeneration = value.CatalogGeneration,
@@ -118,6 +120,7 @@ internal static class LibraryTestData
             value.Revision,
             value.DaemonEpoch,
             diagnostics: diagnostics);
+        return surfaces is null ? snapshot : snapshot with { Surfaces = surfaces };
     }
 
     public static ModulesPage ModulesPage(
@@ -162,7 +165,8 @@ internal sealed class ScriptedLibraryApi
         IReadOnlyList<GameCard> cards,
         IReadOnlyList<ModuleInfo> modules,
         IReadOnlyList<ModuleOffer> offers,
-        StateStamp? stamp = null)
+        StateStamp? stamp = null,
+        IReadOnlyList<ModuleSurface>? surfaces = null)
     {
         _api = new ScriptedApplicationApi();
         var value = stamp ?? LibraryTestData.DefaultStamp;
@@ -171,7 +175,10 @@ internal sealed class ScriptedLibraryApi
             ct.ThrowIfCancellationRequested();
             Interlocked.Increment(ref _overviewCalls);
             LastOverviewQuery = query;
-            return Task.FromResult(LibraryTestData.Overview(cards, value));
+            return Task.FromResult(LibraryTestData.Overview(
+                cards,
+                value,
+                surfaces: surfaces));
         };
         _api.QueryModules = (query, ct) =>
         {

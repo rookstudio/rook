@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:sdk="using:Rook.Desktop.Sdk"
              xmlns:views="using:Rook.Desktop.App.Views"
              x:Class="Rook.Desktop.App.Views.DoctorView"
              x:DataType="vm:DoctorScreenViewModel"
@@ -20,7 +21,7 @@
       <TextBlock Text="Errors" FontWeight="SemiBold" />
       <ItemsControl ItemsSource="{Binding Errors}">
         <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
+          <DataTemplate x:DataType="sdk:DiagnosticRowViewModel">
             <Border Classes="subtle" Margin="0,2">
               <StackPanel Spacing="2">
                 <TextBlock Text="{Binding Code}" FontWeight="SemiBold" />
@@ -36,7 +37,7 @@
       <TextBlock Text="Warnings" FontWeight="SemiBold" />
       <ItemsControl ItemsSource="{Binding Warnings}">
         <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
+          <DataTemplate x:DataType="sdk:DiagnosticRowViewModel">
             <Border Classes="subtle" Margin="0,2">
               <StackPanel Spacing="2">
                 <TextBlock Text="{Binding Code}" FontWeight="SemiBold" />
@@ -50,7 +51,7 @@
       <TextBlock Text="Information" FontWeight="SemiBold" />
       <ItemsControl ItemsSource="{Binding Info}">
         <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
+          <DataTemplate x:DataType="sdk:DiagnosticRowViewModel">
             <Border Classes="subtle" Margin="0,2">
               <StackPanel Spacing="2">
                 <TextBlock Text="{Binding Code}" FontWeight="SemiBold" />

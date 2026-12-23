@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <Description>Desktop presentation contracts and shared Avalonia controls for Rook.</Description>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Respect.Avalonia.UI\Respect.Avalonia.UI.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Core\Rook.Desktop.Core.csproj" />
+    <PackageReference Include="Avalonia" />
+  </ItemGroup>
+</Project>

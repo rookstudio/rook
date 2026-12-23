@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Rook.Desktop.App\Rook.Desktop.App.csproj" />
+    <ProjectReference Include="..\Examples\Sample.Shelf\Desktop\Sample.Shelf.Desktop.csproj" />
     <ProjectReference Include="..\Rook.Desktop.Core\Rook.Desktop.Core.csproj" />
     <ProjectReference Include="..\Rook.Desktop.TestSupport\Rook.Desktop.TestSupport.csproj" />
     <ProjectReference Include="..\..\..\src\Re.Product\Re.Product.csproj" />
@@ -14,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="../../../design/Rook.html" LogicalName="Rook.html" />
+    <EmbeddedResource Include="Lookout.png" LogicalName="Lookout.png" />
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Headless" />
   </ItemGroup>

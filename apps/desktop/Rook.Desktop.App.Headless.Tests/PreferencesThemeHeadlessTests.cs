@@ -75,6 +75,8 @@ public sealed class PreferencesThemeHeadlessTests
         await using var host = await UiTestHost.CreateAsync();
         host.Shell.CurrentRoute.Should().Be(new LibraryRoute());
         var window = host.Window!;
+        var editor = window.LayoutEditor;
+        editor.Toggle(editor.For(Re.Product.SurfaceSlots.Sidebar).Single(p => p.Title == "Manage modules"));
         window.SetCurrentValue(Window.WidthProperty, 1536d);
         window.SetCurrentValue(Window.HeightProperty, 960d);
         await host.PumpAsync();

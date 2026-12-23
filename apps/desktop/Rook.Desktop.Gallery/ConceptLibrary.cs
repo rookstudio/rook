@@ -14,6 +14,8 @@ internal sealed class ConceptLibrary
 {
     private readonly GameCard[] _games;
     private readonly LibraryPreferences _preferences;
+    private readonly ModuleSurface _catalogSurface;
+    private readonly ModuleSurface _extensionsSurface;
 
     public ConceptLibrary(TempDirectory assets)
     {
@@ -31,6 +33,16 @@ internal sealed class ConceptLibrary
         var notInstalled = missing.RootElement.EnumerateArray().Select(value => value.GetInt32()).ToHashSet();
         int[] daysAgo = [0, 1, 3, 5, 6, 7, 9, 12];
         var today = DateTime.Today;
+        // Transparent export of lookoutArt()'s masked vector from the concept.
+        var logo = assets.File("lookout.png");
+        using (var source = typeof(ConceptLibrary).Assembly.GetManifestResourceStream("Lookout.png")!)
+        using (var output = File.Create(logo))
+            source.CopyTo(output);
+        var start = html.IndexOf("const presentations={", StringComparison.Ordinal);
+        var end = html.IndexOf("\n};", start, StringComparison.Ordinal);
+        var contributions = html[start..end].Split('\n').Skip(1)
+            .Select(line => line.Trim().Split(':', 2))
+            .ToDictionary(parts => int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), parts => parts[1]);
         _games = new GameCard[games.RootElement.GetArrayLength()];
         for (var index = 0; index < _games.Length; index++)
         {
@@ -43,8 +55,11 @@ internal sealed class ConceptLibrary
             var image = images.RootElement[art.RootElement[index].GetInt32()].GetString()!;
             var path = assets.File($"cover-{index}.jpg");
             File.WriteAllBytes(path, Convert.FromBase64String(image[(image.IndexOf(',') + 1)..]));
-            // The concept labels its module card with its selected instance, not its store.
-            var instance = index == 1;
+            var contribution = contributions.GetValueOrDefault(index, string.Empty);
+            var lettering = Field(contribution, "lettering");
+            var edition = Field(contribution, "edition");
+            var instance = contribution.Contains("variants:craft.map(", StringComparison.Ordinal);
+            var variants = contribution.IndexOf("variants:[", StringComparison.Ordinal);
             _games[index] = WorkspaceTestData.Card(id, game[0].GetString(), ready: installed,
                 installState: installed ? LauncherGameInstallState.Installed : LauncherGameInstallState.NotInstalled,
                 instances: instance ?
@@ -52,27 +67,110 @@ internal sealed class ConceptLibrary
                     new LauncherInstanceView("main", label, id, "1.21.4", true, true, false, null),
                     new LauncherInstanceView("vanilla", "Vanilla", id, "1.21.5", false, true, false, null),
                     new LauncherInstanceView("friends", "With friends", id, "1.20.1", false, true, false, null),
-                ] : [],
+                ] : variants < 0 ? [] : Choices(id, contribution[(variants + "variants:".Length)..]),
                 steps: [new GameReadinessStep("Installed", installed)]) with
             {
                 Summary = installed ? "Ready to launch." : "Install game files to play.",
                 Image = new ImageRef(ImageRole.Generic, path),
-                Source = instance ? "Game module" : label,
+                Branding = contribution.StartsWith("lookoutArt()", StringComparison.Ordinal)
+                    ? new() { Logo = new(ImageRole.Emblem, logo) }
+                    : lettering is null ? null : new() { Lettering = lettering },
+                Source = edition ?? label,
                 Stats = seconds == 0 ? null : new(id, seconds, 1, played, played, seconds, seconds, [], false, 0),
             };
         }
+        // The concept's legacy favorites and folders now live in the module-supplied catalog;
+        // pins remain local shell layout preferences.
+        var favoriteIndices = favorites.RootElement.EnumerateArray()
+            .Select(index => index.GetInt32()).ToHashSet();
+        var catalogCollections = collections.RootElement.EnumerateArray()
+            .Select(row => new SurfaceCollection(row[0].GetString()!, CanonicalKeys(row[1])))
+            .ToArray();
+        var catalogGames = _games.Select((game, index) => new SurfaceGame(
+            Canonical(index),
+            game.GameId,
+            game.DisplayName,
+            favoriteIndices.Contains(index),
+            false)
+        {
+            Image = game.Image,
+            Branding = game.Branding,
+        }).ToArray();
+        _catalogSurface = new ModuleSurface("library.catalog", "Library", [])
+        {
+            Version = 1,
+            Catalog = new SurfaceCatalog(catalogGames, catalogCollections),
+        };
+        using var moduleRows = ReadArray("const modules=", ";");
+        var sections = new List<SurfaceSection>();
+        for (var index = 0; index < moduleRows.RootElement.GetArrayLength(); index++)
+        {
+            var module = moduleRows.RootElement[index];
+            var name = module[0].GetString()!;
+            var sectionId = name.ToLowerInvariant().Replace(' ', '-');
+            var items = module[3].EnumerateArray()
+                .Select(entry => entry.GetInt32())
+                .Select(gameIndex =>
+                {
+                    var game = _games[gameIndex];
+                    return new SurfaceItem(
+                        sectionId + ":" + Canonical(gameIndex),
+                        game.DisplayName,
+                        game.Source,
+                        game.GameId);
+                })
+                .ToArray();
+            sections.Add(new SurfaceSection(sectionId, name, items));
+        }
+        // An ordinary navigable surface built from the concept's module pages.
+        _extensionsSurface = new ModuleSurface("gallery.extensions", "Extensions", sections)
+        {
+            Mounts =
+            [
+                new SurfaceMount("open", SurfaceSlots.Sidebar) { HiddenByDefault = true },
+                new SurfaceMount("quick", SurfaceSlots.AppBar)
+                {
+                    HiddenByDefault = true,
+                    Glyph = new SurfaceGlyph("Layers")
+                    {
+                        Outline = "M12 2 L22 8 L12 14 L2 8 Z",
+                        Detail = "M2 13 L12 19 L22 13", Lift = 2,
+                    },
+                },
+                new SurfaceMount("shelf", SurfaceSlots.Group) { SectionId = sections[0].Id, HiddenByDefault = true },
+            ],
+        };
         _preferences = new LibraryPreferences
         {
             Sort = "recent",
             Descending = true,
-            Favorites = Keys(favorites.RootElement),
             Pins = Keys(pins.RootElement),
-            Collections = collections.RootElement.EnumerateArray().ToDictionary(
-                row => row[0].GetString()!, row => Keys(row[1]), StringComparer.OrdinalIgnoreCase),
         };
+
+        static string? Field(string entry, string key)
+        {
+            var prefix = key + ":'";
+            var offset = entry.IndexOf(prefix, StringComparison.Ordinal);
+            if (offset < 0) return null;
+            offset += prefix.Length;
+            return entry[offset..entry.IndexOf('\'', offset)];
+        }
+
+        static LauncherInstanceView[] Choices(string id, string value)
+        {
+            var end = value.IndexOf("]]", StringComparison.Ordinal) + 2;
+            using var choices = JsonDocument.Parse(value[..end].Replace('\'', '"'));
+            return choices.RootElement.EnumerateArray().Select((choice, i) => new LauncherInstanceView(
+                $"choice-{i}", choice[0].GetString()!, id, choice[1].GetString(), i == 0, true, false, null)).ToArray();
+        }
 
         string[] Keys(JsonElement indices) => indices.EnumerateArray()
             .Select(index => "game:" + _games[index.GetInt32()].GameId).ToArray();
+
+        string[] CanonicalKeys(JsonElement indices) => indices.EnumerateArray()
+            .Select(index => Canonical(index.GetInt32())).ToArray();
+
+        static string Canonical(int index) => "concept:" + index;
 
         JsonDocument ReadArray(string prefix, string suffix)
         {
@@ -88,6 +186,7 @@ internal sealed class ConceptLibrary
     public LibraryPreferences Configure(ScriptedApplicationApi api, string mode)
     {
         var cards = _games;
+        var catalogSurface = _catalogSurface;
         if (mode == "discover")
         {
             cards = _games.Where(game => game.Ready).ToArray();
@@ -107,7 +206,31 @@ internal sealed class ConceptLibrary
             "strict", "/modules", ["/modules"], audit, [], [], false, WorkspaceTestData.At));
         api.GetModule = (id, _) => Task.FromResult(new ModuleDetail(modules.Single(m => m.Id == id),
             "strict", audit, [], false, "gen-1", 0) { DaemonEpoch = "epoch-1" });
-        api.GetOverview = (_, _) => Task.FromResult(WorkspaceTestData.Snapshot(cards));
+        if (mode == "discover")
+        {
+            // Discover's preview omits games without files; keep the catalog consistent with the
+            // returned cards while preserving the remaining entries' order and flags.
+            var installed = cards.Select(game => game.GameId).ToHashSet(StringComparer.Ordinal);
+            var games = catalogSurface.Catalog!.Games
+                .Where(game => installed.Contains(game.GameId))
+                .ToArray();
+            var canonical = games.Select(game => game.Id).ToHashSet(StringComparer.Ordinal);
+            var collections = catalogSurface.Catalog.Collections
+                .Select(collection => collection with
+                {
+                    Members = collection.Members.Where(canonical.Contains).ToArray(),
+                })
+                .ToArray();
+            catalogSurface = catalogSurface with
+            {
+                Catalog = new SurfaceCatalog(games, collections),
+            };
+        }
+        var surfaceStore = new MutableSurfaceCatalog(catalogSurface);
+        api.EditSurface = surfaceStore.EditAsync;
+        api.GetOverview = (_, _) => Task.FromResult(WorkspaceTestData.Snapshot(
+            cards,
+            surfaces: [surfaceStore.Current, _extensionsSurface]));
         api.GetGame = (id, _) => Task.FromResult(cards.Single(game => game.GameId == id));
         var stamp = new StateStamp("gen-1", 0, "epoch-1");
         api.QueryTargets = (query, _) =>
@@ -131,7 +254,10 @@ internal sealed class ConceptLibrary
         api.GetLastInstanceDiagnostics = static (_, _, _) => Task.FromResult<InstanceDiagnosticsReport?>(null);
         return _preferences with
         {
-            Layout = mode is "below" or "flat" or "discover" ? "grid" : mode,
+            Layout = mode is "below" or "flat" or "discover" or "extensions" ? "grid" : mode,
+            VisibilityOverrides = mode == "extensions"
+                ? ["surface:gallery.extensions/quick", "surface:gallery.extensions/shelf"]
+                : [],
             FlatGrid = mode is "flat" or "below",
             CaptionsBelow = mode == "below",
         };

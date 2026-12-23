@@ -1,0 +1,151 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:Respect.Avalonia.UI"
+             xmlns:vm="using:Rook.Desktop.Discover"
+             xmlns:lib="using:Rook.Desktop.Library"
+             xmlns:sdk="using:Rook.Desktop.Sdk"
+             x:Class="Rook.Desktop.Discover.DiscoverView"
+             x:DataType="vm:DiscoverScreenViewModel" x:CompileBindings="True">
+  <UserControl.Styles>
+    <Style Selector="Border.offer">
+      <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="Margin" Value="0,4" />
+      <Setter Property="Padding" Value="16,15" />
+    </Style>
+    <Style Selector="Border.offer:pointerover, Border.offer:focus-within">
+      <Setter Property="Background" Value="{DynamicResource RespectSurfaceAltBrush}" />
+    </Style>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="LetterSpacing" Value="-0.4" />
+    </Style>
+  </UserControl.Styles>
+  <UserControl.Resources>
+    <DataTemplate x:Key="ErrorDetail" x:DataType="sdk:ErrorViewModel">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding Code}" Classes="caption" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" IsVisible="{Binding HasHint}" />
+        <ItemsControl ItemsSource="{Binding Actions}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel ItemSpacing="6" LineSpacing="6" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="sdk:ErrorActionViewModel">
+              <Button Content="{Binding Label}" Command="{Binding Command}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl ItemsSource="{Binding Diagnostics}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="sdk:DiagnosticRowViewModel">
+              <StackPanel Spacing="2" Margin="0,2">
+                <TextBlock Text="{Binding Code}" Classes="muted" />
+                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" IsVisible="{Binding HasHint}" />
+                <TextBlock Text="{Binding DetailsText}" Classes="muted" TextWrapping="Wrap"
+                           IsVisible="{Binding HasDetails}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="Offer" x:DataType="lib:LibraryRowViewModel">
+      <Border Classes="offer">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+          <Border Width="46" Height="46" CornerRadius="13" Background="#16FF793D" VerticalAlignment="Top">
+            <ui:Glyph Width="21" Height="20" Kind="Library" Foreground="{DynamicResource RespectAccentBrush}" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Text="{Binding VersionText}" Classes="caption" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" Margin="0,0,10,0" />
+            </DockPanel>
+            <TextBlock Text="{Binding Summary}" IsVisible="{Binding HasSummary}" TextWrapping="Wrap" FontSize="13" Classes="muted" />
+            <TextBlock Text="{Binding SuggestedText}" IsVisible="{Binding HasSuggestedText}" TextWrapping="Wrap"
+                       FontSize="12" Foreground="{DynamicResource RespectAccentBrush}" />
+            <TextBlock Text="{Binding TagsText}" IsVisible="{Binding HasTagsText}" TextWrapping="Wrap" Classes="caption" />
+          </StackPanel>
+          <Button Grid.Column="2" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="9">
+              <ui:Glyph Kind="Download" Width="14" Height="14" />
+              <TextBlock Text="Review install" />
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+  <Grid RowDefinitions="Auto,Auto,*">
+    <DockPanel Margin="0,0,0,18">
+      <Button DockPanel.Dock="Right" Classes="icon" ToolTip.Tip="Refresh catalog" Command="{Binding RefreshCommand}">
+        <ui:Glyph Kind="Refresh" />
+      </Button>
+      <Button DockPanel.Dock="Right" Classes="quiet" Margin="0,0,10,0"
+              Command="{Binding $parent[Window].((vm:IDiscoverNavigation)DataContext).NavigateLibraryCommand}">
+        <StackPanel Orientation="Horizontal" Spacing="8"><ui:Glyph Kind="Library" Width="15" Height="15" /><TextBlock Text="My library" /></StackPanel>
+      </Button>
+      <TextBlock Text="Discover" Classes="page-title" />
+      <Border Classes="badge" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,0,0">
+        <Border.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.Or}">
+            <Binding Path="HasSuggestedGames" />
+            <Binding Path="HasOtherAvailableGames" />
+          </MultiBinding>
+        </Border.IsVisible>
+        <TextBlock Text="{Binding AvailableGames.Count}" FontSize="13" />
+      </Border>
+    </DockPanel>
+    <Border Grid.Row="1" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource RespectBorderBrush}" Padding="0,0,0,15" Margin="0,0,0,16">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="22">
+        <TextBox Classes="search clearButton" Text="{Binding SearchText, Mode=TwoWay}" AutomationProperties.Name="Search catalog"
+                 ToolTip.Tip="{OnPlatform 'Search  ·  /  or  Ctrl + F', macOS='Search  ·  /  or  ⌘ + F'}" PlaceholderText="Search available games and tags" />
+        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center" MaxWidth="270">
+          <TextBlock Text="{Binding RegistryText}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding RegistryText}"
+                     IsVisible="{Binding RegistryText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="Review each plan before downloading." Classes="caption" />
+        </StackPanel>
+      </Grid>
+    </Border>
+    <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="14">
+        <Border Classes="rook-notice" IsVisible="{Binding HasRegistryWarning}">
+          <TextBlock Text="{Binding RegistryWarning}" TextWrapping="Wrap" />
+        </Border>
+        <TextBlock Text="{Binding ActiveTriggersText}" IsVisible="{Binding HasActiveTriggers}" Classes="caption" TextWrapping="Wrap" />
+        <Border Classes="card" IsVisible="{Binding HasError}">
+          <ContentControl Content="{Binding Error}" ContentTemplate="{StaticResource ErrorDetail}" />
+        </Border>
+        <TextBlock Text="Loading catalog…" IsVisible="{Binding IsInitialLoading}" Classes="muted" />
+        <TextBlock Text="Refreshing catalog…" IsVisible="{Binding IsRefreshing}" Classes="muted" />
+        <StackPanel Spacing="12" HorizontalAlignment="Center" Margin="20,48" IsVisible="{Binding IsEmpty}">
+          <ui:Glyph Kind="Compass" Width="32" Height="32" Foreground="{DynamicResource RespectAccentBrush}" />
+          <TextBlock Text="No available game offers." Classes="section" HorizontalAlignment="Center" />
+          <TextBlock Text="Refresh to read the signed registry again." Classes="muted" TextWrapping="Wrap" />
+          <Button Content="Refresh catalog" Command="{Binding RefreshCommand}" HorizontalAlignment="Center" />
+        </StackPanel>
+        <StackPanel Spacing="12" HorizontalAlignment="Center" Margin="20,48" IsVisible="{Binding HasNoMatches}">
+          <ui:Glyph Kind="Search" Width="26" Height="26" Foreground="{DynamicResource RespectMutedTextBrush}" />
+          <TextBlock Text="No available game offers match the current search." Classes="muted" />
+          <Button Content="Clear search" Command="{Binding ClearSearchCommand}" HorizontalAlignment="Center" />
+        </StackPanel>
+        <StackPanel Spacing="5" IsVisible="{Binding HasSuggestedGames}">
+          <TextBlock Text="Suggested for you" Classes="section" />
+          <TextBlock Text="Based on apps detected on this device. Suggestions never start an install." Classes="caption" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding SuggestedGames}" ItemTemplate="{StaticResource Offer}" />
+        </StackPanel>
+        <StackPanel Spacing="7" IsVisible="{Binding HasOtherAvailableGames}">
+          <TextBlock Text="Available games" Classes="section" />
+          <ItemsControl ItemsSource="{Binding OtherAvailableGames}" ItemTemplate="{StaticResource Offer}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

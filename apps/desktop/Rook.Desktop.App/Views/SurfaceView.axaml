@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:views="using:Rook.Desktop.App.Views"
+             x:Class="Rook.Desktop.App.Views.SurfaceView"
+             x:DataType="vm:SurfaceScreenViewModel"
+             x:CompileBindings="True"
+             Focusable="True"
+             FocusAdorner="{x:Null}">
+  <ScrollViewer>
+    <StackPanel Spacing="16">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
+        <TextBlock Text="{Binding Title}" Classes="page-title" TextWrapping="Wrap" />
+      </DockPanel>
+      <Border Classes="subtle" IsVisible="{Binding IsUnavailable}">
+        <StackPanel Spacing="8">
+          <TextBlock Text="This module surface is no longer available." FontWeight="SemiBold" TextWrapping="Wrap" />
+          <Button Content="Refresh" Command="{Binding RefreshCommand}" HorizontalAlignment="Left" />
+        </StackPanel>
+      </Border>
+      <TextBlock Text="Loading module surface..." Classes="muted" IsVisible="{Binding IsLoading}" />
+      <views:SurfaceSectionsView IsVisible="{Binding HasSections}" />
+      <Border Classes="card" IsVisible="{Binding IsEmpty}">
+        <TextBlock Text="This module surface has no sections or items." Classes="muted"
+                   TextWrapping="Wrap" HorizontalAlignment="Center" />
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

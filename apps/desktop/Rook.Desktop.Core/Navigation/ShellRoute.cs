@@ -28,8 +28,8 @@ public sealed record ModulesRoute : ShellRoute;
 /// <summary>Installed games library and search surface.</summary>
 public sealed record LibraryRoute : ShellRoute;
 
-/// <summary>Play surface over the installed library for opening games and quick launch.</summary>
-public sealed record PlayRoute : ShellRoute;
+/// <summary>One version 1 ordinary module-supplied surface screen.</summary>
+public sealed record SurfaceRoute(string SurfaceId) : ShellRoute;
 
 /// <summary>Discover surface for signed registry game offers and advisory suggestions.</summary>
 public sealed record DiscoverRoute : ShellRoute;
@@ -49,8 +49,8 @@ public static class ShellRouteCodec
             DiagnosticsRoute => "diagnostics",
             ModulesRoute => "modules",
             LibraryRoute => "library",
-            PlayRoute => "play",
             DiscoverRoute => "discover",
+            SurfaceRoute surface => "surface:" + Uri.EscapeDataString(Require(surface.SurfaceId, "surface id")),
             GameRoute game => "game:" + Uri.EscapeDataString(Require(game.GameId, "game id")),
             GameContentRoute content => "game-content:"
                 + Uri.EscapeDataString(Require(content.GameId, "game id"))
@@ -90,14 +90,19 @@ public static class ShellRouteCodec
                 case "library":
                     route = new LibraryRoute();
                     return true;
-                case "play":
-                    route = new PlayRoute();
-                    return true;
                 case "discover":
                     route = new DiscoverRoute();
                     return true;
             }
 
+            if (token.StartsWith("surface:", StringComparison.Ordinal))
+            {
+                var surfaceId = Uri.UnescapeDataString(token["surface:".Length..]);
+                if (string.IsNullOrWhiteSpace(surfaceId))
+                    return false;
+                route = new SurfaceRoute(surfaceId);
+                return true;
+            }
             if (token.StartsWith("game:", StringComparison.Ordinal))
             {
                 var gameId = Uri.UnescapeDataString(token["game:".Length..]);

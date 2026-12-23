@@ -11,13 +11,16 @@ namespace Rook.Desktop.Core.Library;
 /// and signed module registry queries. It combines installed overview game cards with game-kind
 /// registry offers into installed and available partitions, maps ids through declared module game
 /// contributions and the documented <see cref="GameIdAliases"/> rule, searches deterministic row
-/// facts, marks trigger-suggested offers from an injected host source, and exposes selection and
-/// an install-request event seam without issuing any mutation itself. Catalog, resync, daemon
-/// epoch and matching domain invalidations reload the model, and a missing typed capability is
-/// presented as a typed error instead of fabricated data.</summary>
+/// facts, marks trigger-suggested offers from an injected host source, exposes selection and an
+/// install-request event seam without issuing installation itself, and carries the module-supplied
+/// surface view from the overview snapshot with delegated surface edits through
+/// <see cref="ISurfaceApi"/>. Catalog, resync, daemon epoch and matching domain invalidations
+/// (including host <c>surfaces</c> events and external-write resyncs) reload the model while
+/// preserving the selected row and search text, and a missing typed capability is presented as
+/// a typed error instead of fabricated data.</summary>
 public sealed class LibraryViewModel : ObservableObject, IDisposable
 {
-    private static readonly IReadOnlyList<string> LibraryDomains = ["games", "modules"];
+    private static readonly IReadOnlyList<string> LibraryDomains = ["games", "modules", "surfaces"];
     private const int MaximumPageSize = 200;
     private const int MaximumPaginationRestarts = 3;
     private const string GameKind = "game";
@@ -34,8 +37,11 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     private readonly int _pageSize;
     private readonly int _maxPages;
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _editGate = new(1, 1);
     private LibraryData? _data;
     private StateStamp? _stamp;
+    private IReadOnlyList<ModuleSurface> _surfaces = [];
+    private long _surfaceVersion;
     private DateTimeOffset? _observedAt;
     private IReadOnlyList<ApiDiagnostic> _apiDiagnostics = [];
     private IReadOnlyList<DiagnosticItem> _diagnostics = [];
@@ -59,6 +65,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     private PresentedError? _registryError;
     private bool _hasLoaded;
     private bool _isLoading;
+    private bool _recoveryPending;
     private long _generation;
     private long _lastResetVersion;
     private CancellationTokenSource? _loadCts;
@@ -108,6 +115,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             state.CatalogChanged += OnCatalogChanged;
             state.ResyncRequired += OnResyncRequired;
             state.StampChanged += OnStampChanged;
+            state.StatusChanged += OnStateStatusChanged;
         }
     }
 
@@ -416,6 +424,18 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Authoritative module-supplied surfaces from the last committed overview snapshot
+    /// or successful surface edit, in host-supplied order. Absent or empty host data is an empty
+    /// list; the previous committed list is retained during same-identity refresh and
+    /// invalidation until the next authoritative commit or explicit edit, and cleared on daemon
+    /// epoch changes or disconnects. The shelf layer owns applying a catalog surface to visible
+    /// Library/Play rows; the core row partitions and registry availability remain unchanged by
+    /// this list.</summary>
+    public IReadOnlyList<ModuleSurface> Surfaces
+    {
+        get { lock (_gate) return _surfaces; }
+    }
+
     /// <summary>Complete module inventory from the same snapshot as the library cards.</summary>
     public IReadOnlyList<ModuleInfo> Inventory
     {
@@ -703,6 +723,69 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         return key is not null && RequestInstall(key);
     }
 
+    /// <summary>Delegates one surface edit to the typed application API and commits the returned
+    /// authoritative surface into the exposed snapshot, preserving the position of an existing
+    /// surface with the same id. Typed API failures and cancellation propagate without changing
+    /// the current snapshot; a missing surface capability is refused with
+    /// <see cref="ApiErrorCodes.CapabilityUnavailable"/> rather than writing an alternate store.
+    /// </summary>
+    public async Task<ModuleSurface> EditSurfaceAsync(
+        SurfaceEdit edit,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+        }
+        if (_api is not ISurfaceApi surfaceApi)
+        {
+            throw new ApiException(new ApiError(
+                ApiErrorCodes.CapabilityUnavailable,
+                "Surface editing is not provided by this application API.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["capability"] = "surfaces",
+                }));
+        }
+        ct.ThrowIfCancellationRequested();
+        await _editGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+            }
+            var updated = await surfaceApi.EditSurfaceAsync(edit, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            var changed = false;
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                var next = ReplaceSurface(_surfaces, updated);
+                if (next is not null)
+                {
+                    _surfaceVersion++;
+                    _surfaces = next;
+                    if (_data is not null)
+                        _data = _data with { Surfaces = next };
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                OnPropertyChanged(nameof(Surfaces));
+                Changed?.Invoke();
+            }
+            return updated;
+        }
+        finally
+        {
+            _editGate.Release();
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -720,8 +803,11 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             _activeLoad = Task.CompletedTask;
             _isLoading = false;
             _hasLoaded = false;
+            _recoveryPending = false;
             _data = null;
             _stamp = null;
+            _surfaces = [];
+            _surfaceVersion++;
             _observedAt = null;
             _apiDiagnostics = [];
             _diagnostics = [];
@@ -750,6 +836,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             _state.CatalogChanged -= OnCatalogChanged;
             _state.ResyncRequired -= OnResyncRequired;
             _state.StampChanged -= OnStampChanged;
+            _state.StatusChanged -= OnStateStatusChanged;
         }
         _cache?.Dispose();
     }
@@ -769,6 +856,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         _isLoading = true;
         _error = null;
         _registryError = null;
+        _recoveryPending = false;
         if (force)
             _cache?.Invalidate(_descriptor.Key);
         return new PendingLoad(
@@ -778,7 +866,8 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             refreshRegistry,
             _state?.ResetVersion ?? 0,
             _state?.CurrentStamp,
-            _triggerVersion);
+            _triggerVersion,
+            _surfaceVersion);
     }
 
     private void Launch(PendingLoad pending)
@@ -807,6 +896,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                     resetVersion,
                     startStamp,
                     triggerVersion,
+                    pending.SurfaceVersion,
                     result);
                 if (outcome != CommitOutcome.StaleReset)
                     break;
@@ -923,7 +1013,10 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         if (TryReadActiveTriggers(out var triggerSnapshot))
             activeTriggers = triggerSnapshot;
         var overview = await _api.GetOverviewAsync(
-            new OverviewQuery(IncludeAccounts: false, IncludeStats: true),
+            new OverviewQuery(IncludeAccounts: false, IncludeStats: true)
+            {
+                IncludeSurfaces = true,
+            },
             token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         var overviewStamp = new StateStamp(
@@ -940,6 +1033,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         }
         ValidateStamps(overviewStamp, registry.Stamp, modules?.Stamp);
         IReadOnlyList<ModuleInfo> installedModules = modules?.Modules ?? [];
+        IReadOnlyList<ModuleSurface> surfaces = (overview.Surfaces ?? []).ToArray();
         var data = new LibraryData(
             overview.Games,
             installedModules,
@@ -947,7 +1041,8 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             overview.Diagnostics,
             overview.ObservedAt,
             overviewStamp,
-            registry.Metadata);
+            registry.Metadata,
+            surfaces);
         return new LibraryLoadResult(data, activeTriggers, registry.RegistryError);
     }
 
@@ -1134,9 +1229,10 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         long resetVersion,
         StateStamp? startStamp,
         long triggerVersion,
+        long surfaceVersion,
         LibraryLoadResult result)
     {
-        var changed = false;
+        var surfacesChanged = false;
         lock (_gate)
         {
             if (_disposed || generation != _generation)
@@ -1148,6 +1244,30 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                 return CommitOutcome.StaleReset;
             }
             var data = result.Data;
+            if (result.ActiveTriggers is not null && triggerVersion == _triggerVersion)
+            {
+                var nextTriggers = new HashSet<string>(
+                    result.ActiveTriggers,
+                    StringComparer.Ordinal);
+                if (!_activeTriggers.SetEquals(nextTriggers))
+                    _activeTriggers = nextTriggers;
+            }
+            if (surfaceVersion == _surfaceVersion)
+            {
+                if (!SameReferences(_surfaces, data.Surfaces))
+                {
+                    _surfaces = data.Surfaces;
+                    surfacesChanged = true;
+                }
+                else
+                {
+                    data = data with { Surfaces = _surfaces };
+                }
+            }
+            else
+            {
+                data = data with { Surfaces = _surfaces };
+            }
             _data = data;
             _stamp = data.Stamp;
             _observedAt = data.ObservedAt;
@@ -1155,22 +1275,16 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             _diagnostics = data.Diagnostics
                 .Select(ErrorPresenter.PresentDiagnostic)
                 .ToArray();
-            if (result.ActiveTriggers is not null && triggerVersion == _triggerVersion)
-            {
-                _activeTriggers = new HashSet<string>(
-                    result.ActiveTriggers,
-                    StringComparer.Ordinal);
-            }
             _hasLoaded = true;
             _isLoading = false;
             _error = null;
             _registryError = result.RegistryError;
             _lastResetVersion = _state?.ResetVersion ?? _lastResetVersion;
             RebuildRowsLocked();
-            changed = true;
         }
-        if (changed)
-            RaiseChanged();
+        if (surfacesChanged)
+            OnPropertyChanged(nameof(Surfaces));
+        RaiseChanged();
         return CommitOutcome.Committed;
     }
 
@@ -1178,16 +1292,16 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     {
         if (_data is null)
         {
-            _allEntries = [];
-            _allRows = [];
-            _installedRows = [];
-            _availableRows = [];
-            _visibleRows = [];
-            _visibleInstalledRows = [];
-            _visibleAvailableRows = [];
-            _visibleSuggestedRows = [];
-            _visibleOtherAvailableRows = [];
-            _libraryDiscoverMatches = [];
+            _allEntries = Array.Empty<LibraryIndexedRow>();
+            _allRows = Array.Empty<LibraryGameRow>();
+            _installedRows = Array.Empty<LibraryGameRow>();
+            _availableRows = Array.Empty<LibraryGameRow>();
+            _visibleRows = Array.Empty<LibraryGameRow>();
+            _visibleInstalledRows = Array.Empty<LibraryGameRow>();
+            _visibleAvailableRows = Array.Empty<LibraryGameRow>();
+            _visibleSuggestedRows = Array.Empty<LibraryGameRow>();
+            _visibleOtherAvailableRows = Array.Empty<LibraryGameRow>();
+            _libraryDiscoverMatches = Array.Empty<LibraryGameRow>();
             return;
         }
         var projection = LibraryProjection.Project(
@@ -1195,6 +1309,8 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             _data.Modules,
             _data.Offers,
             _activeTriggers);
+        // Publish the entire new projection atomically. Visually identical cards may
+        // carry a different launch identity or offer; never reuse them based on labels.
         _allEntries = projection.Entries;
         _allRows = projection.AllRows;
         _installedRows = projection.InstalledRows;
@@ -1205,14 +1321,20 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
 
     private void ApplySearchLocked()
     {
+        var previousVisibleRows = _visibleRows;
+        var previousVisibleInstalled = _visibleInstalledRows;
+        var previousVisibleAvailable = _visibleAvailableRows;
+        var previousSuggested = _visibleSuggestedRows;
+        var previousOtherAvailable = _visibleOtherAvailableRows;
+        var previousDiscoverMatches = _libraryDiscoverMatches;
         var globalTerms = LibraryProjection.ParseSearchTerms(_searchText);
         var libraryTerms = LibraryProjection.ParseSearchTerms(_librarySearchText);
         var discoverTerms = LibraryProjection.ParseSearchTerms(_discoverSearchText);
         if (globalTerms.Count == 0 && libraryTerms.Count == 0 && discoverTerms.Count == 0)
         {
-            _visibleRows = _allRows;
-            _visibleInstalledRows = _installedRows;
-            _visibleAvailableRows = _availableRows;
+            _visibleRows = StableList(previousVisibleRows, _allRows);
+            _visibleInstalledRows = StableList(previousVisibleInstalled, _installedRows);
+            _visibleAvailableRows = StableList(previousVisibleAvailable, _availableRows);
         }
         else
         {
@@ -1230,14 +1352,14 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                     available.Add(entry.Row);
                 }
             }
-            _visibleInstalledRows = installed.ToArray();
-            _visibleAvailableRows = available.ToArray();
+            _visibleInstalledRows = StableList(previousVisibleInstalled, installed.ToArray());
+            _visibleAvailableRows = StableList(previousVisibleAvailable, available.ToArray());
             var visible = new LibraryGameRow[installed.Count + available.Count];
             for (var index = 0; index < installed.Count; index++)
                 visible[index] = installed[index];
             for (var index = 0; index < available.Count; index++)
                 visible[installed.Count + index] = available[index];
-            _visibleRows = visible;
+            _visibleRows = StableList(previousVisibleRows, visible);
         }
 
         var libraryHasQuery = globalTerms.Count > 0 || libraryTerms.Count > 0;
@@ -1255,11 +1377,13 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                 if (matches.Count >= MaximumLibraryDiscoverMatches)
                     break;
             }
-            _libraryDiscoverMatches = matches.ToArray();
+            _libraryDiscoverMatches = StableList(previousDiscoverMatches, matches.ToArray());
         }
         else
         {
-            _libraryDiscoverMatches = [];
+            _libraryDiscoverMatches = StableList(
+                previousDiscoverMatches,
+                Array.Empty<LibraryGameRow>());
         }
 
         var suggested = new List<LibraryGameRow>();
@@ -1271,8 +1395,27 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             else
                 other.Add(row);
         }
-        _visibleSuggestedRows = suggested.ToArray();
-        _visibleOtherAvailableRows = other.ToArray();
+        _visibleSuggestedRows = StableList(previousSuggested, suggested.ToArray());
+        _visibleOtherAvailableRows = StableList(previousOtherAvailable, other.ToArray());
+    }
+
+    private static IReadOnlyList<T> StableList<T>(IReadOnlyList<T> previous, IReadOnlyList<T> next)
+        where T : class
+        => SameReferences(previous, next) ? previous : next;
+
+    private static bool SameReferences<T>(IReadOnlyList<T> left, IReadOnlyList<T> right)
+        where T : class
+    {
+        if (ReferenceEquals(left, right))
+            return true;
+        if (left.Count != right.Count)
+            return false;
+        for (var index = 0; index < left.Count; index++)
+        {
+            if (!ReferenceEquals(left[index], right[index]))
+                return false;
+        }
+        return true;
     }
 
     private static bool MatchesAll(
@@ -1352,49 +1495,223 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
 
     private void OnDomainInvalidated(DomainChangedEvent change)
     {
-        if (_descriptor.Matches(change))
-            InvalidateFromState(dedupeReset: false);
+        if (!_descriptor.Matches(change))
+            return;
+        bool epochChanged;
+        lock (_gate)
+        {
+            epochChanged = _stamp is { } committed
+                && !string.IsNullOrEmpty(change.DaemonEpoch)
+                && !string.Equals(committed.DaemonEpoch, change.DaemonEpoch, StringComparison.Ordinal);
+        }
+        InvalidateFromState(
+            dedupeReset: false,
+            identityChanged: epochChanged,
+            clearSurfaces: epochChanged);
     }
 
-    private void OnCatalogChanged(CatalogChangedEvent _) =>
-        InvalidateFromState(dedupeReset: true);
+    private void OnCatalogChanged(CatalogChangedEvent catalog)
+    {
+        bool identityChanged;
+        bool epochChanged;
+        lock (_gate)
+        {
+            if (_stamp is { } committed)
+            {
+                epochChanged = !string.IsNullOrEmpty(catalog.DaemonEpoch)
+                    && !string.Equals(committed.DaemonEpoch, catalog.DaemonEpoch, StringComparison.Ordinal);
+                var generationChanged = !string.IsNullOrEmpty(catalog.CatalogGeneration)
+                    && !string.Equals(
+                        committed.CatalogGeneration,
+                        catalog.CatalogGeneration,
+                        StringComparison.Ordinal);
+                identityChanged = epochChanged || generationChanged;
+            }
+            else
+            {
+                identityChanged = false;
+                epochChanged = false;
+            }
+        }
+        InvalidateFromState(
+            dedupeReset: true,
+            identityChanged: identityChanged,
+            clearSurfaces: epochChanged);
+    }
 
-    private void OnResyncRequired(ResyncRequiredEvent _) =>
-        InvalidateFromState(dedupeReset: true);
+    private void OnResyncRequired(ResyncRequiredEvent resync)
+    {
+        bool identityChanged;
+        bool epochChanged;
+        lock (_gate)
+        {
+            if (_stamp is { } committed)
+            {
+                epochChanged = resync.Reason == StateResyncReasons.EpochChanged
+                    || (!string.IsNullOrEmpty(resync.DaemonEpoch)
+                        && !string.Equals(
+                            committed.DaemonEpoch,
+                            resync.DaemonEpoch,
+                            StringComparison.Ordinal));
+                var generationChanged = resync.Reason == StateResyncReasons.CatalogChanged
+                    || (!string.IsNullOrEmpty(resync.CatalogGeneration)
+                        && !string.Equals(
+                            committed.CatalogGeneration,
+                            resync.CatalogGeneration,
+                            StringComparison.Ordinal));
+                identityChanged = epochChanged || generationChanged;
+            }
+            else
+            {
+                identityChanged = false;
+                epochChanged = false;
+            }
+        }
+        InvalidateFromState(
+            dedupeReset: true,
+            identityChanged: identityChanged,
+            clearSurfaces: epochChanged);
+    }
 
     private void OnStampChanged(StateStamp stamp)
     {
         bool resetChanged;
         bool epochMismatch;
-        bool loaded;
+        bool identityMismatch;
         lock (_gate)
         {
             if (_disposed)
                 return;
             resetChanged = _state is not null && _state.ResetVersion != _lastResetVersion;
-            epochMismatch = _stamp is { } committed && !committed.SameEpoch(stamp);
-            loaded = _hasLoaded;
+            if (_stamp is { } committed)
+            {
+                epochMismatch = !string.Equals(
+                    committed.DaemonEpoch,
+                    stamp.DaemonEpoch,
+                    StringComparison.Ordinal);
+                identityMismatch = !committed.SameEpoch(stamp);
+            }
+            else
+            {
+                epochMismatch = false;
+                identityMismatch = false;
+            }
         }
         if (resetChanged)
-            InvalidateFromState(dedupeReset: true);
-        else if (epochMismatch)
-            InvalidateFromState(dedupeReset: false);
-        else if (loaded)
-            RaiseChanged();
+        {
+            InvalidateFromState(
+                dedupeReset: true,
+                identityChanged: identityMismatch,
+                clearSurfaces: epochMismatch);
+        }
+        else if (identityMismatch)
+        {
+            InvalidateFromState(
+                dedupeReset: false,
+                identityChanged: true,
+                clearSurfaces: epochMismatch);
+        }
     }
 
-    private void InvalidateFromState(bool dedupeReset)
+    private void OnStateStatusChanged(StateWatchStatus status)
     {
-        PendingLoad? reload = null;
+        if (status == StateWatchStatus.Connected)
+        {
+            bool recover;
+            lock (_gate)
+                recover = !_disposed && _recoveryPending && !_hasLoaded;
+            if (recover)
+                InvalidateFromState(
+                    dedupeReset: false,
+                    identityChanged: false,
+                    clearSurfaces: false);
+            return;
+        }
+        if (status is not (StateWatchStatus.Faulted or StateWatchStatus.Stopped))
+            return;
+        CancellationTokenSource? cts = null;
         var changed = false;
+        var surfacesCleared = false;
         lock (_gate)
         {
             if (_disposed)
                 return;
-            if (dedupeReset && _state is not null)
+            if (!_hasLoaded
+                && _data is null
+                && _stamp is null
+                && _loadCompletion is null
+                && !_isLoading
+                && _loadCts is null
+                && _error is null
+                && _registryError is null
+                && _surfaces.Count == 0)
+            {
+                return;
+            }
+            _generation++;
+            cts = _loadCts;
+            _isLoading = false;
+            _error = null;
+            _registryError = null;
+            _loadCts = null;
+            _loadCompletion = null;
+            _activeLoad = Task.CompletedTask;
+            surfacesCleared = ClearSnapshotLocked(clearSurfaces: true);
+            _recoveryPending = true;
+            changed = true;
+        }
+        CancelCts(cts);
+        if (changed)
+        {
+            if (surfacesCleared)
+                OnPropertyChanged(nameof(Surfaces));
+            RaiseChanged();
+        }
+    }
+
+    private bool ClearSnapshotLocked(bool clearSurfaces)
+    {
+        _data = null;
+        _stamp = null;
+        _observedAt = null;
+        _apiDiagnostics = [];
+        _diagnostics = [];
+        _allEntries = [];
+        _allRows = [];
+        _installedRows = [];
+        _availableRows = [];
+        _visibleRows = [];
+        _visibleInstalledRows = [];
+        _visibleAvailableRows = [];
+        _visibleSuggestedRows = [];
+        _visibleOtherAvailableRows = [];
+        _libraryDiscoverMatches = [];
+        _hasLoaded = false;
+        _activeTriggers.Clear();
+        _triggerVersion++;
+        if (!clearSurfaces)
+            return false;
+        _surfaces = [];
+        _surfaceVersion++;
+        return true;
+    }
+
+    private void InvalidateFromState(
+        bool dedupeReset,
+        bool identityChanged,
+        bool clearSurfaces)
+    {
+        PendingLoad? reload = null;
+        var changed = false;
+        var surfacesChanged = false;
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            if (_state is not null)
             {
                 var resetVersion = _state.ResetVersion;
-                if (_lastResetVersion == resetVersion)
+                if (dedupeReset && _lastResetVersion == resetVersion)
                     return;
                 _lastResetVersion = resetVersion;
             }
@@ -1406,22 +1723,8 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                 || _loadCts is not null)
             {
                 CancelCts(_loadCts);
-                _data = null;
-                _stamp = null;
-                _observedAt = null;
-                _apiDiagnostics = [];
-                _diagnostics = [];
-                _allEntries = [];
-                _allRows = [];
-                _installedRows = [];
-                _availableRows = [];
-                _visibleRows = [];
-                _visibleInstalledRows = [];
-                _visibleAvailableRows = [];
-                _visibleSuggestedRows = [];
-                _visibleOtherAvailableRows = [];
-                _libraryDiscoverMatches = [];
-                _hasLoaded = false;
+                if (identityChanged)
+                    surfacesChanged = ClearSnapshotLocked(clearSurfaces);
                 _isLoading = false;
                 _error = null;
                 _registryError = null;
@@ -1434,7 +1737,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                     refreshRegistry: false,
                     CancellationToken.None);
             }
-            else if (_error is not null || _registryError is not null)
+            else if (_error is not null || _registryError is not null || _recoveryPending)
             {
                 _error = null;
                 _registryError = null;
@@ -1446,9 +1749,15 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             }
         }
         if (reload is { } pending)
+        {
+            if (surfacesChanged)
+                OnPropertyChanged(nameof(Surfaces));
             Launch(pending);
+        }
         else if (changed)
+        {
             RaiseChanged();
+        }
     }
 
     private bool TryReadActiveTriggers(out HashSet<string> triggers)
@@ -1515,6 +1824,21 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         Changed?.Invoke();
     }
 
+    private static IReadOnlyList<ModuleSurface>? ReplaceSurface(
+        IReadOnlyList<ModuleSurface> surfaces,
+        ModuleSurface updated)
+    {
+        for (var index = 0; index < surfaces.Count; index++)
+        {
+            if (!string.Equals(surfaces[index].Id, updated.Id, StringComparison.Ordinal))
+                continue;
+            var copy = surfaces.ToArray();
+            copy[index] = updated;
+            return copy;
+        }
+        return null;
+    }
+
     private sealed record LibraryData(
         IReadOnlyList<GameCard> Games,
         IReadOnlyList<ModuleInfo> Modules,
@@ -1522,7 +1846,8 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         IReadOnlyList<ApiDiagnostic> Diagnostics,
         DateTimeOffset ObservedAt,
         StateStamp Stamp,
-        LibraryRegistryMetadata? Registry);
+        LibraryRegistryMetadata? Registry,
+        IReadOnlyList<ModuleSurface> Surfaces);
 
     private sealed record LibraryRegistryMetadata(
         string Source,
@@ -1570,5 +1895,6 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         bool RefreshRegistry,
         long ResetVersion,
         StateStamp? StartStamp,
-        long TriggerVersion);
+        long TriggerVersion,
+        long SurfaceVersion);
 }

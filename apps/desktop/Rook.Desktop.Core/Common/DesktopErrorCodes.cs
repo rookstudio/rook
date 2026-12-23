@@ -45,6 +45,12 @@ public static class DesktopErrorCodes
     /// <summary>A persisted route token could not be understood and was replaced by Overview.</summary>
     public const string RouteInvalid = "route.invalid";
 
+    /// <summary>The current route references a module surface that is no longer present.</summary>
+    public const string RouteSurfaceMissing = "route.surface-missing";
+
+    /// <summary>The current route references a module surface version or role the host cannot show.</summary>
+    public const string RouteSurfaceUnsupported = "route.surface-unsupported";
+
     /// <summary>A launch preview was requested without an active target selection.</summary>
     public const string LaunchTargetRequired = "launch.target-required";
 

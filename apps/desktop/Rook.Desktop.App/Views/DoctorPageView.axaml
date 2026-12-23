@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:views="using:Rook.Desktop.App.Views"
+             x:Class="Rook.Desktop.App.Views.DoctorPageView"
+             x:DataType="vm:ShellWindowViewModel"
+             x:CompileBindings="True">
+  <Grid RowDefinitions="Auto,*">
+    <Button Classes="quiet" HorizontalAlignment="Right" Margin="0,0,0,8" Content="Connection details">
+      <Button.Flyout>
+        <Flyout Placement="BottomEdgeAlignedRight" VerticalOffset="8">
+          <ScrollViewer MaxHeight="420" Width="320" Margin="4">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{Binding ConnectionText}" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" />
+              <SelectableTextBlock Text="{Binding ConnectionDaemonVersion}" TextWrapping="Wrap"
+                                   FontSize="{DynamicResource RespectFontSizeSm}" Foreground="{DynamicResource RespectMutedTextBrush}"
+                                   IsVisible="{Binding ConnectionDaemonVersion, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <SelectableTextBlock Text="{Binding ConnectionEndpoint}" TextWrapping="Wrap" IsVisible="{Binding ConnectionEndpoint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <TextBlock Text="{Binding ConnectionObservedAt}" Classes="caption" />
+              <Border Classes="subtle" IsVisible="{Binding HasConnectionError}">
+                <views:ErrorDetailView DataContext="{Binding ConnectionError}" />
+              </Border>
+              <Separator Margin="0,6" />
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding StateWatchText}" Classes="muted" />
+                <TextBlock Text="State watch" FontWeight="SemiBold" />
+              </DockPanel>
+              <TextBlock Text="Resync acknowledgement pending" IsVisible="{Binding ResyncPending}" />
+              <TextBlock Text="{Binding StateErrorText}" TextWrapping="Wrap" IsVisible="{Binding StateErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <TextBlock Text="CURRENT ROUTE" Classes="kicker" Margin="0,8,0,0" />
+              <SelectableTextBlock Text="{Binding RouteToken}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Overview.SnapshotStamp, StringFormat='Overview: {0}'}" IsVisible="{Binding Overview.HasLoaded}" Classes="caption" />
+              <TextBlock Text="{Binding Library.SnapshotStamp, StringFormat='Library: {0}'}" IsVisible="{Binding Library.HasLoaded}" Classes="caption" />
+            </StackPanel>
+          </ScrollViewer>
+        </Flyout>
+      </Button.Flyout>
+    </Button>
+    <views:DoctorView Grid.Row="1" DataContext="{Binding Doctor}" />
+  </Grid>
+</UserControl>

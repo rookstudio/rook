@@ -1,0 +1,65 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:ui="using:Respect.Avalonia.UI"
+             x:Class="Rook.Desktop.App.Views.SurfaceSectionsView"
+             x:DataType="vm:SurfaceScreenViewModel"
+             x:CompileBindings="True">
+  <UserControl.Styles>
+    <Style Selector="Button.surfaceItem">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="14,11" />
+      <Setter Property="Margin" Value="0,3" />
+    </Style>
+    <!-- The pointer can leave a captured button before release. Never let Fluent's
+         translucent state brushes become endpoints of an opaque row transition. -->
+    <Style Selector="Button.surfaceItem:pressed /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.surfaceItem:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    </Style>
+    <Style Selector="Button.surfaceItem:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource RespectSurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    </Style>
+    <Style Selector="Button.surfaceItem.selected /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.surfaceItem:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource RespectSurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <ItemsControl ItemsSource="{Binding Sections}">
+    <ItemsControl.ItemTemplate>
+      <DataTemplate x:DataType="vm:SurfaceSectionViewModel">
+        <StackPanel Spacing="6" Margin="0,0,0,14">
+          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding Items}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SurfaceItemViewModel">
+                <Button Classes="surfaceItem" Classes.selected="{Binding IsSelected}"
+                        Command="{Binding ActivateCommand}"
+                        ToolTip.Tip="{Binding Title}"
+                        AutomationProperties.Name="{Binding Title}">
+                  <DockPanel LastChildFill="True">
+                    <ui:Glyph DockPanel.Dock="Right" Kind="ChevronRight" Width="16" Height="16"
+                              IsVisible="{Binding CanOpen}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Subtitle}" Classes="muted" TextWrapping="Wrap"
+                                 IsVisible="{Binding HasSubtitle}" />
+                    </StackPanel>
+                  </DockPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </DataTemplate>
+    </ItemsControl.ItemTemplate>
+  </ItemsControl>
+</UserControl>

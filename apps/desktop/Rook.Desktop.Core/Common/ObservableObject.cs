@@ -14,6 +14,9 @@ public abstract class ObservableObject : INotifyPropertyChanged
     protected void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName ?? string.Empty));
 
+    /// <summary>Notifies bindings after a batched refresh.</summary>
+    protected void OnAllPropertiesChanged() => OnPropertyChanged(string.Empty);
+
     /// <summary>Assigns a field and raises a notification when the value changed.</summary>
     protected bool SetProperty<T>(
         ref T field,

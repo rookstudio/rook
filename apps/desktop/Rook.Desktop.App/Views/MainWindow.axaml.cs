@@ -12,7 +12,7 @@ namespace Rook.Desktop.App.Views;
 
 /// <summary>Main desktop window. Code-behind handles only window state and preference handoff; all
 /// behavior is forwarded to <see cref="ShellWindowViewModel"/> commands.</summary>
-public partial class MainWindow : Window
+public partial class MainWindow : Window, IMenuHost
 {
     private bool _collapsed;
     private bool _expandedNarrow;
@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeLayout();
         Contours.Data = CreateContours();
         if (OperatingSystem.IsMacOS())
         {
@@ -170,15 +171,36 @@ public partial class MainWindow : Window
 
         var mac = OperatingSystem.IsMacOS();
         var primary = mac ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (vm.IsPlayActive && PlayPage.HandleKey(e, primary))
+        if (vm.IsPlayActive && _presentationPage is { } presentation && presentation.HandleKey(e, primary))
         {
+            e.Handled = true;
+            return;
+        }
+        if (vm.IsSurfaceActive && !Rail.IsKeyboardFocusWithin && !vm.HasNativeSurface && HandleSurfaceKey(vm.Surface, e))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (vm.IsSurfaceActive && !Rail.IsKeyboardFocusWithin
+            && e.Key == Key.Escape && e.Source is not TextBox)
+        {
+            if (vm.CanGoBack)
+                vm.BackCommand.Execute(null);
+            else
+                vm.NavigateOverviewCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+        if (_beforeCouch.HasValue && vm.IsGameActive && e.Key == Key.Escape && e.Source is not TextBox)
+        {
+            vm.ReturnToShelfCommand.Execute(null);
             e.Handled = true;
             return;
         }
         if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift && e.Source is Button button)
         {
             if (button.DataContext is LibraryRowViewModel && (button.FindAncestorOfType<LibraryView>() is not null ||
-                button.FindAncestorOfType<ItemsControl>() == Pins))
+                button.FindAncestorOfType<ItemsControl>()?.Name == "Pins"))
                 LibraryPage.ShowGameMenu(button, false);
             else if (button.DataContext is LibraryCollection collection)
                 LibraryPage.ShowCollectionMenu(button, collection.Name, false);
@@ -197,8 +219,9 @@ public partial class MainWindow : Window
         if ((slash || e.KeyModifiers == primary && e.Key == Key.F) && !vm.IsDaemonUnavailable
             && (vm.IsLibraryActive || vm.IsDiscoverActive))
         {
-            var page = vm.IsLibraryActive ? (Control)LibraryPage : DiscoverPage;
-            var search = page.GetVisualDescendants().OfType<TextBox>().First(box => box.Classes.Contains("search"));
+            var search = Routes.GetVisualDescendants().OfType<TextBox>()
+                .FirstOrDefault(box => box.IsEffectivelyVisible && box.Classes.Contains("search"));
+            if (search is null) return;
             search.Focus();
             search.SelectAll();
             e.Handled = true;
@@ -219,28 +242,49 @@ public partial class MainWindow : Window
         }
     }
 
+    private static bool HandleSurfaceKey(SurfaceScreenViewModel surface, KeyEventArgs e)
+    {
+        if (surface.Items.Count == 0)
+            return false;
+        switch (e.Key)
+        {
+            case Key.Left:
+            case Key.Up:
+                surface.MoveSelection(-1);
+                return true;
+            case Key.Right:
+            case Key.Down:
+                surface.MoveSelection(1);
+                return true;
+            case Key.Home:
+                surface.SelectFirst();
+                return true;
+            case Key.End:
+                surface.SelectLast();
+                return true;
+            case Key.PageUp:
+                surface.MoveSection(-1);
+                return true;
+            case Key.PageDown:
+                surface.MoveSection(1);
+                return true;
+            case Key.Enter:
+            case Key.Space:
+                if (e.Source is Button)
+                    return false;
+                surface.ActivateSelected();
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private LibraryScreenViewModel Library => ((ShellWindowViewModel)DataContext!).Library;
 
     private void ToggleDensity(object? sender, RoutedEventArgs e) => Library.ToggleDensity();
     private void ToggleCaptions(object? sender, RoutedEventArgs e) => Library.ToggleCaptions();
     private void ToggleHighlight(object? sender, RoutedEventArgs e) => Library.ToggleHighlight();
-    private void ToggleSection(object? sender, RoutedEventArgs e) => Library.ToggleSection(sender is Button { Tag: "pins" });
 
-    private void ToggleModules(object? sender, RoutedEventArgs e) => Library.ToggleModules();
-
-    private void ConfigureModules(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { DataContext: ShellWindowViewModel vm } button) return;
-        var menu = new ContextMenu();
-        if (vm.Shortcuts.Count > 0) menu.Items.Add(DesktopMenu.Label("MODULES IN SIDEBAR"));
-        foreach (var shortcut in vm.Shortcuts)
-            menu.Items.Add(DesktopMenu.Item(shortcut.Name, () => vm.ToggleModule(shortcut.Id),
-                shortcut.Icon, Library.ShowsModule(shortcut.Id)));
-        if (menu.Items.Count > 0) menu.Items.Add(new Separator());
-        menu.Items.Add(DesktopMenu.Item("Manage modules", () => vm.NavigateModulesCommand.Execute(null), GlyphKind.Modules));
-        DesktopMenu.Show(menu, button);
-    }
-    private void ConfigurePins(object? sender, RoutedEventArgs e) => LibraryPage.ConfigurePins((Control)sender!);
     private void MoreOptions(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: ShellWindowViewModel vm } button) return;
@@ -250,10 +294,13 @@ public partial class MainWindow : Window
         Add("Forward", GlyphKind.Forward, vm.ForwardCommand, mac ? "⌘ + ]" : "Alt + →");
         menu.Items.Add(new Separator());
         Add("Overview", GlyphKind.Home, vm.NavigateOverviewCommand);
+        Add(vm.IsPlayMode ? "Desktop mode" : "Play mode", GlyphKind.Play, vm.TogglePresentationModeCommand);
         Add("Operations", GlyphKind.Download, vm.NavigateOperationsCommand);
         Add("Modules", GlyphKind.Modules, vm.NavigateModulesCommand);
         Add("Doctor", GlyphKind.Activity, vm.NavigateDiagnosticsCommand);
+        AddOverflow(menu);
         menu.Items.Add(new Separator());
+        menu.Items.Add(DesktopMenu.Item("Customize layout…", () => ShowLayoutEditor(button), GlyphKind.Filter));
         menu.Items.Add(DesktopMenu.Item(ShellGrid.Classes.Contains("fold") ? "Expand sidebar" : "Collapse sidebar",
             () => ToggleRail(button, e), GlyphKind.Panel));
         Add("Settings", GlyphKind.Settings, vm.NavigateSettingsCommand);
@@ -264,22 +311,6 @@ public partial class MainWindow : Window
     }
 
     private void ChooseCollection(object? sender, RoutedEventArgs e) => LibraryPage.CollectionsMenu((Control)sender!);
-    private void PinnedGames(object? sender, RoutedEventArgs e) => LibraryPage.PinnedMenu((Control)sender!);
-
-    private void NewCollection(object? sender, RoutedEventArgs e) =>
-        LibraryPage.ShowCollectionEditor((Control)sender!);
-
-    private void CollectionMenu(object? sender, ContextRequestedEventArgs e)
-    {
-        if (sender is Control { DataContext: LibraryCollection collection } target)
-        {
-            LibraryPage.ShowCollectionMenu(target, collection.Name, e.TryGetPosition(target, out _));
-            e.Handled = true;
-        }
-    }
-
-    private void PinMenu(object? sender, ContextRequestedEventArgs e) =>
-        LibraryPage.GameMenu(sender, e);
 
     private void MinimizeWindow(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:sdk="using:Rook.Desktop.Sdk"
              xmlns:views="using:Rook.Desktop.App.Views"
              x:Class="Rook.Desktop.App.Views.GameWorkspaceView"
              x:DataType="vm:GameWorkspaceScreenViewModel"
@@ -157,7 +158,7 @@
           </Border>
           <ItemsControl ItemsSource="{Binding PreviewDiagnostics}">
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
+              <DataTemplate x:DataType="sdk:DiagnosticRowViewModel">
                 <StackPanel Margin="0,2">
                   <TextBlock Text="{Binding Code}" Classes="muted" />
                   <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />

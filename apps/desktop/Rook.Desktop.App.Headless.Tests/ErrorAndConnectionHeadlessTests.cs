@@ -1,15 +1,19 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using FluentAssertions;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
 using Re.Product.Api;
 using Rook.Desktop.App.Headless.Tests.Support;
 using Rook.Desktop.App.ViewModels;
+using Rook.Desktop.Discover;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Navigation;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Session;
 using Rook.Desktop.Core.State;
+using Rook.Desktop.Sdk;
 
 namespace Rook.Desktop.App.Headless.Tests;
 
@@ -118,6 +122,55 @@ public sealed class ErrorAndConnectionHeadlessTests
         {
             await host.DisposeAsync();
         }
+    }
+
+    [AvaloniaFact]
+    public async Task Discover_retry_keeps_local_games_and_module_links_through_refusal_and_recovery()
+    {
+        var api = new ScriptedApplicationApi();
+        var card = UiTestHost.ConfigureWorkspace(api, "eco:test");
+        var tools = SurfaceTestData.Surface("gallery.tools", "Tools",
+            [SurfaceTestData.Section("info", "Info", SurfaceTestData.Item("status", "Status"))]);
+        api.GetOverview = (_, _) => Task.FromResult(WorkspaceTestData.Snapshot([card], surfaces: [tools]));
+        await using var host = await UiTestHost.CreateAsync(api);
+        var shell = host.ViewModel;
+        shell.NavigateDiscoverCommand.Execute(null);
+        await host.PumpUntilAsync(() => shell.IsDiscoverActive && shell.Discover.HasLoaded);
+        var success = api.QueryModuleRegistry!;
+        var unavailable = new ApiException(new ApiError(ModuleErrorCodes.RegistryUnavailable, "Registry unavailable"));
+        api.QueryModuleRegistry = (_, _) => Task.FromException<ModuleRegistryPage>(unavailable);
+        await shell.Discover.RefreshCommand.ExecuteAsync();
+        await host.PumpUntilAsync(() => shell.Discover.HasError);
+
+        Task Retry()
+        {
+            var view = host.Window!.GetVisualDescendants().OfType<DiscoverView>().Single();
+            var button = view.GetVisualDescendants().OfType<Button>()
+                .Single(b => b.IsEffectivelyVisible && b.Content as string == "Retry");
+            return ((AsyncRelayCommand)button.Command!).ExecuteAsync();
+        }
+
+        var pending = new TaskCompletionSource<ModuleRegistryPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.QueryModuleRegistry = (query, ct) => query.Refresh
+            ? pending.Task.WaitAsync(ct)
+            : Task.FromException<ModuleRegistryPage>(unavailable);
+        var retry = Retry();
+        await host.PumpUntilAsync(() => shell.Discover.IsRefreshing);
+        shell.Discover.IsInitialLoading.Should().BeFalse();
+        shell.Library.Total.Should().Be(1);
+        shell.SurfaceScreens.Should().ContainSingle(s => s.Id == tools.Id);
+        host.Window!.GetVisualDescendants().OfType<DiscoverView>().Single()
+            .GetVisualDescendants().OfType<TextBlock>().Should().NotContain(t => t.IsEffectivelyVisible && t.Text == "0");
+
+        pending.SetException(unavailable);
+        await retry.WaitAsync(TimeSpan.FromSeconds(5));
+        await host.PumpUntilAsync(() => shell.Discover.HasError && !shell.Discover.IsRefreshing);
+        shell.Library.Total.Should().Be(1);
+        api.QueryModuleRegistry = success;
+        await Retry().WaitAsync(TimeSpan.FromSeconds(5));
+        await host.PumpUntilAsync(() => shell.Discover.IsEmpty && !shell.Discover.HasError);
+        shell.Library.Total.Should().Be(1);
+        shell.SurfaceScreens.Should().ContainSingle(s => s.Id == tools.Id);
     }
 
     [AvaloniaFact]

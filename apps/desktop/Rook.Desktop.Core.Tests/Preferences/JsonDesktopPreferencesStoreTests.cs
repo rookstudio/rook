@@ -75,7 +75,7 @@ public sealed class JsonDesktopPreferencesStoreTests
     }
 
     [Fact]
-    public async Task Library_preferences_round_trip_and_default_to_empty()
+    public async Task Library_preferences_round_trip_local_layout_and_pins_without_writing_legacy_membership()
     {
         using var temp = new TempDirectory();
         var path = temp.File("prefs.json");
@@ -85,9 +85,9 @@ public sealed class JsonDesktopPreferencesStoreTests
         defaults.Library.Should().NotBeNull();
         defaults.Library.Layout.Should().Be("grid");
         defaults.Library.Dense.Should().BeFalse();
-        defaults.Library.Favorites.Should().BeEmpty();
+        defaults.Library.Favorites.Should().BeNull("favorites are owned by the module surface catalog");
         defaults.Library.Pins.Should().BeEmpty();
-        defaults.Library.Collections.Should().BeEmpty();
+        defaults.Library.Collections.Should().BeNull("collections are owned by the module surface catalog");
 
         var preferences = new DesktopPreferences
         {
@@ -101,23 +101,35 @@ public sealed class JsonDesktopPreferencesStoreTests
                 FlatGrid = true,
                 PinsCollapsed = true,
                 CollectionsCollapsed = true,
-                Favorites = ["game:b", "game:a"],
                 Pins = ["game:c"],
-                Collections = new Dictionary<string, string[]>
-                {
-                    ["RPG"] = ["game:a", "game:d"],
-                },
             },
         };
         await store.SaveAsync(preferences);
         var loaded = await store.LoadAsync();
         loaded.Should().Be(preferences);
-        loaded.Library.Favorites.Should().Equal("game:b", "game:a");
-        loaded.Library.Collections["RPG"].Should().Equal("game:a", "game:d");
+        loaded.Library.Pins.Should().Equal("game:c");
+        var json = await File.ReadAllTextAsync(path);
+        json.Should().NotContain("\"favorites\"").And.NotContain("\"collections\"");
     }
 
     [Fact]
-    public async Task Invalid_library_preferences_are_sanitized()
+    public async Task Missing_library_properties_keep_the_declared_defaults()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.File("prefs.json");
+        var store = new JsonDesktopPreferencesStore(path);
+        await File.WriteAllTextAsync(path, """{ "library": { "layout": "list" } }""");
+        var defaults = new LibraryPreferences();
+        defaults.Sort.Should().Be("recent");
+        defaults.Descending.Should().BeTrue();
+        var loaded = await store.LoadAsync();
+        loaded.Library.Layout.Should().Be("list");
+        loaded.Library.Sort.Should().Be("recent");
+        loaded.Library.Descending.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Legacy_library_preferences_are_sanitized_for_migration()
     {
         using var temp = new TempDirectory();
         var path = temp.File("prefs.json");
@@ -154,11 +166,48 @@ public sealed class JsonDesktopPreferencesStoreTests
         library.Sort.Should().Be("name");
         library.Descending.Should().BeTrue();
         library.Dense.Should().BeTrue();
-        library.Favorites.Should().Equal("game:a", "Game:A");
+        library.Favorites!.Should().Equal("game:a", "Game:A");
         library.Pins.Should().BeEmpty();
-        library.Collections.Keys.Should().Equal("Favorite RPG", "Empty");
-        library.Collections["Favorite RPG"].Should().Equal("game:b", "game:c");
-        library.Collections["Empty"].Should().BeEmpty();
+        var collections = library.Collections!;
+        collections.Keys.Should().Equal("Favorite RPG", "Empty");
+        collections["Favorite RPG"].Should().Equal("game:b", "game:c");
+        collections["Empty"].Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cleared_legacy_membership_is_not_written_and_pins_and_layout_survive()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.File("prefs.json");
+        var store = new JsonDesktopPreferencesStore(path);
+        await File.WriteAllTextAsync(
+            path,
+            """
+            {
+              "library": {
+                "layout": "list",
+                "favorites": ["game:a"],
+                "collections": { "Weekend": ["game:b"] },
+                "pins": ["game:c"]
+              }
+            }
+            """);
+        var legacy = await store.LoadAsync();
+        legacy.Library.Favorites!.Should().Equal("game:a");
+        legacy.Library.Collections!["Weekend"].Should().Equal("game:b");
+
+        var cleared = legacy with
+        {
+            Library = legacy.Library with { Favorites = null, Collections = null },
+        };
+        await store.SaveAsync(cleared);
+        var loaded = await store.LoadAsync();
+        loaded.Library.Favorites.Should().BeNull();
+        loaded.Library.Collections.Should().BeNull();
+        loaded.Library.Layout.Should().Be("list");
+        loaded.Library.Pins.Should().Equal("game:c");
+        var json = await File.ReadAllTextAsync(path);
+        json.Should().NotContain("\"favorites\"").And.NotContain("\"collections\"");
     }
 
     [Fact]

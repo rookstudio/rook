@@ -1,0 +1,222 @@
+<sdk:PresentationView xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.Play" xmlns:sdk="using:Rook.Desktop.Sdk"
+             xmlns:ui="using:Respect.Avalonia.UI" x:Class="Rook.Desktop.Play.PlayView"
+             x:DataType="vm:PlayScreenViewModel" ClipToBounds="True" Background="#151522" Foreground="White">
+  <sdk:PresentationView.Resources>
+    <ControlTheme x:Key="Tile" TargetType="ListBoxItem">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel Margin="{DynamicResource TileGap}" Width="{DynamicResource TileSize}" Height="{DynamicResource TileSize}">
+            <Border x:Name="Ring" Margin="-5" BorderThickness="2.5" CornerRadius="{DynamicResource RingRadius}" />
+            <Border Background="#B0151622" CornerRadius="{DynamicResource TileRadius}" ClipToBounds="True">
+              <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+            </Border>
+            <Border x:Name="Shade" Background="#33070714" BorderBrush="#36FFFFFF" BorderThickness="1" CornerRadius="{DynamicResource TileRadius}" />
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:selected /template/ Border#Ring">
+        <Setter Property="BorderBrush" Value="White" />
+        <Setter Property="BoxShadow" Value="0 8 24 #66050918" />
+      </Style>
+      <Style Selector="^:selected /template/ Border#Shade, ^:pointerover /template/ Border#Shade">
+        <Setter Property="Background" Value="Transparent" />
+      </Style>
+      <Style Selector="^:selected"><Setter Property="RenderTransform" Value="scale(1.085)" /></Style>
+    </ControlTheme>
+  </sdk:PresentationView.Resources>
+  <sdk:PresentationView.Styles>
+    <StyleInclude Source="avares://Rook.Desktop.Play/Theme/PlayMenus.axaml" />
+    <Style Selector="Window.motion ListBox#Strip ListBoxItem">
+      <Setter Property="Transitions"><Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.28" Easing="CubicEaseOut" /></Transitions></Setter>
+    </Style>
+    <Style Selector="Window.motion Panel#Scene sdk|GameArtwork">
+      <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.42" Easing="CubicEaseOut" /></Transitions></Setter>
+    </Style>
+    <Style Selector="ListBoxItem:not(:selected):pointerover Border.tileLabel, ListBoxItem:selected Border.libraryLabel">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.tileLabel"><Setter Property="Opacity" Value="0" /></Style>
+    <Style Selector="ui|Glyph">
+      <Setter Property="Width" Value="{DynamicResource PlayIconSize}" />
+      <Setter Property="Height" Value="{DynamicResource PlayIconSize}" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="Foreground" Value="White" /><Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="CornerRadius" Value="80" />
+      <Setter Property="Background" Value="#21FFFFFF" /><Setter Property="BorderBrush" Value="#26FFFFFF" />
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.menuOpen /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#39FFFFFF" /><Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.tab, Button.title">
+      <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" /><Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.tab:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.tab.menuOpen /template/ ContentPresenter#PART_ContentPresenter, Button.title:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.tab">
+      <Setter Property="BorderThickness" Value="0,0,0,3" /><Setter Property="Foreground" Value="#C8FFFFFF" />
+      <Setter Property="FontSize" Value="{DynamicResource TabSize}" />
+    </Style>
+    <Style Selector="Button.tab.chosen /template/ ContentPresenter#PART_ContentPresenter, Button.tab.menuOpen /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.round"><Setter Property="Width" Value="{DynamicResource TopSize}" /><Setter Property="Height" Value="{DynamicResource TopSize}" /></Style>
+    <Style Selector="StackPanel#Actions Button"><Setter Property="Height" Value="{DynamicResource ActionSize}" /></Style>
+    <Style Selector="StackPanel#Actions Button.glass">
+      <Setter Property="Background" Value="#1CFFFFFF" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button#Options.menuOpen ui|Glyph#OptionChevron">
+      <Setter Property="RenderTransform" Value="rotate(180deg)" />
+    </Style>
+    <Style Selector="Button.launch /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="White" /><Setter Property="Foreground" Value="#15141C" />
+    </Style>
+    <Style Selector="Button.launch:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="White" /><Setter Property="Foreground" Value="#15141C" />
+      <Setter Property="Opacity" Value="0.92" />
+    </Style>
+    <Style Selector="Button.launch:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.launch:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#FF9156" />
+    </Style>
+    <Style Selector="Grid#Facts Border"><Setter Property="Width" Value="1" /><Setter Property="Height" Value="16" /><Setter Property="Background" Value="#66FFFFFF" /></Style>
+    <Style Selector="StackPanel#Hints StackPanel"><Setter Property="Orientation" Value="Horizontal" /><Setter Property="Spacing" Value="7" /></Style>
+    <Style Selector="StackPanel#Hints TextBlock"><Setter Property="FontSize" Value="{DynamicResource HintSize}" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
+    <Style Selector="StackPanel#Hints Border">
+      <Setter Property="Width" Value="{DynamicResource CapSize}" /><Setter Property="Height" Value="{DynamicResource CapSize}" />
+      <Setter Property="CornerRadius" Value="30" /><Setter Property="Background" Value="White" />
+    </Style>
+    <Style Selector="StackPanel#Hints Border TextBlock">
+      <Setter Property="Foreground" Value="#191920" /><Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+  </sdk:PresentationView.Styles>
+  <ThemeVariantScope RequestedThemeVariant="Dark">
+  <Panel x:Name="Stage">
+    <Panel x:Name="Scene" IsHitTestVisible="False" />
+    <Border IsHitTestVisible="False">
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+          <GradientStop Color="#E6080911" Offset="0" /><GradientStop Color="#88090912" Offset="0.16" />
+          <GradientStop Color="#00080911" Offset="0.39" /><GradientStop Color="#00070815" Offset="0.60" />
+          <GradientStop Color="#D9070815" Offset="1" />
+        </LinearGradientBrush>
+      </Border.Background>
+    </Border>
+    <Border IsHitTestVisible="False">
+      <Border.Background>
+        <RadialGradientBrush Center="0%,92%" GradientOrigin="0%,92%" RadiusX="85%" RadiusY="79%">
+          <GradientStop Color="#ED080912" Offset="0" /><GradientStop Color="#99090916" Offset="0.43" />
+          <GradientStop Color="#00090916" Offset="0.88" />
+        </RadialGradientBrush>
+      </Border.Background>
+    </Border>
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
+      <DockPanel x:Name="TopBar">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="10">
+          <Panel x:Name="Controller" IsVisible="False" VerticalAlignment="Center" Margin="0,0,8,0"
+                 Background="Transparent" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="10">
+            <ui:Glyph Kind="Gamepad" Foreground="White" />
+            <Ellipse Fill="#67E7B6" Stroke="#DA10121B" StrokeThickness="1.5" Width="10" Height="10"
+                     HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-4,-1" />
+          </Panel>
+          <Button x:Name="SearchButton" Classes="round" Click="SearchClick" ToolTip.Tip="Search games">
+            <ui:Glyph Kind="Search" />
+          </Button>
+          <Button x:Name="CloseSearch" Classes="round" Click="SearchClick" ToolTip.Tip="Close search" IsVisible="False"><ui:Glyph Kind="Close" /></Button>
+          <Button x:Name="ExitCouch" Classes="round" Click="ExitClick" ToolTip.Tip="Exit couch mode" IsVisible="False"><ui:Glyph Kind="Close" /></Button>
+        </StackPanel>
+        <Panel>
+          <StackPanel x:Name="Tabs" Orientation="Horizontal" VerticalAlignment="Center" />
+          <TextBox x:Name="Query" IsVisible="False" PlaceholderText="Search games" Margin="0,0,14,0" FontSize="16" VerticalAlignment="Center" />
+        </Panel>
+      </DockPanel>
+      <ListBox x:Name="Strip" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0"
+               ItemContainerTheme="{StaticResource Tile}" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+               ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Games">
+        <ListBox.OpacityMask>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Color="Transparent" Offset="0" /><GradientStop Color="White" Offset="0.036" />
+            <GradientStop Color="White" Offset="0.964" /><GradientStop Color="Transparent" Offset="1" />
+          </LinearGradientBrush>
+        </ListBox.OpacityMask>
+        <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:PlayTile">
+            <Panel AutomationProperties.Name="{Binding Name}">
+              <Panel IsVisible="{Binding HasGame}">
+                <sdk:GameArtwork DataContext="{Binding Game}" Slot="Tile" DecodeWidth="384" CornerRadius="0" />
+                <sdk:GameArtwork DataContext="{Binding Game}" Slot="TileLogo" DecodeWidth="384" CornerRadius="0" />
+                <Ellipse IsVisible="{Binding Game.Running}" Fill="#64E6B7" Stroke="#CC0A1915" StrokeThickness="2" Width="15" Height="15" Margin="9" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+              </Panel>
+              <ui:Glyph IsVisible="{Binding !HasGame}" Kind="Library" Width="34" Height="34" Foreground="White" />
+              <Border Classes="tileLabel" Classes.libraryLabel="{Binding !HasGame}" VerticalAlignment="Bottom" Padding="6,20,6,8">
+                <Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%"><GradientStop Color="#00080910" /><GradientStop Color="#EB080910" Offset="1" /></LinearGradientBrush></Border.Background>
+                <TextBlock Text="{Binding Name}" Foreground="White" TextAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="12" />
+              </Border>
+            </Panel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <Viewbox Grid.Row="2" x:Name="HeroBox" HorizontalAlignment="Left" VerticalAlignment="Bottom" StretchDirection="DownOnly">
+        <StackPanel x:Name="Hero" HorizontalAlignment="Left">
+          <TextBlock IsVisible="{Binding !HasGame}" Text="{Binding EmptyTitle}" FontSize="38" FontWeight="Bold" Foreground="White" />
+          <StackPanel IsVisible="{Binding HasGame}">
+            <Button x:Name="TitleButton" Classes="title" HorizontalAlignment="Left" Click="AboutClick"
+                    AutomationProperties.Name="{Binding Current.DisplayName}" AutomationProperties.LiveSetting="Polite"
+                    ToolTip.Tip="{Binding Current.DisplayName, StringFormat='About the game · {0}'}" />
+            <Grid x:Name="Facts" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto" HorizontalAlignment="Left">
+              <TextBlock Text="{Binding Source}" MaxWidth="245" TextTrimming="CharacterEllipsis" />
+              <Border Grid.Column="1" IsVisible="{Binding HasTime}" />
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" IsVisible="{Binding HasTime}">
+                <ui:Glyph Kind="Clock" /><TextBlock Text="{Binding Current.PlayTime, StringFormat='{}{0} played'}" />
+              </StackPanel>
+              <Border Grid.Column="3" /><TextBlock Grid.Column="4" Text="{Binding LastSession}" />
+            </Grid>
+            <TextBlock Text="{Binding TargetError}" IsVisible="{Binding TargetError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" MaxWidth="500" HorizontalAlignment="Left" Margin="0,0,0,12" />
+            <StackPanel x:Name="Actions" Orientation="Horizontal">
+              <Button x:Name="Launch" Classes="launch" Click="LaunchClick" FontWeight="Bold" IsEnabled="{Binding CanAccept}">
+                <StackPanel x:Name="LaunchLabel" Orientation="Horizontal">
+                  <ui:Glyph x:Name="PlayIcon" Kind="Play" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Primary}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="Options" Classes="glass" IsVisible="{Binding HasOptions}" Click="OptionsClick"
+                      ToolTip.Tip="{Binding Target.Name, StringFormat='Launch option · {0}'}">
+                <StackPanel x:Name="OptionLabel" Orientation="Horizontal">
+                  <StackPanel x:Name="OptionText" VerticalAlignment="Center">
+                    <TextBlock x:Name="OptionName" Text="{Binding Target.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="OptionVersion" Text="{Binding Target.Version}" FontWeight="Medium" Foreground="#D9FFFFFF"
+                               TextTrimming="CharacterEllipsis" IsVisible="{Binding Target.Version, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  </StackPanel>
+                  <ui:Glyph x:Name="OptionChevron" Kind="ChevronDown" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="More" Classes="glass" Width="{DynamicResource ActionSize}" Click="ActionsClick" ToolTip.Tip="Actions">
+                <ui:Glyph x:Name="MoreIcon" Kind="More" />
+              </Button>
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+      </Viewbox>
+      <StackPanel Grid.Row="3" x:Name="Hints" Orientation="Horizontal" Opacity="0" VerticalAlignment="Top">
+        <StackPanel x:Name="AcceptHint"><Border><TextBlock Text="A" /></Border><TextBlock Text="{Binding AcceptLabel}" /></StackPanel>
+        <StackPanel x:Name="SelectHint" IsVisible="False"><Border><TextBlock Text="A" /></Border><TextBlock Text="Select" /></StackPanel>
+        <StackPanel x:Name="GameHints">
+          <StackPanel IsVisible="{Binding HasOptions}"><Border><TextBlock Text="X" /></Border><TextBlock Text="Launch option" /></StackPanel>
+          <StackPanel><Border><TextBlock Text="Y" /></Border><TextBlock Text="About the game" /></StackPanel>
+          <StackPanel><Border><ui:Glyph Kind="List" Width="14" Height="14" Foreground="#191920" /></Border><TextBlock Text="Actions" /></StackPanel>
+        </StackPanel>
+        <StackPanel><Border><TextBlock Text="B" /></Border><TextBlock Text="Back" /></StackPanel>
+      </StackPanel>
+    </Grid>
+  </Panel>
+  </ThemeVariantScope>
+</sdk:PresentationView>

@@ -68,7 +68,8 @@ internal static class WorkspaceTestData
         string epoch = "epoch-1",
         IReadOnlyList<AccountSummary>? accounts = null,
         string? selectedAccountId = null,
-        IReadOnlyList<ApiDiagnostic>? diagnostics = null) =>
+        IReadOnlyList<ApiDiagnostic>? diagnostics = null,
+        IReadOnlyList<ModuleSurface>? surfaces = null) =>
         new(
             games,
             accounts,
@@ -79,6 +80,7 @@ internal static class WorkspaceTestData
             diagnostics ?? [])
         {
             DaemonEpoch = epoch,
+            Surfaces = surfaces ?? [],
         };
 
     public static OverviewSnapshot SnapshotAt(
@@ -86,7 +88,8 @@ internal static class WorkspaceTestData
         StateStamp stamp,
         IReadOnlyList<AccountSummary>? accounts = null,
         string? selectedAccountId = null,
-        IReadOnlyList<ApiDiagnostic>? diagnostics = null) =>
+        IReadOnlyList<ApiDiagnostic>? diagnostics = null,
+        IReadOnlyList<ModuleSurface>? surfaces = null) =>
         Snapshot(
             games.Select(card => card with
             {
@@ -99,7 +102,8 @@ internal static class WorkspaceTestData
             stamp.DaemonEpoch,
             accounts,
             selectedAccountId,
-            diagnostics);
+            diagnostics,
+            surfaces);
 
     public static AccountSummary Account(
         string id,

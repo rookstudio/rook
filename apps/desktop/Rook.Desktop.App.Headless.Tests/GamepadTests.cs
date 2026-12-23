@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Rook.Desktop.App.Input;
+using Rook.Desktop.Sdk;
 
 namespace Rook.Desktop.App.Headless.Tests;
 

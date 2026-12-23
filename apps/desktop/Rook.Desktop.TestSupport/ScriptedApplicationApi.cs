@@ -9,7 +9,7 @@ namespace Rook.Desktop.App.Headless.Tests.Support;
 /// <summary>Minimal hand-written IApplicationApi double for coordinator unit tests. Only the
 /// delegates assigned by a test are meaningful; every other API call throws so a test cannot pass
 /// by accidentally exercising an unconfigured path.</summary>
-internal sealed class ScriptedApplicationApi : IApplicationApi
+internal sealed class ScriptedApplicationApi : IApplicationApi, ISurfaceApi, ISurfaceInstallApi
 {
     public Func<StateCursor, StateQuery?, CancellationToken, IAsyncEnumerable<StateEvent>>? WatchState { get; set; }
     public Func<string, long, CancellationToken, IAsyncEnumerable<OperationEvent>>? WatchOperation { get; set; }
@@ -73,6 +73,9 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
     public Func<InstanceDiagnosticsQuery, CancellationToken, Task<InstanceDiagnosticsReport>>? QueryInstanceDiagnostics { get; set; }
     public Func<string, string, CancellationToken, Task<InstanceDiagnosticsReport?>>? GetLastInstanceDiagnostics { get; set; }
     public Func<InstanceLogQuery, CancellationToken, Task<InstanceLogTail>>? ReadInstanceLog { get; set; }
+    public Func<SurfaceEdit, CancellationToken, Task<ModuleSurface>>? EditSurface { get; set; }
+    public Func<SurfaceInstallRequest, CancellationToken, Task<EffectPlanView>>? PlanSurfaceInstall { get; set; }
+    public Func<SurfaceInstallRequest, ConsentGrant, string?, CancellationToken, Task<OperationHandle<bool>>>? InstallSurfacePackage { get; set; }
 
     public IAsyncEnumerable<StateEvent> WatchStateAsync(
         StateCursor cursor, StateQuery? filter = null, CancellationToken ct = default) =>
@@ -112,6 +115,33 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
         var value = await GetOutcome(operationId, ct).ConfigureAwait(false);
         return value is null ? null : (OperationOutcome<T>?)value;
     }
+
+    public Task<ModuleSurface> EditSurfaceAsync(SurfaceEdit edit, CancellationToken ct = default) =>
+        EditSurface?.Invoke(edit, ct)
+        ?? throw new NotSupportedException("EditSurfaceAsync is not configured.");
+
+    public Task<EffectPlanView> PlanSurfaceInstallAsync(
+        SurfaceInstallRequest request, CancellationToken ct = default) =>
+        PlanSurfaceInstall?.Invoke(request, ct)
+        ?? throw SurfaceInstallUnavailable();
+
+    public Task<OperationHandle<bool>> InstallSurfacePackageAsync(
+        SurfaceInstallRequest request,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default) =>
+        InstallSurfacePackage?.Invoke(request, consent, idempotencyKey, ct)
+        ?? throw SurfaceInstallUnavailable();
+
+    private static ApiException SurfaceInstallUnavailable() =>
+        new(new ApiError(
+            ApiErrorCodes.CapabilityUnavailable,
+            "Surface package installation is not provided by this scripted application API.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["operation"] = "surface.install",
+                ["missingApi"] = nameof(ISurfaceInstallApi),
+            }));
 
     public Task<OverviewSnapshot> GetOverviewAsync(OverviewQuery? query = null, CancellationToken ct = default) =>
         GetOverview?.Invoke(query, ct)

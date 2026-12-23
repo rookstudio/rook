@@ -362,7 +362,7 @@ public sealed class ModuleRegistry
         out string? error) =>
         LoadFile(
             path,
-            SingleKey(key),
+            ModuleValidation.SingleKey(key),
             allowUnsigned,
             offlineGraceDays,
             now,
@@ -434,7 +434,7 @@ public sealed class ModuleRegistry
         }
 
         if (string.IsNullOrWhiteSpace(document.Name)
-            || !SafeText(document.Name, 120)
+            || !ModuleValidation.SafeText(document.Name, 120)
             || document.IssuedAt == default
             || document.ExpiresAt == default
             || document.ExpiresAt <= document.IssuedAt)
@@ -475,7 +475,7 @@ public sealed class ModuleRegistry
         }
         else
         {
-            var signatureError = VerifySignature(
+            var signatureError = ModuleValidation.VerifySignature(
                 keys!,
                 document.CanonicalBytes(),
                 document.Signature);
@@ -529,43 +529,11 @@ public sealed class ModuleRegistry
         Load(
             json,
             source,
-            SingleKey(key),
+            ModuleValidation.SingleKey(key),
             allowUnsigned,
             offlineGraceDays,
             now,
             out error);
-
-    private static IReadOnlyList<ModuleTrustKeyMaterial>? SingleKey(ECDsa? key)
-    {
-        if (key is null)
-            return null;
-        return
-        [
-            new ModuleTrustKeyMaterial(
-                "default",
-                key,
-                ModuleTrustVerifier.ComputeSignerHash(key)),
-        ];
-    }
-
-    /// <summary>Verifies a document signature against every key in order; the first match wins.</summary>
-    private static string? VerifySignature(
-        IReadOnlyList<ModuleTrustKeyMaterial> keys,
-        byte[] data,
-        string? signature)
-    {
-        string? lastError = null;
-        foreach (var key in keys)
-        {
-            lastError = ModuleTrustVerifier.VerifySignature(key.Key, data, signature);
-            if (lastError is null)
-                return null;
-        }
-
-        return keys.Count == 1
-            ? lastError
-            : $"does not match any of the {keys.Count} configured trust keys: {lastError}";
-    }
 
     private sealed record RootRequest(string Id, ModuleVersionRange Range, string RequiredBy);
 
@@ -1132,14 +1100,14 @@ public sealed class ModuleRegistry
             return $"entry '{entry.Id}' has an invalid version: {versionError}";
         if (entry.Kind is not (ModuleKinds.Game or ModuleKinds.Extension or "assets"))
             return $"entry '{entry.Id}' has unknown kind '{entry.Kind}'.";
-        if (!SafeText(entry.DisplayName, 120) || string.IsNullOrWhiteSpace(entry.DisplayName))
+        if (!ModuleValidation.SafeText(entry.DisplayName, 120) || string.IsNullOrWhiteSpace(entry.DisplayName))
             return $"entry '{entry.Id}' needs a display name without control characters.";
-        if (!SafeText(entry.Summary, 512) || string.IsNullOrWhiteSpace(entry.Summary))
+        if (!ModuleValidation.SafeText(entry.Summary, 512) || string.IsNullOrWhiteSpace(entry.Summary))
             return $"entry '{entry.Id}' needs a summary without control characters.";
         if (entry.Package is null
             || string.IsNullOrWhiteSpace(entry.Package.Url)
             || entry.Package.Url.Length > 2048
-            || !SafeText(entry.Package.Url, 2048)
+            || !ModuleValidation.SafeText(entry.Package.Url, 2048)
             || !IsSha256(entry.Package.Sha256))
             return $"entry '{entry.Id}' needs a package URL and a 64-character sha256.";
         if (entry.MinHostApi < 1 || entry.MinHostApi > MaximumDeclaredHostApi)
@@ -1155,19 +1123,19 @@ public sealed class ModuleRegistry
                 + "triggers require schema 3.";
         if (ValidateTriggers(entry) is { } triggerError)
             return triggerError;
-        if (entry.Group is { Length: > 64 } || !SafeText(entry.Group))
+        if (entry.Group is { Length: > 64 } || !ModuleValidation.SafeText(entry.Group))
             return $"entry '{entry.Id}' has an invalid group.";
-        if (entry.License is { Length: > 64 } || !SafeText(entry.License))
+        if (entry.License is { Length: > 64 } || !ModuleValidation.SafeText(entry.License))
             return $"entry '{entry.Id}' has an invalid license.";
-        if (entry.Homepage is { Length: > 2048 } || !SafeText(entry.Homepage))
+        if (entry.Homepage is { Length: > 2048 } || !ModuleValidation.SafeText(entry.Homepage))
             return $"entry '{entry.Id}' has an invalid homepage.";
-        if (entry.Source is { Length: > 2048 } || !SafeText(entry.Source))
+        if (entry.Source is { Length: > 2048 } || !ModuleValidation.SafeText(entry.Source))
             return $"entry '{entry.Id}' has an invalid source.";
         if (entry.Tags is { Count: > 16 })
             return $"entry '{entry.Id}' declares more than 16 tags.";
         foreach (var tag in entry.Tags ?? [])
         {
-            if (!IsTag(tag))
+            if (!ModuleValidation.IsTag(tag))
                 return $"entry '{entry.Id}' has an invalid tag '{tag}'.";
         }
 
@@ -1225,20 +1193,6 @@ public sealed class ModuleRegistry
         && char.IsAsciiLetterOrDigit(id[0])
         && id.All(character => char.IsAsciiLetterOrDigit(character)
             || character is '-' or '_' or '.');
-
-    /// <summary>Text fields use tabs and newlines as canonical delimiters, so they cannot carry
-    /// them. Control characters are refused rather than escaped; a display label never needs one.</summary>
-    private static bool SafeText(string? text, int maximumLength = int.MaxValue) =>
-        text is null
-        || (text.Length <= maximumLength
-            && !text.Any(character => character is '\t' or '\r' or '\n' || char.IsControl(character)));
-
-    private static bool IsTag(string? tag) =>
-        tag is { Length: > 0 and <= 32 }
-        && char.IsAsciiLetterLower(tag[0])
-        && tag.All(character => char.IsAsciiLetterLower(character)
-            || char.IsAsciiDigit(character)
-            || character is '-' or '.');
 
     private static string? FutureHostApiWarning(ModuleRegistryDocument document)
     {

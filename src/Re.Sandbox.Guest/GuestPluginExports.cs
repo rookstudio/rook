@@ -502,7 +502,7 @@ internal static class GuestPluginExportValidation
             return "process session environment is missing or exceeds the bound";
         foreach (var (key, value) in spec.Environment)
         {
-            if (!IsProcessEnvironmentKey(key)
+            if (!GuestEnvironmentRules.IsValidKey(key)
                 || value is null
                 || value.Length > MaxEnvironmentValueLength
                 || GuestJson.HasControl(value))
@@ -799,7 +799,7 @@ internal static class GuestPluginExportValidation
             return $"{label} exceeds the bound";
         foreach (var (key, value) in environment)
         {
-            if (!IsProcessEnvironmentKey(key)
+            if (!GuestEnvironmentRules.IsValidKey(key)
                 || IsDangerousProcessEnvironment(key)
                 || value is null
                 || value.Length > MaxEnvironmentValueLength
@@ -867,24 +867,6 @@ internal static class GuestPluginExportValidation
                 return envError;
         }
         return null;
-    }
-
-    private static bool IsProcessEnvironmentKey(string? key)
-    {
-        if (string.IsNullOrEmpty(key) || key.Length > 128)
-            return false;
-        if (key[0] is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '_'))
-            return false;
-        for (var index = 1; index < key.Length; index++)
-        {
-            var character = key[index];
-            if (character is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z')
-                or (>= '0' and <= '9') or '_'))
-            {
-                return false;
-            }
-        }
-        return true;
     }
 
     private static bool IsValidToken(string? value, int maxBytes) =>

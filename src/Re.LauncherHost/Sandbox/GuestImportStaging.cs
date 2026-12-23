@@ -271,64 +271,11 @@ internal static class GuestImportStaging
         return full;
     }
 
-    internal static bool TryResolveNoSymlink(string path, out string full)
-    {
-        full = string.Empty;
-        if (string.IsNullOrWhiteSpace(path)
-            || path.Length > MaxPathLength
-            || path.Any(char.IsControl)
-            || !Path.IsPathFullyQualified(path))
-        {
-            return false;
-        }
+    internal static bool TryResolveNoSymlink(string path, out string full) =>
+        GuestSandboxRules.TryResolveNoSymlink(path, out full);
 
-        var normalized = Path.GetFullPath(path);
-        var root = Path.GetPathRoot(normalized);
-        if (string.IsNullOrEmpty(root))
-            return false;
-        var current = root;
-        var parts = normalized[root.Length..].Split(
-            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-            StringSplitOptions.RemoveEmptyEntries);
-        foreach (var part in parts)
-        {
-            current = Path.Combine(current, part);
-            FileSystemInfo info = Directory.Exists(current)
-                ? new DirectoryInfo(current)
-                : new FileInfo(current);
-            try
-            {
-                if (info.LinkTarget is not null)
-                    return false;
-                if (OperatingSystem.IsWindows()
-                    && info.Exists
-                    && (info.Attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    return false;
-                }
-            }
-            catch (Exception exception) when (
-                exception is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                return false;
-            }
-            if (!info.Exists)
-                break;
-        }
-
-        full = normalized;
-        return true;
-    }
-
-    internal static bool IsContainedUnder(string root, string path)
-    {
-        var relative = Path.GetRelativePath(root, path);
-        return relative != ".."
-            && !relative.StartsWith(
-                ".." + Path.DirectorySeparatorChar,
-                StringComparison.Ordinal)
-            && !Path.IsPathRooted(relative);
-    }
+    internal static bool IsContainedUnder(string root, string path) =>
+        GuestSandboxRules.IsContainedUnder(root, path);
 
     private static void TryDeleteTree(string path)
     {

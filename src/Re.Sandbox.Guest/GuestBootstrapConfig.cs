@@ -693,7 +693,7 @@ public sealed record GuestBootstrapConfig
                     keyMaxBytes: 128,
                     valueMaxBytes: 32 * 1024,
                     totalValueMaxBytes: 512 * 1024,
-                    validateKey: static key => IsValidEnvironmentName(key),
+                    validateKey: static key => GuestEnvironmentRules.IsValidKey(key),
                     out environment,
                     out error))
             {
@@ -969,7 +969,7 @@ public sealed record GuestBootstrapConfig
         long total = 0;
         foreach (var (key, value) in platform.EnvironmentVariables)
         {
-            if (!IsValidEnvironmentName(key))
+            if (!GuestEnvironmentRules.IsValidKey(key))
                 throw new GuestBootstrapException("Bootstrap platform.environmentVariables contains an unsafe name.");
             if (value is null || value.Contains('\0', StringComparison.Ordinal))
                 throw new GuestBootstrapException("Bootstrap platform.environmentVariables contains an invalid value.");
@@ -1166,25 +1166,6 @@ public sealed record GuestBootstrapConfig
         if (string.IsNullOrEmpty(root) || string.Equals(full, root, StringComparison.Ordinal))
             return false;
         normalized = full;
-        return true;
-    }
-
-    private static bool IsValidEnvironmentName(string key)
-    {
-        if (string.IsNullOrEmpty(key) || key.Length > 128)
-            return false;
-        if (key[0] is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '_'))
-            return false;
-        for (var index = 1; index < key.Length; index++)
-        {
-            var character = key[index];
-            if (character is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z')
-                or (>= '0' and <= '9') or '_'))
-            {
-                return false;
-            }
-        }
-
         return true;
     }
 

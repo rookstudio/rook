@@ -766,7 +766,7 @@ internal sealed class GuestHostServiceBridge
         var input = ReadArguments<HttpChunkInput>(arguments);
         if (string.IsNullOrWhiteSpace(input.ContinuationId)
             || input.ContinuationId.Length > 128
-            || HasControl(input.ContinuationId))
+            || GuestJson.HasControl(input.ContinuationId))
         {
             throw Refuse("host.invalid-request", "HTTP continuation id is invalid.");
         }
@@ -823,7 +823,7 @@ internal sealed class GuestHostServiceBridge
         var input = ReadArguments<HttpChunkInput>(arguments);
         if (string.IsNullOrWhiteSpace(input.ContinuationId)
             || input.ContinuationId.Length > 128
-            || HasControl(input.ContinuationId))
+            || GuestJson.HasControl(input.ContinuationId))
         {
             throw Refuse("host.invalid-request", "HTTP continuation id is invalid.");
         }
@@ -1406,7 +1406,7 @@ internal sealed class GuestHostServiceBridge
         if (header is null
             || string.IsNullOrEmpty(header.Name)
             || header.Name.Length > 256
-            || HasControl(header.Name))
+            || GuestJson.HasControl(header.Name))
         {
             throw Refuse("host.invalid-request", $"HTTP {kind} header name is invalid.");
         }
@@ -1418,7 +1418,7 @@ internal sealed class GuestHostServiceBridge
         {
             if (value is null
                 || value.Length > MaxHttpHeaderValueBytes
-                || HasControl(value))
+                || GuestJson.HasControl(value))
             {
                 throw Refuse("host.invalid-request", $"HTTP {kind} header value is invalid.");
             }
@@ -1496,7 +1496,7 @@ internal sealed class GuestHostServiceBridge
             throw Refuse("host.invalid-request", "External play watch is missing its start or evidence.");
         EnsureOwnedGame(watch.Start.GameId);
         EnsureProcessQueryBounds(watch.Evidence);
-        if (watch.Start.GameName is { Length: > 256 } || HasControl(watch.Start.GameName ?? string.Empty))
+        if (watch.Start.GameName is { Length: > 256 } || GuestJson.HasControl(watch.Start.GameName ?? string.Empty))
             throw Refuse("host.invalid-request", "External play game name is invalid.");
         if (watch.GracePeriod is { } grace
             && (grace < TimeSpan.Zero || grace > TimeSpan.FromDays(1)))
@@ -1579,7 +1579,7 @@ internal sealed class GuestHostServiceBridge
         if (session is null
             || string.IsNullOrWhiteSpace(session.Id)
             || session.Id.Length > 128
-            || HasControl(session.Id))
+            || GuestJson.HasControl(session.Id))
         {
             throw Refuse(
                 "host.invalid-request",
@@ -1968,96 +1968,13 @@ internal sealed class GuestHostServiceBridge
 
     private static string ResolveSafePath(string path)
     {
-        if (!TryResolveNoSymlink(path, out var full))
+        if (!GuestSandboxRules.TryResolveNoSymlink(path, out var full))
         {
             throw new HostCallRefusal(
                 "host.grant-denied",
                 "Host path contains a symbolic link or is not an absolute safe path.");
         }
         return full;
-    }
-
-    private static bool TryResolveNoSymlink(string path, out string full)
-    {
-        full = string.Empty;
-        if (string.IsNullOrWhiteSpace(path)
-            || path.Length > 4096
-            || HasControl(path)
-            || !Path.IsPathFullyQualified(path))
-        {
-            return false;
-        }
-
-        var normalized = Path.GetFullPath(path);
-        var root = Path.GetPathRoot(normalized);
-        if (string.IsNullOrEmpty(root))
-            return false;
-        var current = root;
-        var relative = normalized[root.Length..];
-        var parts = relative.Split(
-            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-            StringSplitOptions.RemoveEmptyEntries);
-        foreach (var part in parts)
-        {
-            current = Path.Combine(current, part);
-            FileSystemInfo info = Directory.Exists(current)
-                ? new DirectoryInfo(current)
-                : new FileInfo(current);
-            try
-            {
-                if (info.LinkTarget is not null)
-                    return false;
-                if (OperatingSystem.IsWindows()
-                    && info.Exists
-                    && (info.Attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    return false;
-                }
-            }
-            catch (Exception exception) when (
-                exception is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                return false;
-            }
-
-            if (!info.Exists)
-            {
-                // The remaining components do not exist, so no symlink can be traversed further.
-                break;
-            }
-        }
-
-        full = normalized;
-        return true;
-    }
-
-    private static bool IsContainedUnder(string root, string path)
-    {
-        var relative = Path.GetRelativePath(root, path);
-        return relative != ".."
-            && !relative.StartsWith(
-                ".." + Path.DirectorySeparatorChar,
-                StringComparison.Ordinal)
-            && !Path.IsPathRooted(relative);
-    }
-
-    private static bool IsProcessEnvironmentKey(string? key)
-    {
-        if (string.IsNullOrEmpty(key) || key.Length > 128)
-            return false;
-        if (key[0] is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '_'))
-            return false;
-        for (var index = 1; index < key.Length; index++)
-        {
-            var character = key[index];
-            if (character is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z')
-                or (>= '0' and <= '9') or '_'))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private static bool IsDangerousProcessEnvironment(string key) =>
@@ -2069,7 +1986,7 @@ internal sealed class GuestHostServiceBridge
             throw Refuse("host.invalid-request", "Process query names are missing or too many.");
         foreach (var name in query.Names)
         {
-            if (string.IsNullOrWhiteSpace(name) || name.Length > 512 || HasControl(name))
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 512 || GuestJson.HasControl(name))
                 throw Refuse("host.invalid-request", "Process query contains an invalid name.");
         }
 
@@ -2090,13 +2007,13 @@ internal sealed class GuestHostServiceBridge
 
             foreach (var name in match.ProcessNames)
             {
-                if (string.IsNullOrWhiteSpace(name) || name.Length > 512 || HasControl(name))
+                if (string.IsNullOrWhiteSpace(name) || name.Length > 512 || GuestJson.HasControl(name))
                     throw Refuse("host.invalid-request", "Process query contains an invalid process name.");
             }
 
             foreach (var argument in match.Arguments)
             {
-                if (argument is null || argument.Length > 4096 || HasControl(argument))
+                if (argument is null || argument.Length > 4096 || GuestJson.HasControl(argument))
                     throw Refuse("host.invalid-request", "Process query contains an invalid argument.");
             }
         }
@@ -2296,7 +2213,7 @@ internal sealed class GuestHostServiceBridge
         IReadOnlyCollection<string>? allowedRoles = null,
         bool directory = false)
     {
-        if (!TryResolveNoSymlink(path, out var full))
+        if (!GuestSandboxRules.TryResolveNoSymlink(path, out var full))
             return false;
         if (!directory && !File.Exists(full))
             return false;
@@ -2308,7 +2225,7 @@ internal sealed class GuestHostServiceBridge
 
     private bool IsUnderGrantedProcessExecutableRoot(string path)
     {
-        if (!TryResolveNoSymlink(path, out var full) || !File.Exists(full))
+        if (!GuestSandboxRules.TryResolveNoSymlink(path, out var full) || !File.Exists(full))
             return false;
         return IsUnderResolvedGrantRoot(
                 full,
@@ -2318,7 +2235,7 @@ internal sealed class GuestHostServiceBridge
 
     private bool IsUnderGrantedProcessWorkingRoot(string path)
     {
-        if (!TryResolveNoSymlink(path, out var full) || !Directory.Exists(full))
+        if (!GuestSandboxRules.TryResolveNoSymlink(path, out var full) || !Directory.Exists(full))
             return false;
         return IsUnderResolvedGrantRoot(full, ResolvedRootMatch.Read | ResolvedRootMatch.Write)
             || IsUnderResolvedWritableRoot(full);
@@ -2378,7 +2295,7 @@ internal sealed class GuestHostServiceBridge
         ResolvedRootMatch match)
     {
         if (string.IsNullOrWhiteSpace(root)
-            || !TryResolveNoSymlink(root, out var fullRoot)
+            || !GuestSandboxRules.TryResolveNoSymlink(root, out var fullRoot)
             || !Directory.Exists(fullRoot))
         {
             return false;
@@ -2388,19 +2305,19 @@ internal sealed class GuestHostServiceBridge
         {
             return false;
         }
-        return IsContainedUnder(fullRoot, full);
+        return GuestSandboxRules.IsContainedUnder(fullRoot, full);
     }
 
     private bool IsUnderResolvedWritableRoot(string full)
     {
         foreach (var root in _resolvedWritableRoots.Values.Concat(_extraWritableRoots))
         {
-            if (!TryResolveNoSymlink(root, out var fullRoot)
+            if (!GuestSandboxRules.TryResolveNoSymlink(root, out var fullRoot)
                 || !Directory.Exists(fullRoot))
             {
                 continue;
             }
-            if (IsContainedUnder(fullRoot, full))
+            if (GuestSandboxRules.IsContainedUnder(fullRoot, full))
                 return true;
         }
         return false;
@@ -2717,7 +2634,7 @@ internal sealed class GuestHostServiceBridge
     {
         if (string.IsNullOrWhiteSpace(accountId)
             || accountId.Length > 512
-            || HasControl(accountId))
+            || GuestJson.HasControl(accountId))
         {
             throw Refuse("host.invalid-request", "Account identity is invalid.");
         }
@@ -2837,7 +2754,7 @@ internal sealed class GuestHostServiceBridge
         if (input.Reservation is null
             || string.IsNullOrWhiteSpace(input.Reservation.Path)
             || input.Reservation.Path.Length > 4096
-            || HasControl(input.Reservation.Path)
+            || GuestJson.HasControl(input.Reservation.Path)
             || !Path.IsPathFullyQualified(input.Reservation.Path))
         {
             throw Refuse("host.invalid-request", "Session file reservation is invalid.");
@@ -2903,7 +2820,7 @@ internal sealed class GuestHostServiceBridge
         if (input.Reservation is null
             || string.IsNullOrWhiteSpace(input.Reservation.Path)
             || input.Reservation.Path.Length > 4096
-            || HasControl(input.Reservation.Path))
+            || GuestJson.HasControl(input.Reservation.Path))
         {
             throw Refuse("host.invalid-request", "Session file reservation is invalid.");
         }
@@ -2961,7 +2878,7 @@ internal sealed class GuestHostServiceBridge
         if (input.Options is null
             || input.Options.Count == 0
             || input.Options.Count > 256
-            || input.Options.Any(option => option is null || option.Length > 4096 || HasControl(option)))
+            || input.Options.Any(option => option is null || option.Length > 4096 || GuestJson.HasControl(option)))
         {
             throw Refuse("host.invalid-request", "Prompt options are invalid.");
         }
@@ -2983,7 +2900,7 @@ internal sealed class GuestHostServiceBridge
         RequireText(input.Title, "title", 4096);
         if (input.Lines is null
             || input.Lines.Count > 256
-            || input.Lines.Any(line => line is null || line.Length > 4096 || HasControl(line)))
+            || input.Lines.Any(line => line is null || line.Length > 4096 || GuestJson.HasControl(line)))
         {
             throw Refuse("host.invalid-request", "Prompt lines are invalid.");
         }
@@ -3090,7 +3007,7 @@ internal sealed class GuestHostServiceBridge
         {
             if (document.RootElement.ValueKind != JsonValueKind.Object)
                 throw Refuse("host.invalid-request", "Host call arguments must be a JSON object.");
-            if (FindDuplicateProperty(document.RootElement) is not null)
+            if (GuestJson.FindDuplicateProperty(document.RootElement) is not null)
                 throw Refuse("host.invalid-request", "Host call arguments repeat a property.");
 
             try
@@ -3132,7 +3049,7 @@ internal sealed class GuestHostServiceBridge
         {
             if (document.RootElement.ValueKind != JsonValueKind.Object)
                 throw Refuse("host.invalid-request", "Host call arguments must be a JSON object.");
-            if (FindDuplicateProperty(document.RootElement) is not null)
+            if (GuestJson.FindDuplicateProperty(document.RootElement) is not null)
                 throw Refuse("host.invalid-request", "Host call arguments repeat a property.");
 
             try
@@ -3282,7 +3199,7 @@ internal sealed class GuestHostServiceBridge
     {
         EnsureLaunchTargetAllowed(request.Target);
         if (request.Executable is { } executable
-            && (executable.Length > 4096 || HasControl(executable)))
+            && (executable.Length > 4096 || GuestJson.HasControl(executable)))
         {
             throw Refuse("host.invalid-request", "Launch executable is invalid.");
         }
@@ -3294,7 +3211,7 @@ internal sealed class GuestHostServiceBridge
             {
                 if (argument is null
                     || argument.Length > 4096
-                    || HasControl(argument))
+                    || GuestJson.HasControl(argument))
                 {
                     throw Refuse("host.invalid-request", "A launch argument is invalid.");
                 }
@@ -3339,7 +3256,7 @@ internal sealed class GuestHostServiceBridge
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Target)
             || request.Target.Length > 4096
-            || HasControl(request.Target))
+            || GuestJson.HasControl(request.Target))
         {
             throw Refuse("host.invalid-request", "External handoff target is missing or invalid.");
         }
@@ -3357,7 +3274,7 @@ internal sealed class GuestHostServiceBridge
             {
                 if (argument is null
                     || argument.Length > 4096
-                    || HasControl(argument))
+                    || GuestJson.HasControl(argument))
                 {
                     throw Refuse("host.invalid-request", "An external handoff argument is invalid.");
                 }
@@ -3445,7 +3362,7 @@ internal sealed class GuestHostServiceBridge
         if (Path.IsPathFullyQualified(request.Target))
         {
             if (HasDotPathSegment(request.Target)
-                || !TryResolveNoSymlink(request.Target, out var full)
+                || !GuestSandboxRules.TryResolveNoSymlink(request.Target, out var full)
                 || !File.Exists(full))
             {
                 throw Refuse("host.invalid-request", "Store-app handoff executable path is invalid.");
@@ -3630,7 +3547,7 @@ internal sealed class GuestHostServiceBridge
         EnsureReconciliationTargetAllowed(target);
         if (string.IsNullOrWhiteSpace(input.ArchivePath)
             || input.ArchivePath.Length > 4096
-            || HasControl(input.ArchivePath)
+            || GuestJson.HasControl(input.ArchivePath)
             || !Path.IsPathFullyQualified(input.ArchivePath))
         {
             throw Refuse("host.invalid-request", "Reconciliation archive path is invalid.");
@@ -3670,7 +3587,7 @@ internal sealed class GuestHostServiceBridge
     {
         if (string.IsNullOrWhiteSpace(resourceId)
             || resourceId.Length > 64
-            || HasControl(resourceId)
+            || GuestJson.HasControl(resourceId)
             || !_processStarters.TryRemove(resourceId, out var starter))
         {
             throw Refuse("host.invalid-request", "Process starter token is invalid or expired.");
@@ -3733,7 +3650,7 @@ internal sealed class GuestHostServiceBridge
             var stepId = step.Step.Id.Value;
             if (string.IsNullOrWhiteSpace(stepId)
                 || stepId.Length > 4096
-                || HasControl(stepId)
+                || GuestJson.HasControl(stepId)
                 || !seenStepIds.Add(stepId))
             {
                 throw Refuse(
@@ -3775,7 +3692,7 @@ internal sealed class GuestHostServiceBridge
                 || !write.Write
                 || string.IsNullOrWhiteSpace(write.Target)
                 || write.Target.Length > 4096
-                || HasControl(write.Target)
+                || GuestJson.HasControl(write.Target)
                 || !Path.IsPathFullyQualified(write.Target))
             {
                 throw Refuse(
@@ -3806,7 +3723,7 @@ internal sealed class GuestHostServiceBridge
     {
         if (string.IsNullOrWhiteSpace(target)
             || target.Length > 4096
-            || HasControl(target)
+            || GuestJson.HasControl(target)
             || Path.IsPathRooted(target))
         {
             return false;
@@ -3822,7 +3739,7 @@ internal sealed class GuestHostServiceBridge
 
     private bool IsUnderGrantedWritableRoot(string path)
     {
-        if (!TryResolveNoSymlink(path, out var full))
+        if (!GuestSandboxRules.TryResolveNoSymlink(path, out var full))
             return false;
         return IsUnderResolvedGrantRoot(
             full,
@@ -3831,43 +3748,16 @@ internal sealed class GuestHostServiceBridge
 
     private bool IsUnderGrantedReadOrWriteRoot(string path)
     {
-        if (!TryResolveNoSymlink(path, out var full))
+        if (!GuestSandboxRules.TryResolveNoSymlink(path, out var full))
             return false;
         return IsUnderResolvedGrantRoot(full, ResolvedRootMatch.Read | ResolvedRootMatch.Write);
-    }
-
-    private static string? FindDuplicateProperty(JsonElement element)
-    {
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in element.EnumerateObject())
-            {
-                if (!seen.Add(property.Name))
-                    return property.Name;
-                var nested = FindDuplicateProperty(property.Value);
-                if (nested is not null)
-                    return nested;
-            }
-        }
-        else if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in element.EnumerateArray())
-            {
-                var nested = FindDuplicateProperty(item);
-                if (nested is not null)
-                    return nested;
-            }
-        }
-
-        return null;
     }
 
     private static void RequireText(string? value, string label, int maxLength)
     {
         if (string.IsNullOrWhiteSpace(value)
             || value.Length > maxLength
-            || HasControl(value))
+            || GuestJson.HasControl(value))
         {
             throw Refuse("host.invalid-request", $"Argument '{label}' is invalid.");
         }
@@ -3875,32 +3765,21 @@ internal sealed class GuestHostServiceBridge
 
     private static void ValidateBoundedText(string? value, string label)
     {
-        if (value is not null && (value.Length > 4096 || HasControl(value)))
+        if (value is not null && (value.Length > 4096 || GuestJson.HasControl(value)))
             throw Refuse("host.invalid-request", $"Argument '{label}' is invalid.");
     }
 
     private static void ValidateOptionalText(string? value, string label, int maxLength)
     {
-        if (value is not null && (value.Length > maxLength || HasControl(value)))
+        if (value is not null && (value.Length > maxLength || GuestJson.HasControl(value)))
             throw Refuse("host.invalid-request", $"Argument '{label}' is invalid.");
-    }
-
-    private static bool HasControl(string value)
-    {
-        foreach (var character in value)
-        {
-            if (character == '\0' || char.IsControl(character))
-                return true;
-        }
-
-        return false;
     }
 
     private static string BoundToken(string? token)
     {
         if (string.IsNullOrEmpty(token))
             return string.Empty;
-        return token.Length <= 96 && !HasControl(token) ? token : "invalid";
+        return token.Length <= 96 && !GuestJson.HasControl(token) ? token : "invalid";
     }
 
     private static string Bound(string? message) =>

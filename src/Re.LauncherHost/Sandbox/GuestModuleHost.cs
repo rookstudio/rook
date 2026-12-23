@@ -354,7 +354,7 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         var environmentVariables = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var pair in configuration)
         {
-            if (IsValidEnvironmentName(pair.Key))
+            if (GuestEnvironmentRules.IsValidKey(pair.Key))
                 environmentVariables[pair.Key] = pair.Value;
         }
 
@@ -659,24 +659,6 @@ internal sealed class GuestModuleHost : IModuleGuestHost
     {
         var path = _environment.GetFolderPath(folder);
         return IsSafeAbsolutePath(path) ? Path.GetFullPath(path!) : null;
-    }
-
-    private static bool IsValidEnvironmentName(string key)
-    {
-        if (string.IsNullOrEmpty(key) || key.Length > 128)
-            return false;
-        if (key[0] is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '_'))
-            return false;
-        for (var index = 1; index < key.Length; index++)
-        {
-            var character = key[index];
-            if (character is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z')
-                or (>= '0' and <= '9') or '_'))
-            {
-                return false;
-            }
-        }
-        return true;
     }
 
     private static bool IsSafeAbsolutePath(string? value)

@@ -493,7 +493,7 @@ internal sealed record OfficialAddonInventory(
                 return false;
             }
             var earlySchema = ReadEarlySchemaVersion(root);
-            var fields = ExactProperties(root, RootFields, "root");
+            var fields = ModuleValidation.ExactProperties(root, RootFields, "root");
             var kind = ReadString(fields["kind"], "kind");
             var channel = ReadString(fields["channel"], "channel");
             var generation = ReadInt64(fields["generation"], "generation");
@@ -511,7 +511,7 @@ internal sealed record OfficialAddonInventory(
             var entries = new List<OfficialAddonInventoryEntry>();
             foreach (var element in entriesElement.EnumerateArray())
             {
-                var entryFields = ExactProperties(element, EntryFields, "entry");
+                var entryFields = ModuleValidation.ExactProperties(element, EntryFields, "entry");
                 var dependenciesElement = entryFields["dependencies"];
                 if (dependenciesElement.ValueKind != JsonValueKind.Array)
                     throw new InvalidDataException("entry field 'dependencies' must be an array.");
@@ -980,30 +980,8 @@ internal sealed record OfficialAddonInventory(
         return expires > issued;
     }
 
-    internal static bool IsIdentifier(string? value, int maximum)
-    {
-        if (string.IsNullOrEmpty(value) || value.Length > maximum || value[0] is < 'a' or > 'z')
-            return false;
-        var afterSeparator = false;
-        for (var index = 1; index < value.Length; index++)
-        {
-            var character = value[index];
-            if (character is (>= 'a' and <= 'z') or (>= '0' and <= '9'))
-            {
-                afterSeparator = false;
-                continue;
-            }
-            if (character is '.' or '/' or '-')
-            {
-                if (afterSeparator)
-                    return false;
-                afterSeparator = true;
-                continue;
-            }
-            return false;
-        }
-        return !afterSeparator;
-    }
+    internal static bool IsIdentifier(string? value, int maximum) =>
+        ModuleValidation.IsIdentifier(value, maximum);
 
     /// <summary>A path-safe RID token for the per-RID official-addons feed directory. Unlike a
     /// general identifier it never contains a slash or dot-only segment.</summary>
@@ -1025,51 +1003,11 @@ internal sealed record OfficialAddonInventory(
         return true;
     }
 
-    internal static bool IsVersion(string? value)
-    {
-        if (string.IsNullOrEmpty(value) || value.Length > 64)
-            return false;
-        var dash = value.IndexOf('-');
-        var core = dash >= 0 ? value[..dash] : value;
-        if (dash >= 0)
-        {
-            var suffix = value[(dash + 1)..];
-            if (suffix.Length == 0)
-                return false;
-            foreach (var character in suffix)
-            {
-                if (!(character is (>= '0' and <= '9') or (>= 'a' and <= 'z')
-                        or (>= 'A' and <= 'Z') or '.' or '-'))
-                    return false;
-            }
-        }
-        var parts = core.Split('.');
-        if (parts.Length != 3)
-            return false;
-        foreach (var part in parts)
-        {
-            if (part.Length == 0)
-                return false;
-            foreach (var character in part)
-            {
-                if (character is not (>= '0' and <= '9'))
-                    return false;
-            }
-        }
-        return true;
-    }
+    internal static bool IsVersion(string? value) =>
+        ModuleValidation.IsVersion(value);
 
-    internal static bool IsLowerHexDigest(string? value)
-    {
-        if (value is not { Length: 64 })
-            return false;
-        foreach (var character in value)
-        {
-            if (character is not ((>= '0' and <= '9') or (>= 'a' and <= 'f')))
-                return false;
-        }
-        return true;
-    }
+    internal static bool IsLowerHexDigest(string? value) =>
+        ModuleValidation.IsLowerHexDigest(value);
 
     private static bool HasControl(string? value) =>
         value is not null && value.Any(char.IsControl);
@@ -1081,50 +1019,8 @@ internal sealed record OfficialAddonInventory(
         string? value,
         out string id,
         out string version,
-        out string digest)
-    {
-        id = string.Empty;
-        version = string.Empty;
-        digest = string.Empty;
-        if (string.IsNullOrEmpty(value) || value.Length > 512)
-            return false;
-        var at = value.IndexOf('@');
-        if (at <= 0)
-            return false;
-        var hash = value.IndexOf('#', at + 1);
-        if (hash <= at + 1 || hash == value.Length - 1)
-            return false;
-        id = value[..at];
-        version = value[(at + 1)..hash];
-        digest = value[(hash + 1)..];
-        return IsIdentifier(id, 128) && IsVersion(version) && IsLowerHexDigest(digest);
-    }
-
-    private static Dictionary<string, JsonElement> ExactProperties(
-        JsonElement element,
-        IReadOnlyList<string> expected,
-        string label)
-    {
-        if (element.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException($"{label} must be an object.");
-        var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        foreach (var property in element.EnumerateObject())
-        {
-            if (!values.TryAdd(property.Name, property.Value))
-                throw new InvalidDataException($"{label} contains duplicate field '{property.Name}'.");
-        }
-        foreach (var name in expected)
-        {
-            if (!values.ContainsKey(name))
-                throw new InvalidDataException($"{label} is missing required field '{name}'.");
-        }
-        foreach (var name in values.Keys)
-        {
-            if (!expected.Contains(name, StringComparer.Ordinal))
-                throw new InvalidDataException($"{label} contains unknown field '{name}'.");
-        }
-        return values;
-    }
+        out string digest) =>
+        ModuleValidation.TryParseDependency(value, out id, out version, out digest);
 
     private static string ReadString(JsonElement value, string label)
     {

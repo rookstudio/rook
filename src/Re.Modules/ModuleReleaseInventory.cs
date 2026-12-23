@@ -92,11 +92,11 @@ internal sealed record ModuleReleaseInventory(
         ArgumentException.ThrowIfNullOrWhiteSpace(modulesRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(releaseId);
         ArgumentException.ThrowIfNullOrWhiteSpace(rid);
-        if (!IsIdentifier(releaseId, 128))
+        if (!ModuleValidation.IsIdentifier(releaseId, 128))
             throw new ArgumentException(
                 $"Release id '{releaseId}' is not a canonical identifier.",
                 nameof(releaseId));
-        if (!IsIdentifier(rid, 64))
+        if (!ModuleValidation.IsIdentifier(rid, 64))
             throw new ArgumentException(
                 $"RID '{rid}' is not a canonical identifier.",
                 nameof(rid));
@@ -331,7 +331,7 @@ internal sealed record ModuleReleaseInventory(
                     + $"schemaVersion {CurrentSchemaVersion}.");
             }
 
-            var rootFields = ExactProperties(root, RootFields, "inventory root");
+            var rootFields = ModuleValidation.ExactProperties(root, RootFields, "inventory root");
             var schemaVersion = ReadInt32(rootFields["schemaVersion"], "schemaVersion");
             var policyVersion = ReadInt32(rootFields["policyVersion"], "policyVersion");
             var releaseId = ReadString(rootFields["releaseId"], "releaseId");
@@ -349,7 +349,7 @@ internal sealed record ModuleReleaseInventory(
             var entries = new List<ModuleReleaseInventoryEntry>();
             foreach (var element in entriesElement.EnumerateArray())
             {
-                var fields = ExactProperties(element, EntryFields, "inventory entry");
+                var fields = ModuleValidation.ExactProperties(element, EntryFields, "inventory entry");
                 var dependenciesElement = fields["dependencies"];
                 if (dependenciesElement.ValueKind != JsonValueKind.Array)
                 {
@@ -443,12 +443,12 @@ internal sealed record ModuleReleaseInventory(
                 + $"policyVersion {CurrentPolicyVersion}.";
             return false;
         }
-        if (!IsIdentifier(inventory.ReleaseId, 128))
+        if (!ModuleValidation.IsIdentifier(inventory.ReleaseId, 128))
         {
             error = $"invalid releaseId '{inventory.ReleaseId}'.";
             return false;
         }
-        if (!IsIdentifier(inventory.Rid, 64))
+        if (!ModuleValidation.IsIdentifier(inventory.Rid, 64))
         {
             error = $"invalid RID '{inventory.Rid}'.";
             return false;
@@ -475,7 +475,7 @@ internal sealed record ModuleReleaseInventory(
                 error = "inventory contains a null entry.";
                 return false;
             }
-            if (!IsIdentifier(entry.Id, 128))
+            if (!ModuleValidation.IsIdentifier(entry.Id, 128))
             {
                 error = $"invalid module id '{entry.Id}'.";
                 return false;
@@ -497,7 +497,7 @@ internal sealed record ModuleReleaseInventory(
             }
             previousId = entry.Id;
 
-            if (!IsVersion(entry.Version))
+            if (!ModuleValidation.IsVersion(entry.Version))
             {
                 error = $"module '{entry.Id}' has invalid version '{entry.Version}'.";
                 return false;
@@ -570,13 +570,13 @@ internal sealed record ModuleReleaseInventory(
                 }
             }
 
-            if (!IsHexDigest(entry.DescriptorDigest))
+            if (!ModuleValidation.IsLowerHexDigest(entry.DescriptorDigest))
             {
                 error = $"module '{entry.Id}' has invalid descriptorDigest "
                     + $"'{entry.DescriptorDigest}' (expected 64 lowercase hex characters).";
                 return false;
             }
-            if (!IsHexDigest(entry.TreeDigest))
+            if (!ModuleValidation.IsLowerHexDigest(entry.TreeDigest))
             {
                 error = $"module '{entry.Id}' has invalid treeDigest "
                     + $"'{entry.TreeDigest}' (expected 64 lowercase hex characters).";
@@ -611,7 +611,7 @@ internal sealed record ModuleReleaseInventory(
             string? previousDependency = null;
             foreach (var dependency in entry.Dependencies)
             {
-                if (!TryParseDependency(
+                if (!ModuleValidation.TryParseDependency(
                         dependency,
                         out var dependencyId,
                         out var dependencyVersion,
@@ -693,7 +693,7 @@ internal sealed record ModuleReleaseInventory(
             }
         }
 
-        if (!IsHexDigest(inventory.Digest))
+        if (!ModuleValidation.IsLowerHexDigest(inventory.Digest))
         {
             error = $"inventory digest '{inventory.Digest}' is not 64 lowercase hex characters.";
             return false;
@@ -734,56 +734,6 @@ internal sealed record ModuleReleaseInventory(
     private static string DependencyPin(string id, string version, string descriptorDigest) =>
         $"{id}@{version}#{descriptorDigest}";
 
-    private static bool TryParseDependency(
-        string? value,
-        out string id,
-        out string version,
-        out string digest)
-    {
-        id = string.Empty;
-        version = string.Empty;
-        digest = string.Empty;
-        if (string.IsNullOrEmpty(value) || value.Length > 512)
-            return false;
-        var at = value.IndexOf('@');
-        if (at <= 0)
-            return false;
-        var hash = value.IndexOf('#', at + 1);
-        if (hash <= at + 1 || hash == value.Length - 1)
-            return false;
-        id = value[..at];
-        version = value[(at + 1)..hash];
-        digest = value[(hash + 1)..];
-        return IsIdentifier(id, 128) && IsVersion(version) && IsHexDigest(digest);
-    }
-
-    private static Dictionary<string, JsonElement> ExactProperties(
-        JsonElement element,
-        IReadOnlyList<string> expected,
-        string label)
-    {
-        if (element.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException($"{label} must be an object.");
-        var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        foreach (var property in element.EnumerateObject())
-        {
-            if (!values.TryAdd(property.Name, property.Value))
-                throw new InvalidDataException(
-                    $"{label} contains duplicate field '{property.Name}'.");
-        }
-        foreach (var name in expected)
-        {
-            if (!values.ContainsKey(name))
-                throw new InvalidDataException($"{label} is missing required field '{name}'.");
-        }
-        foreach (var name in values.Keys)
-        {
-            if (!expected.Contains(name, StringComparer.Ordinal))
-                throw new InvalidDataException($"{label} contains unknown field '{name}'.");
-        }
-        return values;
-    }
-
     private static string ReadString(JsonElement value, string label)
     {
         if (value.ValueKind != JsonValueKind.String)
@@ -804,86 +754,6 @@ internal sealed record ModuleReleaseInventory(
         if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out var result))
             throw new InvalidDataException($"{label} must be a 64-bit integer.");
         return result;
-    }
-
-    private static bool IsIdentifier(string? value, int maximum)
-    {
-        if (string.IsNullOrEmpty(value)
-            || value.Length > maximum
-            || value[0] is < 'a' or > 'z')
-        {
-            return false;
-        }
-        var afterSeparator = false;
-        for (var index = 1; index < value.Length; index++)
-        {
-            var character = value[index];
-            if (character is (>= 'a' and <= 'z') or (>= '0' and <= '9'))
-            {
-                afterSeparator = false;
-                continue;
-            }
-            if (character is '.' or '/' or '-')
-            {
-                if (afterSeparator)
-                    return false;
-                afterSeparator = true;
-                continue;
-            }
-            return false;
-        }
-        return !afterSeparator;
-    }
-
-    private static bool IsVersion(string? value)
-    {
-        if (string.IsNullOrEmpty(value) || value.Length > 64)
-            return false;
-        var dash = value.IndexOf('-');
-        var core = dash >= 0 ? value[..dash] : value;
-        if (dash >= 0)
-        {
-            var suffix = value[(dash + 1)..];
-            if (suffix.Length == 0)
-                return false;
-            foreach (var character in suffix)
-            {
-                if (!(character is (>= '0' and <= '9')
-                        or (>= 'a' and <= 'z')
-                        or (>= 'A' and <= 'Z')
-                        or '.'
-                        or '-'))
-                {
-                    return false;
-                }
-            }
-        }
-        var parts = core.Split('.');
-        if (parts.Length != 3)
-            return false;
-        foreach (var part in parts)
-        {
-            if (part.Length == 0)
-                return false;
-            foreach (var character in part)
-            {
-                if (character is not (>= '0' and <= '9'))
-                    return false;
-            }
-        }
-        return true;
-    }
-
-    private static bool IsHexDigest(string? value)
-    {
-        if (value is not { Length: 64 })
-            return false;
-        foreach (var character in value)
-        {
-            if (!(character is (>= '0' and <= '9') or (>= 'a' and <= 'f')))
-                return false;
-        }
-        return true;
     }
 
     private static bool HasControl(string? value) =>

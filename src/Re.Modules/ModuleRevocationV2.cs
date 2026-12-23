@@ -89,7 +89,6 @@ internal static class ModuleRevocationV2
     internal const int MaxDomainLength = 128;
     internal const int MaxNamespaceLength = 128;
     internal const int MaxModuleIdLength = 128;
-    internal const int MaxVersionLength = 64;
     internal const int MaxReasonLength = 512;
     internal const int MaxSignatureLength = 512;
     internal const string P256Oid = "1.2.840.10045.3.1.7";
@@ -662,7 +661,7 @@ internal static class ModuleRevocationV2
         {
             if (ownership is null)
                 return $"{EnrollmentLabel}: domains contains a null entry.";
-            if (!IsIdentifier(ownership.Domain, MaxDomainLength))
+            if (!ModuleValidation.IsIdentifier(ownership.Domain, MaxDomainLength))
             {
                 return $"{EnrollmentLabel}: domain '{ownership.Domain}' does not match the "
                     + "canonical domain identifier rule.";
@@ -782,7 +781,7 @@ internal static class ModuleRevocationV2
 
         if (!string.Equals(document.Kind, RevocationKind, StringComparison.Ordinal))
             return $"{RevocationLabel}: kind '{document.Kind}' is not '{RevocationKind}'.";
-        if (!IsIdentifier(document.Domain, MaxDomainLength))
+        if (!ModuleValidation.IsIdentifier(document.Domain, MaxDomainLength))
         {
             return $"{RevocationLabel}: domain '{document.Domain}' does not match the "
                 + "canonical domain identifier rule.";
@@ -804,13 +803,13 @@ internal static class ModuleRevocationV2
         {
             if (entry is null)
                 return $"{RevocationLabel}: revoked contains a null entry.";
-            if (!IsIdentifier(entry.Id, MaxModuleIdLength))
+            if (!ModuleValidation.IsIdentifier(entry.Id, MaxModuleIdLength))
             {
                 return $"{RevocationLabel}: revoked entry id '{entry.Id}' does not match the "
                     + "canonical module identifier rule.";
             }
 
-            if (entry.Version is not null && !IsVersion(entry.Version))
+            if (entry.Version is not null && !ModuleValidation.IsVersion(entry.Version))
             {
                 return $"{RevocationLabel}: revoked entry '{entry.Id}' version '{entry.Version}' "
                     + "is invalid.";
@@ -1291,35 +1290,7 @@ internal static class ModuleRevocationV2
     }
 
     internal static bool IsCanonicalDomain(string? value) =>
-        IsIdentifier(value, MaxDomainLength);
-
-    private static bool IsIdentifier(string? value, int maximum)
-    {
-        if (string.IsNullOrEmpty(value) || value.Length > maximum || value[0] is < 'a' or > 'z')
-            return false;
-        var afterSeparator = false;
-        for (var index = 1; index < value.Length; index++)
-        {
-            var character = value[index];
-            if (character is (>= 'a' and <= 'z') or (>= '0' and <= '9'))
-            {
-                afterSeparator = false;
-                continue;
-            }
-
-            if (character is '.' or '/' or '-')
-            {
-                if (afterSeparator)
-                    return false;
-                afterSeparator = true;
-                continue;
-            }
-
-            return false;
-        }
-
-        return !afterSeparator;
-    }
+        ModuleValidation.IsIdentifier(value, MaxDomainLength);
 
     private static bool IsNamespace(string? value, int maximum)
     {
@@ -1349,50 +1320,8 @@ internal static class ModuleRevocationV2
         return !afterSeparator;
     }
 
-    private static bool IsVersion(string? value)
-    {
-        if (string.IsNullOrEmpty(value) || value.Length > MaxVersionLength)
-            return false;
-        var dash = value.IndexOf('-');
-        var core = dash >= 0 ? value[..dash] : value;
-        if (dash >= 0)
-        {
-            var suffix = value[(dash + 1)..];
-            if (suffix.Length == 0)
-                return false;
-            foreach (var character in suffix)
-            {
-                if (character is not ((>= '0' and <= '9')
-                    or (>= 'a' and <= 'z')
-                    or (>= 'A' and <= 'Z')
-                    or '.'
-                    or '-'))
-                {
-                    return false;
-                }
-            }
-        }
-
-        var parts = core.Split('.');
-        if (parts.Length != 3)
-            return false;
-        foreach (var part in parts)
-        {
-            if (part.Length == 0)
-                return false;
-            foreach (var character in part)
-            {
-                if (character is not (>= '0' and <= '9'))
-                    return false;
-            }
-        }
-
-        return true;
-    }
-
     internal static bool IsLowerHexDigest(string? value) =>
-        value is { Length: 64 }
-        && value.All(character => character is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
+        ModuleValidation.IsLowerHexDigest(value);
 
     private static bool IsRequiredText(string value, int maximum)
     {

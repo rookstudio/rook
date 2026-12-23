@@ -62,7 +62,7 @@ internal static class GuestJavaHomeInspection
                 "The Java home is outside the granted roots and this dispatch's selected paths.");
         }
 
-        if (!TryResolveNoSymlink(requestedFull, out _))
+        if (!GuestSandboxRules.TryResolveNoSymlink(requestedFull, out _))
         {
             throw new GuestHostRefusal(
                 "host.grant-denied",
@@ -76,7 +76,7 @@ internal static class GuestJavaHomeInspection
                 "host.grant-denied",
                 "A module-writable path cannot be inspected or executed as a Java home.");
         }
-        if (!TryResolveNoSymlink(home, out var fullHome) || !Directory.Exists(fullHome))
+        if (!GuestSandboxRules.TryResolveNoSymlink(home, out var fullHome) || !Directory.Exists(fullHome))
         {
             return new JavaRuntimeInfo(
                 JavaHomes.Executable(home),
@@ -87,7 +87,7 @@ internal static class GuestJavaHomeInspection
         }
 
         var executable = JavaHomes.Executable(fullHome);
-        if (!TryResolveNoSymlink(executable, out var fullExecutable)
+        if (!GuestSandboxRules.TryResolveNoSymlink(executable, out var fullExecutable)
             || IsLinkedFile(executable))
         {
             throw new GuestHostRefusal(
@@ -106,7 +106,7 @@ internal static class GuestJavaHomeInspection
 
         var release = Path.Combine(fullHome, "release");
         if (File.Exists(release)
-            && (!TryResolveNoSymlink(release, out _) || IsLinkedFile(release)))
+            && (!GuestSandboxRules.TryResolveNoSymlink(release, out _) || IsLinkedFile(release)))
         {
             throw new GuestHostRefusal(
                 "host.grant-denied",
@@ -162,68 +162,12 @@ internal static class GuestJavaHomeInspection
     {
         foreach (var root in roots)
         {
-            if (!TryResolveNoSymlink(root, out var fullRoot) || !Directory.Exists(fullRoot))
+            if (!GuestSandboxRules.TryResolveNoSymlink(root, out var fullRoot) || !Directory.Exists(fullRoot))
                 continue;
-            if (IsContainedUnder(fullRoot, path))
+            if (GuestSandboxRules.IsContainedUnder(fullRoot, path))
                 return true;
         }
         return false;
     }
 
-    private static bool TryResolveNoSymlink(string path, out string full)
-    {
-        full = string.Empty;
-        if (string.IsNullOrWhiteSpace(path)
-            || path.Length > MaxPathLength
-            || path.Any(char.IsControl)
-            || !Path.IsPathFullyQualified(path))
-        {
-            return false;
-        }
-
-        var normalized = Path.GetFullPath(path);
-        var root = Path.GetPathRoot(normalized);
-        if (string.IsNullOrEmpty(root))
-            return false;
-        var current = root;
-        var parts = normalized[root.Length..].Split(
-            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-            StringSplitOptions.RemoveEmptyEntries);
-        foreach (var part in parts)
-        {
-            current = Path.Combine(current, part);
-            FileSystemInfo info = Directory.Exists(current)
-                ? new DirectoryInfo(current)
-                : new FileInfo(current);
-            try
-            {
-                if (info.LinkTarget is not null)
-                    return false;
-                if (OperatingSystem.IsWindows()
-                    && info.Exists
-                    && (info.Attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    return false;
-                }
-            }
-            catch (Exception exception) when (
-                exception is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                return false;
-            }
-            if (!info.Exists)
-                break;
-        }
-
-        full = normalized;
-        return true;
-    }
-
-    private static bool IsContainedUnder(string root, string path)
-    {
-        var relative = Path.GetRelativePath(root, path);
-        return relative != ".."
-            && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-            && !Path.IsPathRooted(relative);
-    }
 }

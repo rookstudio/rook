@@ -135,7 +135,7 @@ public sealed class ModuleRegistryIndex
         out string? error) =>
         LoadFile(
             path,
-            SingleKey(key),
+            ModuleValidation.SingleKey(key),
             allowUnsigned,
             offlineGraceDays,
             now,
@@ -204,7 +204,7 @@ public sealed class ModuleRegistryIndex
         }
 
         if (string.IsNullOrWhiteSpace(document.Name)
-            || !SafeText(document.Name, 120)
+            || !ModuleValidation.SafeText(document.Name, 120)
             || document.IssuedAt == default
             || document.ExpiresAt == default
             || document.ExpiresAt <= document.IssuedAt)
@@ -248,7 +248,7 @@ public sealed class ModuleRegistryIndex
         }
         else
         {
-            var signatureError = VerifySignature(
+            var signatureError = ModuleValidation.VerifySignature(
                 keys!,
                 document.CanonicalBytes(),
                 document.Signature);
@@ -306,43 +306,11 @@ public sealed class ModuleRegistryIndex
         Load(
             json,
             source,
-            SingleKey(key),
+            ModuleValidation.SingleKey(key),
             allowUnsigned,
             offlineGraceDays,
             now,
             out error);
-
-    private static IReadOnlyList<ModuleTrustKeyMaterial>? SingleKey(ECDsa? key)
-    {
-        if (key is null)
-            return null;
-        return
-        [
-            new ModuleTrustKeyMaterial(
-                "default",
-                key,
-                ModuleTrustVerifier.ComputeSignerHash(key)),
-        ];
-    }
-
-    /// <summary>Verifies a document signature against every key in order; the first match wins.</summary>
-    private static string? VerifySignature(
-        IReadOnlyList<ModuleTrustKeyMaterial> keys,
-        byte[] data,
-        string? signature)
-    {
-        string? lastError = null;
-        foreach (var key in keys)
-        {
-            lastError = ModuleTrustVerifier.VerifySignature(key.Key, data, signature);
-            if (lastError is null)
-                return null;
-        }
-
-        return keys.Count == 1
-            ? lastError
-            : $"does not match any of the {keys.Count} configured trust keys: {lastError}";
-    }
 
     /// <summary>Resolves one registry URL against the index source.</summary>
     public string ResolveRegistryUrl(ModuleRegistryIndexEntry registry)
@@ -371,15 +339,15 @@ public sealed class ModuleRegistryIndex
     {
         if (!IsSafeId(registry.Id))
             return $"registry id '{registry.Id}' is not a safe id.";
-        if (!SafeText(registry.DisplayName, 120) || string.IsNullOrWhiteSpace(registry.DisplayName))
+        if (!ModuleValidation.SafeText(registry.DisplayName, 120) || string.IsNullOrWhiteSpace(registry.DisplayName))
             return $"registry '{registry.Id}' needs a display name.";
-        if (!SafeText(registry.Publisher, 120) || string.IsNullOrWhiteSpace(registry.Publisher))
+        if (!ModuleValidation.SafeText(registry.Publisher, 120) || string.IsNullOrWhiteSpace(registry.Publisher))
             return $"registry '{registry.Id}' needs a publisher.";
         if (registry.Tier is not (OfficialTier or CommunityTier))
             return $"registry '{registry.Id}' has unknown tier '{registry.Tier}'.";
         if (string.IsNullOrWhiteSpace(registry.Url)
             || registry.Url.Length > 2048
-            || !SafeText(registry.Url, 2048)
+            || !ModuleValidation.SafeText(registry.Url, 2048)
             || !IsRegistryUrl(registry.Url))
             return $"registry '{registry.Id}' needs a usable http(s), file or relative URL.";
         if (!IsSha256(registry.Sha256))
@@ -388,11 +356,11 @@ public sealed class ModuleRegistryIndex
             return $"registry '{registry.Id}' declares more than 16 tags.";
         foreach (var tag in registry.Tags ?? [])
         {
-            if (!IsTag(tag))
+            if (!ModuleValidation.IsTag(tag))
                 return $"registry '{registry.Id}' has an invalid tag '{tag}'.";
         }
 
-        if (registry.Homepage is { Length: > 2048 } || !SafeText(registry.Homepage))
+        if (registry.Homepage is { Length: > 2048 } || !ModuleValidation.SafeText(registry.Homepage))
             return $"registry '{registry.Id}' has an invalid homepage.";
         return null;
     }
@@ -411,15 +379,4 @@ public sealed class ModuleRegistryIndex
         && id.All(character => char.IsAsciiLetterOrDigit(character)
             || character is '-' or '_' or '.');
 
-    private static bool SafeText(string? text, int maximumLength = int.MaxValue) =>
-        text is null
-        || (text.Length <= maximumLength
-            && !text.Any(character => character is '\t' or '\r' or '\n' || char.IsControl(character)));
-
-    private static bool IsTag(string? tag) =>
-        tag is { Length: > 0 and <= 32 }
-        && char.IsAsciiLetterLower(tag[0])
-        && tag.All(character => char.IsAsciiLetterLower(character)
-            || char.IsAsciiDigit(character)
-            || character is '-' or '.');
 }

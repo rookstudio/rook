@@ -1,5 +1,6 @@
 using Re.Abi;
 using Re.Platform.Local.Sandbox;
+using Re.Sandbox.Guest;
 
 namespace Re.LauncherHost;
 
@@ -144,7 +145,7 @@ internal sealed class GuestExtensionOperationPathScope : IExtensionOperationScop
         {
             if (string.IsNullOrWhiteSpace(root)
                 || root.Length > MaxPathLength
-                || HasControl(root)
+                || GuestJson.HasControl(root)
                 || !Path.IsPathFullyQualified(root))
             {
                 continue;
@@ -169,7 +170,7 @@ internal sealed class GuestExtensionOperationPathScope : IExtensionOperationScop
     {
         if (string.IsNullOrWhiteSpace(path)
             || path.Length > MaxPathLength
-            || HasControl(path)
+            || GuestJson.HasControl(path)
             || !Path.IsPathFullyQualified(path))
         {
             throw Denied("The requested path is invalid.");
@@ -187,16 +188,6 @@ internal sealed class GuestExtensionOperationPathScope : IExtensionOperationScop
         if (full.Length > MaxPathLength)
             throw Denied("The requested path is invalid.");
         return full;
-    }
-
-    private static bool HasControl(string value)
-    {
-        foreach (var character in value)
-        {
-            if (char.IsControl(character))
-                return true;
-        }
-        return false;
     }
 
     private static void EnsureNoSymlinkTraversal(

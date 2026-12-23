@@ -161,7 +161,7 @@ internal sealed partial class GuestModuleSession
             if (group is null
                 || string.IsNullOrWhiteSpace(group.Name)
                 || group.Name.Length > 128
-                || HasControl(group.Name)
+                || GuestJson.HasControl(group.Name)
                 || !groupNames.Add(group.Name))
             {
                 throw new GuestModuleFailure(
@@ -176,7 +176,7 @@ internal sealed partial class GuestModuleSession
             if (plugin is null
                 || string.IsNullOrWhiteSpace(plugin.Id)
                 || plugin.Id.Length > 256
-                || HasControl(plugin.Id)
+                || GuestJson.HasControl(plugin.Id)
                 || !pluginIds.Add(plugin.Id)
                 || plugin.Commands is null)
             {
@@ -215,7 +215,7 @@ internal sealed partial class GuestModuleSession
             if (probe is null
                 || string.IsNullOrWhiteSpace(probe.Id)
                 || probe.Id.Length > GuestContributionLimits.MaxIdentityLength
-                || HasControl(probe.Id)
+                || GuestJson.HasControl(probe.Id)
                 || !probeIds.Add(probe.Id))
             {
                 throw new GuestModuleFailure(
@@ -247,7 +247,7 @@ internal sealed partial class GuestModuleSession
             }
             if (string.IsNullOrWhiteSpace(provider.GameId)
                 || provider.GameId.Length > GuestContributionLimits.MaxIdentityLength
-                || HasControl(provider.GameId)
+                || GuestJson.HasControl(provider.GameId)
                 || !contentSortGameIds.Add(provider.GameId))
             {
                 throw new GuestModuleFailure(
@@ -450,7 +450,7 @@ internal sealed partial class GuestModuleSession
     {
         if (string.IsNullOrWhiteSpace(path)
             || path.Length > 4096
-            || HasControl(path)
+            || GuestJson.HasControl(path)
             || !Path.IsPathFullyQualified(path))
         {
             throw new GuestModuleFailure(
@@ -459,7 +459,7 @@ internal sealed partial class GuestModuleSession
         }
 
         var full = Path.GetFullPath(path);
-        if (!TryResolveNoSymlink(full))
+        if (!GuestSandboxRules.TryResolveNoSymlink(full))
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
@@ -495,7 +495,7 @@ internal sealed partial class GuestModuleSession
         foreach (var root in Launch.ResolvedWritableRoots.Values
                      .Concat(Launch.HostWritableRoots))
         {
-            if (string.IsNullOrWhiteSpace(root) || !TryResolveNoSymlink(root))
+            if (string.IsNullOrWhiteSpace(root) || !GuestSandboxRules.TryResolveNoSymlink(root))
                 continue;
             var fullRoot = Path.GetFullPath(root);
             if (Directory.Exists(fullRoot) && IsContainedUnder(fullRoot, full))
@@ -528,71 +528,14 @@ internal sealed partial class GuestModuleSession
 
     private static bool IsUnderResolvedRoot(string? root, string full)
     {
-        if (string.IsNullOrWhiteSpace(root) || !TryResolveNoSymlink(root))
+        if (string.IsNullOrWhiteSpace(root) || !GuestSandboxRules.TryResolveNoSymlink(root))
             return false;
         var fullRoot = Path.GetFullPath(root);
         return Directory.Exists(fullRoot) && IsContainedUnder(fullRoot, full);
     }
 
-    internal static bool IsContainedUnder(string root, string path)
-    {
-        var relative = Path.GetRelativePath(root, path);
-        return relative != ".."
-            && !relative.StartsWith(
-                ".." + Path.DirectorySeparatorChar,
-                StringComparison.Ordinal)
-            && !Path.IsPathRooted(relative);
-    }
-
-    private static bool TryResolveNoSymlink(string path) =>
-        TryResolveNoSymlink(path, out _);
-
-    private static bool TryResolveNoSymlink(string path, out string full)
-    {
-        full = string.Empty;
-        if (string.IsNullOrWhiteSpace(path)
-            || path.Length > 4096
-            || HasControl(path)
-            || !Path.IsPathFullyQualified(path))
-        {
-            return false;
-        }
-        var normalized = Path.GetFullPath(path);
-        var root = Path.GetPathRoot(normalized);
-        if (string.IsNullOrEmpty(root))
-            return false;
-        var current = root;
-        var parts = normalized[root.Length..].Split(
-            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-            StringSplitOptions.RemoveEmptyEntries);
-        foreach (var part in parts)
-        {
-            current = Path.Combine(current, part);
-            FileSystemInfo info = Directory.Exists(current)
-                ? new DirectoryInfo(current)
-                : new FileInfo(current);
-            try
-            {
-                if (info.LinkTarget is not null)
-                    return false;
-                if (OperatingSystem.IsWindows()
-                    && info.Exists
-                    && (info.Attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    return false;
-                }
-            }
-            catch (Exception exception) when (
-                exception is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                return false;
-            }
-            if (!info.Exists)
-                break;
-        }
-        full = normalized;
-        return true;
-    }
+    internal static bool IsContainedUnder(string root, string path) =>
+        GuestSandboxRules.IsContainedUnder(root, path);
 
     internal GameStatus StatusOrPlaceholder(string gameId)
     {
@@ -965,7 +908,7 @@ internal sealed partial class GuestModuleSession
     {
         if (string.IsNullOrWhiteSpace(pluginId)
             || pluginId.Length > GuestContributionLimits.MaxIdentityLength
-            || HasControl(pluginId))
+            || GuestJson.HasControl(pluginId))
         {
             throw new GuestModuleFailure("request.invalid", "Guest plugin id is invalid.");
         }
@@ -1140,7 +1083,7 @@ internal sealed partial class GuestModuleSession
         string path,
         IReadOnlyList<string> roots)
     {
-        if (!TryResolveNoSymlink(path, out var full) || !Directory.Exists(full))
+        if (!GuestSandboxRules.TryResolveNoSymlink(path, out var full) || !Directory.Exists(full))
             return false;
         return IsUnderAnyGrantedRoot(full, roots);
     }
@@ -1229,11 +1172,11 @@ internal sealed partial class GuestModuleSession
 
     private static bool IsUnderAnyGrantedRoot(string path, IReadOnlyList<string> roots)
     {
-        if (!TryResolveNoSymlink(path, out var full))
+        if (!GuestSandboxRules.TryResolveNoSymlink(path, out var full))
             return false;
         foreach (var root in roots)
         {
-            if (!TryResolveNoSymlink(root, out var fullRoot)
+            if (!GuestSandboxRules.TryResolveNoSymlink(root, out var fullRoot)
                 || !Directory.Exists(fullRoot))
             {
                 continue;
@@ -1492,7 +1435,7 @@ internal sealed partial class GuestModuleSession
                 "guest.invalid-result",
                 "The guest content-sort provider returned no plan object.");
         }
-        if (HasDuplicateProperty(value))
+        if (GuestJson.FindDuplicateProperty(value) is not null)
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
@@ -1519,7 +1462,7 @@ internal sealed partial class GuestModuleSession
     {
         if (string.IsNullOrWhiteSpace(summary.Id)
             || summary.Id.Length > GuestContributionLimits.MaxIdentityLength
-            || HasControl(summary.Id))
+            || GuestJson.HasControl(summary.Id))
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
@@ -1527,7 +1470,7 @@ internal sealed partial class GuestModuleSession
         }
         if (summary.DisplayName is null
             || summary.DisplayName.Length > GuestContributionLimits.MaxDisplayNameLength
-            || HasControl(summary.DisplayName))
+            || GuestJson.HasControl(summary.DisplayName))
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
@@ -1557,7 +1500,7 @@ internal sealed partial class GuestModuleSession
         {
             if (string.IsNullOrWhiteSpace(capability)
                 || capability.Length > GuestContributionLimits.MaxCapabilityTokenLength
-                || HasControl(capability)
+                || GuestJson.HasControl(capability)
                 || !GuestCapabilityNames.IsKnown(capability))
             {
                 throw new GuestModuleFailure(
@@ -1607,7 +1550,7 @@ internal sealed partial class GuestModuleSession
                 if (alias is null
                     || string.IsNullOrWhiteSpace(alias.GameCode)
                     || alias.GameCode.Length > GuestContributionLimits.MaxConflictKindCodeLength
-                    || HasControl(alias.GameCode)
+                    || GuestJson.HasControl(alias.GameCode)
                     || !codes.Add(alias.GameCode))
                 {
                     throw new GuestModuleFailure(
@@ -1616,7 +1559,7 @@ internal sealed partial class GuestModuleSession
                 }
                 if (string.IsNullOrWhiteSpace(alias.Kind)
                     || alias.Kind.Length > GuestContributionLimits.MaxConflictKindLength
-                    || HasControl(alias.Kind)
+                    || GuestJson.HasControl(alias.Kind)
                     || !ContentSortConflictKinds.IsKnown(alias.Kind))
                 {
                     throw new GuestModuleFailure(
@@ -1642,7 +1585,7 @@ internal sealed partial class GuestModuleSession
         {
             if (string.IsNullOrWhiteSpace(store)
                 || store.Length > GuestContributionLimits.MaxExternalStoreNameLength
-                || HasControl(store))
+                || GuestJson.HasControl(store))
             {
                 throw new GuestModuleFailure(
                     "guest.invalid-result",
@@ -1655,7 +1598,7 @@ internal sealed partial class GuestModuleSession
     {
         if (string.IsNullOrWhiteSpace(request.InstanceId)
             || request.InstanceId.Length > GuestContributionLimits.MaxIdentityLength
-            || HasControl(request.InstanceId))
+            || GuestJson.HasControl(request.InstanceId))
         {
             throw new GuestModuleFailure(
                 "request.invalid",
@@ -1681,7 +1624,7 @@ internal sealed partial class GuestModuleSession
                     "The content-sort request contains a null entry.");
             if (entry.Id is null
                 || entry.Id.Length > GuestContributionLimits.MaxIdentityLength
-                || HasControl(entry.Id))
+                || GuestJson.HasControl(entry.Id))
             {
                 throw new GuestModuleFailure(
                     "request.invalid",
@@ -1712,7 +1655,7 @@ internal sealed partial class GuestModuleSession
         {
             if (reference is null
                 || reference.Length > GuestContributionLimits.MaxIdentityLength
-                || HasControl(reference))
+                || GuestJson.HasControl(reference))
             {
                 throw new GuestModuleFailure(
                     "request.invalid",
@@ -1761,7 +1704,7 @@ internal sealed partial class GuestModuleSession
         {
             if (id is null
                 || id.Length > GuestContributionLimits.MaxIdentityLength
-                || HasControl(id)
+                || GuestJson.HasControl(id)
                 || !seen.Add(id)
                 || !expected.Contains(id))
             {
@@ -1794,7 +1737,7 @@ internal sealed partial class GuestModuleSession
             var kind = conflict.Kind;
             if (string.IsNullOrWhiteSpace(kind)
                 || kind.Length > GuestContributionLimits.MaxConflictKindLength
-                || HasControl(kind)
+                || GuestJson.HasControl(kind)
                 || !ContentSortConflictKinds.IsKnown(kind))
             {
                 throw new GuestModuleFailure(
@@ -1817,7 +1760,7 @@ internal sealed partial class GuestModuleSession
             {
                 if (entryId is null
                     || entryId.Length > GuestContributionLimits.MaxIdentityLength
-                    || HasControl(entryId))
+                    || GuestJson.HasControl(entryId))
                 {
                     throw new GuestModuleFailure(
                         "guest.invalid-result",
@@ -1827,7 +1770,7 @@ internal sealed partial class GuestModuleSession
             var message = conflict.Message;
             if (message is null
                 || message.Length > GuestContributionLimits.MaxContentSortMessageLength
-                || HasControl(message))
+                || GuestJson.HasControl(message))
             {
                 throw new GuestModuleFailure(
                     "guest.invalid-result",
@@ -1851,7 +1794,7 @@ internal sealed partial class GuestModuleSession
         {
             if (warning is null
                 || warning.Length > GuestContributionLimits.MaxContentSortMessageLength
-                || HasControl(warning))
+                || GuestJson.HasControl(warning))
             {
                 throw new GuestModuleFailure(
                     "guest.invalid-result",
@@ -1875,7 +1818,7 @@ internal sealed partial class GuestModuleSession
         }
         if (string.IsNullOrWhiteSpace(finding.Code)
             || finding.Code.Length > GuestContributionLimits.MaxFindingCodeLength
-            || HasControl(finding.Code))
+            || GuestJson.HasControl(finding.Code))
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
@@ -1883,7 +1826,7 @@ internal sealed partial class GuestModuleSession
         }
         if (finding.Remediation is { } remediation
             && (remediation.Length > GuestContributionLimits.MaxFindingCodeLength
-                || HasControl(remediation)))
+                || GuestJson.HasControl(remediation)))
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
@@ -1891,7 +1834,7 @@ internal sealed partial class GuestModuleSession
         }
         if (finding.Message is { } message
             && (message.Length > GuestContributionLimits.MaxFindingMessageLength
-                || HasControl(message)))
+                || GuestJson.HasControl(message)))
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
@@ -1918,10 +1861,10 @@ internal sealed partial class GuestModuleSession
                 var detailValue = pair.Value;
                 if (string.IsNullOrWhiteSpace(key)
                     || key.Length > GuestContributionLimits.MaxFindingDetailKeyLength
-                    || HasControl(key)
+                    || GuestJson.HasControl(key)
                     || detailValue is null
                     || detailValue.Length > GuestContributionLimits.MaxFindingDetailValueLength
-                    || HasControl(detailValue))
+                    || GuestJson.HasControl(detailValue))
                 {
                     throw new GuestModuleFailure(
                         "guest.invalid-result",
@@ -1929,39 +1872,6 @@ internal sealed partial class GuestModuleSession
                 }
             }
         }
-    }
-
-    private static bool HasControl(string value)
-    {
-        foreach (var character in value)
-        {
-            if (character == '\0' || char.IsControl(character))
-                return true;
-        }
-        return false;
-    }
-
-    private static bool HasDuplicateProperty(JsonElement element)
-    {
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in element.EnumerateObject())
-            {
-                if (!seen.Add(property.Name) || HasDuplicateProperty(property.Value))
-                    return true;
-            }
-        }
-        else if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in element.EnumerateArray())
-            {
-                if (HasDuplicateProperty(item))
-                    return true;
-            }
-        }
-
-        return false;
     }
 
     private static string BoundText(string? value)

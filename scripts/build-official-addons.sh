@@ -359,8 +359,8 @@ if [ "${#studio_ids[@]}" -gt 0 ]; then
 fi
 
 # 3. Package every official game module for active central registries from rook-games.
-# Unregistered games (for example genshin/honkai/zzz) are not part of the official registry and
-# must not contribute archives or stale artifact directories to this build.
+# Unregistered games or families (for example an unregistered HoYo family title) are not part
+# of the official registry and must not contribute archives or stale artifact directories to this build.
 selected_games=()
 for registry_dir in "$registry_root"/registries/*/; do
     [ -f "$registry_dir/source.json" ] || continue

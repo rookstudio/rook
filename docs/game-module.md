@@ -9,7 +9,8 @@ surviving launcher upgrades.
 
 Compiled examples: Minecraft (managed ecosystem), Sunrise (direct download), Terraria (Steam-only),
 RimWorld (store-less, game-owned mods), SS14 (server-driven), DRG (Steam + external mod loader),
-Hytale (offline-first). Valheim/R.E.P.O. are curated `recipes` data packs; a typical Steam +
+Hytale (offline-first), HoYo family (four descriptor-driven external-launcher titles in one `hoyo`
+module). Valheim/R.E.P.O. are curated `recipes` data packs; a typical Steam +
 BepInEx + Thunderstore game belongs there unless it needs behavior the closed family cannot express.
 External authors start with [`module-sdk.md`](module-sdk.md), `samples/Re.Sample.ExternalModule/`,
 `samples/Re.Sample.Game/` and `ModuleConformance.Inspect`; read shipping game READMEs under
@@ -59,21 +60,26 @@ in the module.
 Create `modules/Re.Module.<Game>/Re.Module.<Game>.csproj`, target `net10.0`, reference
 `Re.Module.Sdk` plus the ecosystem project. Do not reference host/CLI implementation assemblies.
 Manifest: exact schema 5, package format 2, signature v6, `kind: "game"`, `distribution: "registry"`,
-`minHostApi: 5`, and `contributes.games` with `eco:<root>` matching `GameStatus.Id` plus owned
-`commandRoots` (e.g. `"acme"`). Fields/v6 binding: [`module-schema.md`](module-schema.md).
+`minHostApi: 5`, and `contributes.games` entries with `eco:<id>` matching `GameStatus.Id` and each
+game's owned roots in `roots`. A module normally contributes one game; a descriptor-driven family
+may contribute several games (e.g. `hoyo` declares four `contributes.games` entries with roots
+`genshin`, `honkai`, `hsr`, `zzz` plus shared root `library` in `contributes.commandRoots`).
+Unrelated shared roots belong in `contributes.commandRoots`; never declare a root in both.
+Fields/v6 binding: [`module-schema.md`](module-schema.md).
 
 ```json
 { "schemaVersion": 5, "packageFormat": 2, "id": "acme.game", "version": "0.1.0-pre",
   "assembly": "Re.Module.Acme.dll", "entry": "Re.Module.Acme.AcmeModule", "minHostApi": 5,
   "kind": "game", "distribution": "registry",
-  "contributes": { "games": [{ "id": "eco:acme", "name": "Acme" }], "commandRoots": ["acme"] } }
+  "contributes": { "games": [{ "id": "eco:acme", "name": "Acme", "roots": ["acme"] }] } }
 ```
 
 ## 2. Module entry
 
 Implement `ILauncherModule` (unique `Id`, command `Groups`, `Configure(IModuleConfiguration)`,
 `DeactivateAsync`), stamp the assembly `[assembly: LauncherModuleContract(ModuleContract.Version)]`,
-and register a game status + product plugin (plus probes/providers as needed):
+and register a game status + product plugin per contributed game/root (plus probes/providers as
+needed; a shared family reuses one module and assembly across its games):
 
 ```csharp
 public sealed class AcmeModule : ILauncherModule

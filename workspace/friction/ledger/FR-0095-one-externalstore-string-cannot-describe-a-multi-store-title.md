@@ -1,7 +1,7 @@
 # FR-0095: One ExternalStore string cannot describe a multi-store title
 - **Status:** fixed · **Severity:** p2 · **Area:** game/hoyo · **Found:** 2026-12-13 · **Fixed:** 2026-12-14
-- **Guard:** test: rook-games/games/honkai/tests/Re.Module.Honkai.Tests/HonkaiModuleTests.cs
-- **Guard:** test: rook-games/games/honkai/tests/Re.Module.Honkai.Tests/HonkaiPlayTests.cs
+- **Guard:** test: rook-games/games/hoyo/tests/Re.Module.HoYo.Tests/HonkaiModuleTests.cs
+- **Guard:** test: rook-games/games/hoyo/tests/Re.Module.HoYo.Tests/HonkaiPlayTests.cs
 - **Guard:** test: rook-modules/tests/Re.Module.Steam.Tests/SteamModuleTests.cs
 - **Guard:** test: rook/tests/Re.Cli.Tests/PlatformStatusCommandTests.cs
 - **Source:** `rook-games/games/hoyo/src/Re.Eco.HoYo/HoYoGameStatus.cs`, `rook/src/Re.Module.Contracts/Product/LauncherContract.cs`

@@ -1,6 +1,6 @@
 # FR-0094: ManagesLaunch conflates launching with supervising a handed-off process
 - **Status:** fixed · **Severity:** p1 · **Area:** game/hoyo · **Found:** 2026-12-13 · **Fixed:** 2026-12-14
-- **Guard:** test: rook-games/games/genshin/tests/Re.Module.Genshin.Tests/GenshinModuleTests.cs
+- **Guard:** test: rook-games/games/hoyo/tests/Re.Module.HoYo.Tests/GenshinModuleTests.cs
 - **Guard:** test: rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleModuleTests.cs
 - **Guard:** test: rook-games/games/minecraft/tests/Re.Module.Minecraft.Tests/MinecraftCapabilityTests.cs
 - **Guard:** test: rook/tests/Re.Application.Tests/Product/GameTargetRegistryTests.cs

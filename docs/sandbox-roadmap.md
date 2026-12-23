@@ -117,7 +117,7 @@ changes. No target ships without measured evidence.
 | `rook-core` | Contract version/canon, descriptor/schema IR, generated constants, ABI baselines/locks, contract ADRs |
 | `rook` | Descriptor/inspector/catalog/read-model modules, protected inventory generation, passive split, host broker/authority/coordinator, `Re.Platform.Local` sandbox/helper, worker bootstrap, `tools/Re.SandboxProbe`, `tools/Re.ContractGen`, SDK/analyzers/testing packages, protocol/codec/dispatcher, gates |
 | `rook-modules` | 13 provider/data modules migrated to descriptors/host-owned effects; recipe-pack catalog/tests |
-| `rook-games` | 11 game modules (DRG carries `drg-codec` component; `drg-mint` separate) migrated to descriptors/read models, host-owned effects and tests |
+| `rook-games` | 8 game modules / 11 compiled titles: 7 single-game modules + HoYo family module `hoyo` (DRG carries `drg-codec` component; `drg-mint` separate) migrated to descriptors/read models, host-owned effects and tests |
 | `rook-registry` | Format 2 indexes/descriptors, namespace enrollment, revocation sequence/watermark, registry gates, signed release |
 | `rook-devkit` | Generator use, templates/skills/onboarding, diagnostics, fixture guidance |
 | `apps/desktop` | Typed daemon client, generated read models/contracts, passive refresh/age UX, generation/attach updates, stale-view tests |

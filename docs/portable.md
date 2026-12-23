@@ -2,27 +2,20 @@
 
 Status: current · Owner: rook · Read next: [install.md](install.md)
 
-A portable root keeps every writable launcher file under one directory, so a USB stick or a
-self-contained test tree can move between machines without touching the per-user XDG/AppData
-locations.
+A portable root keeps every writable launcher file under one directory for a USB stick or
+self-contained tree without touching per-user XDG/AppData locations.
 
 ## Select the root
-
-Three forms select the same profile:
 
 ```bash
 rl --root /media/usb/rook status
 RL_PORTABLE_ROOT=/media/usb/rook rl status
 ```
 
-Or place an empty marker named `rook.portable` beside the `rl` executable; the executable's
-directory becomes the portable root. The `--root` flag wins over `RL_PORTABLE_ROOT`, which wins
-over the marker. A relative `--root` is resolved against the current directory; the environment
-variable and marker are absolute by construction.
-
-The flag is global: it may appear before or after the command, and the daemon and isolated command
-workers receive the same root. `rl --root DIR daemon start` and a later `rl --root DIR daemon status`
-therefore meet on the same socket.
+Or place an empty marker named `rook.portable` beside `rl`; the executable directory becomes the
+root. Precedence: `--root` > `RL_PORTABLE_ROOT` > marker. A relative `--root` resolves against the
+current directory. The flag is global (before or after the command) and reaches the daemon and
+isolated command workers; `rl --root DIR daemon start|status` meet on the same socket.
 
 ## Layout
 
@@ -34,32 +27,23 @@ therefore meet on the same socket.
   run/rook/           daemon socket and pid
 ```
 
-`data/rook` is the durable state. Deleting `cache/rook` is safe; deleting `data/rook` removes the
-profile's accounts, instances and kernel journal.
+`data/rook` is durable state. Deleting `cache/rook` is safe; deleting `data/rook` removes accounts, instances and the kernel journal.
 
 ## Developer profile
 
-`--profile DIR` and `RL_PROFILE=DIR` select an isolated developer profile with the same on-disk
-layout. A profile is not a portable installation: it does not set the portable marker.
-`--profile` cannot be combined with `--root`; an explicit flag wins over the environment, and when
-both environment variables are set `RL_PROFILE` wins over `RL_PORTABLE_ROOT`.
+`--profile DIR` and `RL_PROFILE=DIR` select an isolated developer profile with the same layout.
+It is not a portable installation and sets no marker. `--profile` cannot combine with `--root`;
+explicit flags beat environment, and `RL_PROFILE` beats `RL_PORTABLE_ROOT`. The daemon and command
+workers receive the same profile, and the daemon resolves endpoint, token and pid under it.
 
 ```bash
 rl --profile /tmp/rook-dev status
 RL_PROFILE=/tmp/rook-dev rl daemon start
 ```
 
-The daemon and isolated command workers receive the same `--profile`, and the daemon resolves its
-endpoint, token and pid under that profile. Use a fresh profile for tests; it never touches the
-per-user store or modules.
-
 ## Boundaries
 
-- The portable root is selected before the store is opened, so a bad `--root` cannot write to the
-  per-user profile.
-- The daemon is launched with the same root. A daemon started without it is a different profile;
-  `rl daemon stop` from one root does not stop the other.
-- A marker is intentionally explicit. The launcher never scans parent directories for one, because
-  that would silently capture an unrelated project tree.
-- Game modules still read the game's own install and user-data locations. The portable root changes
-  launcher state, not where a game itself stores saves.
+- Root selection happens before the store opens; a bad `--root` cannot write to the per-user profile.
+- A daemon started with another root is a different profile; `rl daemon stop` does not cross roots.
+- Markers are explicit; the launcher never scans parent directories.
+- Game modules still use the game's own install and user-data locations.

@@ -2,47 +2,32 @@
 
 Status: current · Owner: rook · Read next: [architecture.md](architecture.md), [proposed ADR 0002](adr/0002-module-isolation.md)
 
-Rook is an open-source, local-first platform for gaming environments. Managing PC games usually
-means several unrelated launchers, mod managers, runtime installers and multiplayer tools, each
-with its own profile and update model. Rook explores a shared host that preserves each game's
-requirements instead of forcing every game into one launcher model.
+Rook is an open-source, local-first platform for gaming environments. PC gaming normally means
+unrelated launchers, mod managers, runtime installers and multiplayer tools, each with its own
+profile and update model. Rook shares one host while each ecosystem keeps its own behavior.
 
 The core is neutral: no game name, command group or game-specific branch. Games, account providers
-and other capabilities arrive as startup modules. The platform provides reusable mechanisms; each
-ecosystem keeps its own behavior.
-
-## Origin
-
-Rook began as a personal launcher experiment: could ecosystems with incompatible launch paths share
-one local hub instead of one launcher each? The first versions were a private tool tested on real
-games. Once a Java install, a store handoff and a BepInEx family shared one library without sharing
-a launch path, the project grew beyond that private scope.
+and other capabilities arrive as startup modules. Rook began as a personal launcher experiment;
+once a Java install, a store handoff and a BepInEx family shared one library without sharing a
+launch path, it grew beyond that private scope.
 
 ## Principles
 
-1. **Local-first.** No mandatory account, hosted profile directory or cloud service. Local state
-   lives in XDG directories and remains useful offline.
-2. **A neutral core.** The base artifact contains no game name, command group or game-specific
-   branch. Games are startup modules.
-3. **Games keep their own behavior.** Minecraft owns Java and instances, Steam-owned games hand off
-   to Steam, and family packs handle closed loader families as data.
-4. **Controlled change.** Public surfaces are recorded by approval tests and contract locks. A
-   change during stabilization is deliberate and reviewed; the locks are not a frozen ABI.
-5. **Explicit trust.** Packages are signed and manifests verified. Signatures decide admission;
-   they do not sandbox executable module code.
-6. **Boring distribution.** Releases are signed static files, not an API dependency. A community
-   publisher can host a registry without changing the launcher.
+1. **Local-first.** No mandatory account, hosted profile directory or cloud service. XDG state remains useful offline.
+2. **Neutral core.** The base artifact contains no game name, command group or branch.
+3. **Games keep their behavior.** Minecraft owns Java/instances, Steam-owned games hand off to Steam, family packs handle closed loader families as data.
+4. **Controlled change.** Public surfaces are recorded by approval tests and contract locks; during stabilization changes are deliberate, not a frozen ABI.
+5. **Explicit trust.** Packages are signed and manifests verified; signatures decide admission and do not sandbox executable code.
+6. **Boring distribution.** Releases are signed static files, not an API dependency; a community publisher can host a registry without changing the launcher.
 
 ## Non-goals
 
-- Replacing Steam, GOG, Epic or another store. Rook hands off where the store owns the game.
+- Replacing Steam, GOG, Epic or another store; Rook hands off where the store owns the game.
 - Circumventing DRM, anti-cheat or store authentication.
-- Providing a mandatory hosted account, telemetry service or profile directory.
-- Guaranteeing compatibility with every game or sandboxing third-party modules.
+- Mandatory hosted accounts, telemetry or a profile directory.
+- Compatibility with every game or sandboxing third-party modules.
 - Shipping a VPN product; netplay is an optional transport.
-- Claiming support for a platform that has not been built and started there.
+- Claiming support for a platform not built and started there.
 
-## Current stage
-
-Pre-release; no supported public release. First-party integrations exist, but contracts and some
-storage formats are still stabilizing. See [`../STATUS.md`](../STATUS.md).
+Current stage: pre-release, no supported public release; contracts and some storage formats are
+stabilizing. See [`../STATUS.md`](../STATUS.md).

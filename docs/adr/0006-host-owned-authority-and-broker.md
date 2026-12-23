@@ -4,51 +4,21 @@ Status: accepted · Owner: rook · Read next: [Guest protocol](../sandbox-protoc
 
 ## Decision
 
-1. The host owns all authority through a broker. A guest invocation is stateless between calls:
-   durable state, caches, open clients, credentials, subscriptions and long-lived handles stay
-   with the host or are rebuilt from bounded declared input inside one invocation. Each guest
-   call is checked at use against the intersection of declared imports, deployment and runtime
-   ceilings, profile grants, invocation scope and delegation ceilings; an empty, unknown or
-   conflicting decision denies and explicit denies override.
-2. Resources cross the seam only as host-issued opaque ids in a host table containing principal,
-   generation, policy epoch, session, invocation, operation, object identity, access mode,
-   expiry, usage and parent. Reject foreign, guessed, expired, exhausted or replayed ids. Never
-   expose kernel handles, credential projections or raw secrets.
-3. Approval binds a sensitive effect to the exact canonical plan the host presented. Prepare
-   and freeze the plan, present it in trusted UI, and issue a single-use ticket bound to the
-   plan digest; commit consumes the ticket once into a host-owned operation with durable
-   per-step claims. Any changed input requires a new plan and decision. A guest DTO flag,
-   command annotation, guest prompt answer or generic yes switch cannot supply approval, and
-   no guest, fetch, update or recovery runs between approve and commit. Irreversible effects
-   never replay; a lost outcome after durable intent is reported as indeterminate.
-4. Maintain a shared policy epoch and durable operation ledger. Record every principal, trust
-   domain, revision, invocation, policy epoch, grant, expiry and remaining budget; recheck
-   authority, approval, expiry, predecessors and held identities at each dispatch. Closing an
-   ancestor or policy change invalidates outstanding grants and descendants immediately,
-   including queued work. Enforce one canonical cross-profile lock order so concurrent profiles
-   cannot deadlock or observe partial authority transitions.
-5. Revocation is per trust domain using signed metadata with sequence, issue and expiry times.
-   Persist the highest accepted sequence and digest outside guest storage; reject rollback,
-   same-sequence changes and implausible clock regressions. Use a valid local copy offline only
-   until its signed deadline or shorter deployment limit, with no implicit grace. Expiry blocks
-   new guest starts and pending effects, including queued jobs; an invalid refresh cannot erase a
-   valid copy or extend its deadline. Ship a signed initial list with the release and refresh
-   separately from help and startup.
-6. Propagate data-flow sensitivity labels through inputs, results, derived blobs, caches,
-   checkpoints, journals and nested calls. Delegation creates a fresh child handle restricted by
-   the parent's remaining scope, the callee's grants and both policies; charge both budgets,
-   reject cycles and cap depth. No guest-to-guest channel or shared mutable directory exists.
+1. **Host owns authority through a broker.** Guest calls are stateless between invocations: durable state, caches, clients, credentials, subscriptions and long-lived handles stay host-side or are rebuilt from bounded input within one invocation. Each call is checked at use against the intersection of declared imports, deployment/runtime ceilings, profile grants, invocation scope and delegation ceilings; empty/unknown/conflicting decisions deny, explicit denies override.
+2. **Opaque resource ids.** Resources cross only as host-issued ids into a host table (principal, generation, policy epoch, session, invocation, operation, object identity, access mode, expiry, usage, parent). Reject foreign, guessed, expired, exhausted or replayed ids. Never expose kernel handles, credential projections or raw secrets.
+3. **Plan-bound approval.** Bind sensitive effects to the exact canonical plan: prepare/freeze, present in trusted UI, issue a single-use ticket bound to plan digest; commit consumes it once into a host-owned operation with durable per-step claims. Any changed input needs a new plan/decision. Guest DTO flags, command annotations, guest prompt answers or generic yes switches cannot supply approval; no guest/fetch/update/recovery runs between approve and commit. Irreversible effects never replay; lost outcome after durable intent is indeterminate.
+4. **Shared policy epoch and durable ledger.** Record every principal, trust domain, revision, invocation, policy epoch, grant, expiry and remaining budget; recheck authority, approval, expiry, predecessors and held identities at each dispatch. Closing an ancestor or a policy change invalidates outstanding grants and descendants (including queued work). One canonical cross-profile lock order prevents deadlock or partial authority transitions.
+5. **Per-domain signed revocation.** Each trust domain has signed metadata with sequence, issue and expiry times. Persist highest accepted sequence/digest outside guest storage; reject rollback, same-sequence changes and implausible clock regressions. Use a valid local copy offline only until its signed deadline (or shorter deployment limit), no implicit grace. Expiry blocks new starts/pending effects including queued jobs; invalid refresh cannot erase a valid copy or extend its deadline. Ship a signed initial list with the release; refresh separately from help/startup.
+6. **Data-flow labels and delegation.** Propagate sensitivity labels through inputs, results, blobs, caches, checkpoints, journals and nested calls. Delegation creates a fresh child handle restricted by parent remaining scope, callee grants and both policies; charge both budgets, reject cycles, cap depth. No guest-to-guest channel or shared mutable directory.
 
 ## Ownership and storage
 
-The `rook` host platform owns the per-profile policy epoch, operation ledger, cross-profile lock
-order and local revocation-watermark storage in the profile state; the offline revocation-role
-custodian owns signed per-domain revocation metadata. See
-[key custody](../key-custody.md#sandbox-plan-ownership-gaps-proposed-not-implemented).
+`rook` host platform owns per-profile policy epoch, operation ledger, cross-profile lock order and
+local revocation-watermark storage; offline revocation custodian owns signed per-domain metadata.
+See [key custody ownership gaps](../key-custody.md#sandbox-plan-ownership-gaps-proposed-not-implemented).
 
 ## Consequences
 
-Module providers cannot retain authority in objects or callbacks. Features that rely on warm
-state split into host-owned state plus invocation-scoped logic before becoming guests. Revocation,
-policy changes and crash recovery are serialized by host-owned state rather than best-effort
-permission checks in module code.
+Module providers cannot retain authority in objects or callbacks. Features relying on warm state
+split into host-owned state plus invocation-scoped logic before becoming guests. Revocation, policy
+changes and crash recovery are serialized by host state rather than best-effort checks in module code.

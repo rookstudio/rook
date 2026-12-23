@@ -7,18 +7,11 @@ Status: current · Owner: rook · Read next: [key-custody.md](key-custody.md)
 No launcher, module or registry release publishes NuGet. The only publisher is
 `.github/workflows/sdk-release.yml`.
 
-Prereleases below the `1.0.1` platform line (`0.x-pre`, `1.0.0-pre`, `1.0.1-pre`) are allowed
-unattended. A matching `sdk-v*` tag is enough; there is no approval variable and no reviewer gate
-for them. This is the intended pre-stabilization path.
-
-Stable versions, including `1.0.1`, require both repository variables:
-
-1. `NUGET_PUBLISH_APPROVED=true`
-2. `PLATFORM_RELEASED=true`
-
-The publish job uses the `production` environment for Trusted Publishing; it has no required
-reviewer because prereleases run unattended. The stable variables are the explicit release gate.
-Set them only on an explicit platform-release decision, and delete them immediately after:
+Prereleases below the `1.0.1` platform line (`0.x-pre`, `1.0.0-pre`, `1.0.1-pre`) publish unattended
+from a matching `sdk-v*` tag; no approval variable or reviewer gate. Stable versions (including
+`1.0.1`) require repository variables `NUGET_PUBLISH_APPROVED=true` and `PLATFORM_RELEASED=true`.
+The publish job uses the `production` environment for Trusted Publishing with no required reviewer;
+the variables are the release gate. Set only on an explicit platform-release decision, then delete:
 
 ```bash
 gh variable set NUGET_PUBLISH_APPROVED --repo rookstudio/rook --body true
@@ -26,31 +19,24 @@ gh variable set PLATFORM_RELEASED --repo rookstudio/rook --body true
 gh variable delete NUGET_PUBLISH_APPROVED PLATFORM_RELEASED --repo rookstudio/rook
 ```
 
-The approval job runs before `publish-sdk.sh`; `scripts/check-nuget-approval.sh` (part of the gate)
-fails if the prerelease boundary or either stable variable guard is removed.
+The approval job runs before `publish-sdk.sh`; `scripts/check-nuget-approval.sh` (in the gate) fails
+if the prerelease boundary or either stable guard is removed. A clean-start reset is separate and
+destructive: use the [release reset runbook](../workspace/history/release-reset.md) and its read-only
+preflight; never reuse a published NuGet version.
 
-A deliberate clean-start reset is a separate, destructive operation. Use the
-[release reset runbook](../workspace/history/release-reset.md) and its read-only preflight; do not
-reuse an already-published NuGet version.
-
-Two independent release lines exist:
+Two independent lines:
 
 | Line | Tag | Workflow | Artifacts |
 |---|---|---|---|
 | Launcher | `vX.Y.Z` | `.github/workflows/release.yml` | `rl-linux-x64.tar.gz`, `SHA256SUMS`, `update.json` |
-| Module SDK | `sdk-vX.Y.Z` | `.github/workflows/sdk-release.yml` | `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` NuGet packages |
+| Module SDK | `sdk-vX.Y.Z` | `.github/workflows/sdk-release.yml` | `Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing` (and `Re.Module.Analyzers`) NuGet packages |
 
-The launcher release is a tag-triggered release; do not upload a hand-built archive and call it a
-release. The workflow checks out `rook-core` and the sibling module/game repositories used by the
-gate, runs `./gate.sh` on the tagged commit, signs the checksums, writes the signed update
-manifest, and creates one immutable GitHub release. The `rook-core` commit and the pinned
-`Respect.CommandLine` package version are recorded as `core_commit=` / `respect_version=` in
-`artifacts/BUILD-STAMP`, which travels with the release assets.
+The launcher release is tag-triggered (never hand-built upload): checks out `rook-core` and sibling
+module/game repos used by the gate, runs `./gate.sh` on the tag, signs checksums, writes the signed
+update manifest and creates one immutable GitHub release. `core_commit=` and `respect_version=` in
+`artifacts/BUILD-STAMP` travel with the assets.
 
 ## Launcher release
-
-`scripts/release.sh prepare` updates the launcher version carrier in `Directory.Build.props` and
-then re-runs the same consistency check as the gate. Commit it:
 
 ```bash
 cd rook
@@ -62,38 +48,34 @@ git commit -m "chore(release): prepare v0.1.1-pre"
 scripts/release.sh tag --push
 ```
 
-`scripts/release.sh tag` refuses a dirty tree or an existing tag. The `UPDATE_SIGNING_KEY` and
-`MODULE_SIGNING_KEY` secrets must contain the ECDSA P-256 private keys whose public halves are
-embedded in `OfficialTrust`; the launcher release workflow checks both public-half SHA-256 values
-before it builds.
-A release without them is intentionally refused; the gate can still run unsigned on a development
-machine. The tag-triggered `rook-registry` path uses `REGISTRY_SIGNING_KEY`, which also signs the
-relay documents by default, and verifies the pre-signed `revocations.json`; only the manual path
-signs revocations with the offline revocation key. It also consumes `UPDATE_SIGNING_KEY` (and
-during an update-anchor rotation `UPDATE_PREVIOUS_SIGNING_KEY` plus
-`UPDATE_PREVIOUS_ANCHOR_SHA256`) to build and sign `official-addons/<channel>/<rid>/inventory.v1.json`
-with its detached `.sig`/`.sig.next` for `linux-x64` by default; the workflow checks the update
-key against the anchor compiled in `rook/src/Re.LauncherHost/OfficialTrust.cs` and publishes the
-feed beside the index, child registries and recipe packs. Other RIDs are published with an
-explicit `--official-addons-rid` and selected on clients with `RL_OFFICIAL_ADDONS_URL`. The
-manual registry script remains available for an offline release.
+`prepare` updates the version carrier in `Directory.Build.props` and reruns the gate consistency
+check. `tag` refuses a dirty tree or existing tag. `UPDATE_SIGNING_KEY` and `MODULE_SIGNING_KEY`
+secrets hold ECDSA P-256 private keys whose public halves are embedded in `OfficialTrust`; the
+workflow verifies both public-half SHA-256 values before build and refuses without them. The gate
+still runs unsigned locally.
+
+The tag-triggered `rook-registry` path uses `REGISTRY_SIGNING_KEY` (also signs relay documents by
+default) and verifies pre-signed `revocations.json`; only the manual path signs revocations with the
+offline revocation key. It consumes `UPDATE_SIGNING_KEY` (and during anchor rotation
+`UPDATE_PREVIOUS_SIGNING_KEY` plus `UPDATE_PREVIOUS_ANCHOR_SHA256`) to build/sign
+`official-addons/<channel>/<rid>/inventory.v1.json` with `.sig`/`.sig.next` for `linux-x64` by
+default; the workflow checks the key against the anchor in `rook/src/Re.LauncherHost/OfficialTrust.cs`
+and publishes the feed beside the index, child registries and recipe packs. Other RIDs use
+`--official-addons-rid` and clients set `RL_OFFICIAL_ADDONS_URL`. A manual offline registry script
+remains available.
 
 ## Key custody and CI-only signing
 
-The update, module and registry keys are never developer-held release tools: they exist only as
-release-environment secrets, and official release signing runs only in tag-triggered workflows.
-The launcher workflow validates both keys against its anchors; the registry workflow validates
-`REGISTRY_SIGNING_KEY` against the checked-in public key. The `rook-modules` release workflow only
-checks that `MODULE_SIGNING_KEY` is present and does not compare it with the module anchor (process
-gap). Revocation documents are signed manually with the offline revocation key. A local `./gate.sh`
-stays unsigned unless a key is explicitly provided. The custody policy, role table,
-rotation/revocation runbook, withdrawal rules and operator checklist are in
+Update, module and registry keys exist only as release-environment secrets; official signing runs
+only in tag-triggered workflows. The launcher workflow validates keys against anchors; the registry
+workflow validates `REGISTRY_SIGNING_KEY` against the checked-in public key. The `rook-modules`
+workflow only checks `MODULE_SIGNING_KEY` presence and does not compare with the module anchor
+(process gap). Revocation documents are signed manually with the offline key. Local `./gate.sh`
+stays unsigned unless a key is provided. Full policy, roles, rotation, withdrawal and checklist:
 [key-custody.md](key-custody.md).
 
-Release notes may be committed at `.github/release-notes/vX.Y.Z.md`. Without that file the workflow
-uses the release title as the manifest note.
-
-The published assets are:
+Release notes may be committed at `.github/release-notes/vX.Y.Z.md`; otherwise the release title is
+the manifest note. Published assets:
 
 ```text
 rl-linux-x64.tar.gz
@@ -105,59 +87,45 @@ update.json.sig
 BUILD-STAMP
 ```
 
-`SHA256SUMS` is signed before `update.json` is built. `update.json` names the CLI archive **and its
-SHA-256**; the format also permits an optional `desktop` object for a separately packaged desktop
-bundle, but no desktop client is packaged in this tree yet. The update service verifies the manifest
-digest, the signed sums and the archive before it extracts anything, then runs the staged
-`rl --version` before the atomic swap. The stable update source is:
-
-```text
-https://github.com/rookstudio/rook/releases/latest/download/update.json
-```
-
-The stable source serves the signed manifest for the published launcher. Before the first release the URL was absent
-and `rl update check` reported a non-verified, unavailable result rather than pretending an update
-existed.
+`SHA256SUMS` is signed before `update.json` is built. `update.json` names the CLI archive and its
+SHA-256; the format permits an optional `desktop` object but no desktop bundle is packaged yet. The
+update service verifies manifest digest, signed sums and archive before extracting, then runs the
+staged `rl --version` before atomic swap. Stable source:
+`https://github.com/rookstudio/rook/releases/latest/download/update.json`. Before the first release
+the URL was absent and `rl update check` reported unavailable, not a fake update.
 
 ## Version line
 
-The launcher uses the current pre-stabilization version `0.2.0-pre`; the SDK package line and
-official module manifests remain on `0.1.0-pre`. `scripts/release.sh prepare` updates the launcher
-version carrier only; registry and module manifests are a separate staging step.
+Launcher is `0.2.0-pre`; SDK package line and official module manifests are `0.1.0-pre`.
+`scripts/release.sh prepare` updates only the launcher version carrier; registry/module manifests
+are staged separately.
 
 ## SDK release
-
-The SDK packages have their own version and tag:
 
 ```bash
 scripts/pack-sdk.sh 0.1.0-pre
 scripts/check-sdk-template.sh
-scripts/release.sh sdk-tag --push   # publishes through .github/workflows/sdk-release.yml
-# or publish locally:
-scripts/publish-sdk.sh 0.1.0-pre
+scripts/release.sh sdk-tag --push   # .github/workflows/sdk-release.yml
+scripts/publish-sdk.sh 0.1.0-pre    # local
 ```
 
-The GitHub SDK workflow uses **NuGet Trusted Publishing**; it does not store a long-lived
-`NUGET_API_KEY`. On nuget.org, add a Trusted Publishing policy for the account or organization that
-owns the packages with repository owner `rookstudio`, repository `rook`, and workflow file
-`sdk-release.yml`. Then store the NuGet profile name (not the email address) as the repository
-secret `NUGET_USER`. If the policy names an Environment, the workflow job must use the same one;
-the current workflow uses the dedicated `nuget-production` environment so unattended SDK
-publishing never shares the signing `production` environment. `NuGet/login@v1` exchanges the GitHub OIDC token for a
-one-hour key immediately before the push. `NUGET_SOURCE` defaults to NuGet.org. A local
-`scripts/publish-sdk.sh` invocation still accepts `NUGET_API_KEY`; that key is not used by the
-GitHub workflow.
+The GitHub workflow uses **NuGet Trusted Publishing**, no long-lived `NUGET_API_KEY`. On nuget.org
+add a Trusted Publishing policy for the account/organization owning the packages with repository
+owner `rookstudio`, repository `rook`, workflow file `sdk-release.yml`; store the NuGet profile name
+(not email) as secret `NUGET_USER`. If the policy names an Environment, the job must use it; the
+workflow uses `nuget-production` so unattended SDK publishing never shares the signing `production`
+environment. `NuGet/login@v1` exchanges the GitHub OIDC token for a one-hour key before push.
+`NUGET_SOURCE` defaults to NuGet.org. Local `publish-sdk.sh` still accepts `NUGET_API_KEY`; the
+workflow does not use it.
 
-`.github/workflows/sdk-release.yml` runs the gate, packs all four packages and publishes them.
-`Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing` and `Re.Module.Analyzers` must carry the
-same released version.
-The testing package carries the CLI/test-host closure the SDK does not bundle, so external authors
-can use `ModuleConformance` and the real `ModuleTestHost` without a source checkout.
+`sdk-release.yml` runs the gate, packs all four packages and publishes them; `Re.Module.Contracts`,
+`Re.Module.Sdk`, `Re.Module.Testing` and `Re.Module.Analyzers` must share one released version. The
+testing package carries the CLI/test-host closure so external authors can use `ModuleConformance`
+and the real `ModuleTestHost` without a source checkout.
 
 ## Verification before publication
 
-The gate already checks the package consumer and the package-only scaffold. The release workflow
-adds the following checks:
+The gate checks package consumers and the package-only scaffold. The release workflow adds:
 
 ```bash
 ./gate.sh
@@ -168,7 +136,6 @@ RL_RELEASE_SIGNING=1 ./scripts/build-update-manifest.sh "$VERSION" stable "Rook 
 ```
 
 For a real release, install the published archive into a fresh XDG root, run `rl update check`, then
-verify the next release with `rl update apply` and a daemon restart. The Windows package job builds
-the unsigned per-user CLI installer and runs a silent install/uninstall lifecycle; publishing a
-signed Windows release, a Windows update manifest and a live game journey remain open. macOS is
-unverified until its native workflow runs.
+verify the next release via `rl update apply` and daemon restart. The Windows job builds the unsigned
+per-user CLI installer and tests silent install/uninstall; signed Windows release, Windows update
+manifest and a live game journey remain open. macOS is unverified until its native workflow runs.

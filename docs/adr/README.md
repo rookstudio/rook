@@ -16,6 +16,10 @@ linked specifications; ADRs record choices, not status.
 | [0007](0007-linux-first-platform-qualification.md) | Qualify Linux x86-64 first and report unavailable profiles honestly |
 | [0008](0008-data-only-mutation-and-legacy-execution.md) | Package mutation is data-only; legacy isolated execution is not a sandbox |
 | [0009](0009-unified-game-module-contract.md) | One game-module model for official and third-party modules; signed grants declare guest capability and host placement policy selects placement |
+| [0010](0010-game-branding.md) | Games supply title artwork and lettering hints; surfaces render them |
+| [0011](0011-module-surfaces.md) | Modules supply versioned surface data and one shared catalog; the host owns controls, focus, navigation and edits |
+| [0012](0012-bundled-desktop-views.md) | One module can supply its own build-time Desktop view; typed package offers require host review |
+| [0013](0013-desktop-session-trust.md) | Optional native views require current package admission and explicit session approval of every private assembly |
 
 Specifications: [Module isolation](../module-sandbox.md), [Guest protocol](../sandbox-protocol.md),
 [Platform profiles](../sandbox-platforms.md), [Performance](../sandbox-performance.md),

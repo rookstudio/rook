@@ -1,497 +1,187 @@
 # Extension modules and shared libraries — validated direction
 
-Status: **implemented for the first-party provider seams**. Builder, loader, broker lifecycle and
-the first production points are in the tree; the broad library-packaging contract remains cut.
-Owner: workspace. Read next: [`README.md`](README.md),
-[`../docs/module-sdk.md`](../docs/module-sdk.md),
-[`provider-roadmap.md`](provider-roadmap.md),
-[`../../rook-games/games/drg/README.md`](../../rook-games/games/drg/README.md).
+Status: **implemented for the first-party provider seams**; builder, loader, broker lifecycle and first production points are in-tree; broad library-packaging contract remains cut · Owner: workspace · Read next: [`README.md`](README.md), [`../docs/module-sdk.md`](../docs/module-sdk.md), [`provider-roadmap.md`](provider-roadmap.md), [`../../rook-games/games/drg/README.md`](../../rook-games/games/drg/README.md)
 
-This is the validated direction plus the implemented slice. It was reviewed against the loader,
-host, registry, test hosts and the DRG/DrgMint split (`rook-games@9b6db37`). The reviews changed
-the plan: the broad platform contract is **not** the next step; one narrow bug fix and one narrow
-broker pilot are.
+This records the validated direction and implemented slice. The broad platform contract is **not**
+the next step; the concrete failure was DRG/DrgMint's provider handoff, and the narrow fix + pilot
+are in the tree.
 
 ## Implementation status
 
 | Ring | State | Evidence |
 |---|---|---|
-| Ring 0 — fix the DRG/DrgMint handoff | **done** | `DrgCrossModuleLoaderTests`, `ModuleTestHostTests` fork tests, `ModsApplyWithAProviderInstallsItsRuntimeFile` |
+| Ring 0 — DRG/DrgMint handoff | **done** | `DrgCrossModuleLoaderTests`, `ModuleTestHostTests` fork tests, `ModsApplyWithAProviderInstallsItsRuntimeFile` |
 | Ring 1 — `drg/integration@1` pilot | **done for DRG** | `DrgMintModuleTests`, `TwoProvidersRefuseApplyInsteadOfBuildingAPlainPak`, `DrgProviderSecurityTests` |
-| Host point status / optional lookup | **done** | `ExtensionPointStatus`, `IExtensionPoint.Verdicts`, `IActivationContext.TryExtensionPoint`; `Re.Abi` approval + contract lock |
-| Ring 2 — `ModuleOrigin`, contribution ids | **done** | see §7; `ModuleOrigin`, `ContributionStatus` provenance and host tests |
-| Ring 3 — schema 4 `requires`, signature v4 | **done for the dependency path** | see §8; `requires`, normalized ordering, signature v4, pinned tests |
+| Host point status/optional lookup | **done** | `ExtensionPointStatus`, `IExtensionPoint.Verdicts`, `IActivationContext.TryExtensionPoint`; `Re.Abi` approval + lock |
+| Ring 2 — `ModuleOrigin`, contribution ids | **done** | provenance/contribution status and host tests |
+| Ring 3 — schema 4 `requires`, signature v4 | **done for dependency path** | `requires`, normalized ordering, signature v4, pinned tests |
 | Library provider points | **done** | `library/compatibility@1`, `library/metadata@1`, `library/import@1`; owner/provider tests |
-| `kind: library`, `provides`, `sharedAssemblies` | **still cut** | no consumer; see §3 and §9 |
+| `kind: library`, `provides`, `sharedAssemblies` | **still cut** | no consumer; §9 |
 
 ## Verdict
 
-- The direction is sound: typed, owned, late-bound extension points are the right cross-module
-  mechanism for an ecosystem.
-- The broad package contract is **still no-go**: `kind: library`, `provides`, `sharedAssemblies`
-  and runtime registry removal have no consumer and would add a fourth dependency representation.
-  The three library behavior points now ship because each replaces a real closed switch and is
-  consumed by the same module that owns it.
-- The concrete "reality" failure was DRG/DrgMint: the provider handoff through `ModuleServices`
-  **did not work in production**, and the tests could not see it. The fix and its guard are now in
-  the tree (`FR-0122`).
-- Correct sequence:
-  1. **Ring 0** — fix the DRG/DrgMint handoff with `Export`/`Import`, make the test host
-     fork-faithful, add a loader-level cross-module test. No manifest or ABI change. **Done.**
-  2. **Ring 1** — migrate the same handoff to one owned extension point; add statuses, conflict
-     detection, provider snapshotting and lifecycle. Still no schema bump; the additive ABI members
-     are approved. **Done for DRG.**
-  3. **Ring 2** — additive host API (`ModuleOrigin`, contribution status), with approval baselines
-     only. Keep `ModuleContract.Version` at 3 if the changes are additive. **Done.**
-  4. **Ring 3** — schema 4 `requires` and signature v4. **Done for the manifest/dependency path.**
-     `provides`, shared-assembly declarations and `kind: library` remain cut until a real consumer
-     and a host/registry-owned policy exist.
+- Typed, owned, late-bound extension points are the right cross-module mechanism.
+- The broad package contract is **no-go**: `kind: library`, `provides`, `sharedAssemblies` and
+  runtime registry removal have no consumer and add a fourth dependency representation. The three
+  library behavior points ship because each replaces a real closed switch and is consumed by its
+  owning module.
+- DRG/DrgMint provider handoff through `ModuleServices` failed in production because the test host
+  did not fork; tests now use the real forked `ModuleTestHost` (`FR-0122`).
+- Correct sequence (done): Ring 0 fix handoff with `Export`/`Import` and fork-faithful test host;
+  Ring 1 migrate to one owned extension point with statuses/conflict/lifecycle (DRG); Ring 2
+  additive host API (`ModuleOrigin`, contribution ids); Ring 3 schema 4 `requires` + signature v4.
+  `provides`, shared-assembly declarations and `kind: library` remain cut until a real consumer and
+  host/registry-owned policy exist.
 
-## 1. What exists, and the split that matters
+## What exists, and the split
 
-The code has two composition layers with different semantics:
-
-| Layer | Mechanism | Binding | What it supports | What it cannot do |
+| Layer | Mechanism | Binding | Supports | Cannot do |
 |---|---|---|---|---|
-| Module registration | `IModuleBuilder`, `ModuleServices` | **Early**: each module gets a forked bag; `AbsorbFrom` updates only the live bag | Host services, one-way base→dependent services | A base module cannot see a provider that registers later; no versions, no verdicts |
-| Plugin broker | `IPluginBuilder`, `IActivationContext`, `Export`/`Import`, extension points, plugin attachments | **Late**: all `Configure` calls finish before imports/contributions commit | Cross-module imports, typed contributions, point policy, trust, statuses/verdicts, live export/command withdrawal, suspend/resume of attached provider handles | A registry contribution no plugin attaches remains generation-owned for the whole generation; dynamic single-slot contributions are refused |
+| Module registration | `IModuleBuilder`, `ModuleServices` | **Early**: per-module forked bag; `AbsorbFrom` updates only live bag | Host services, one-way base→dependent | Base cannot see a later provider; no versions/verdicts |
+| Plugin broker | `IPluginBuilder`, `IActivationContext`, `Export`/`Import`, extension points, attachments | **Late**: all `Configure` finish before imports/contributions commit | Cross-module imports, typed contributions, policy, trust, statuses/verdicts, withdrawal, suspend/resume | Registry contribution no plugin attaches stays generation-owned; dynamic single-slot refused |
 
-The distinction is load-bearing. `library.local` owns `library/compatibility@1` and binds its slot
-during activation; `proton` contributes `ICompatibilityRuntime` statically. DRG uses the same
-principle through `drg/integration@1`: `DrgProductPlugin` declares the point and binds a slot
-during activation, while `DrgMint` contributes statically.
+`library.local` owns `library/compatibility@1` and binds its slot during activation; `proton`
+contributes statically. DRG uses the same principle through `drg/integration@1`:
+`DrgProductPlugin` declares the point/binds a slot; `DrgMint` contributes statically.
 
-Production facts:
+Production facts: `PlatformVocabularyPlugin` declares the two `re.vocab/*` points;
+`DrgProductPlugin` declares `drg/integration@1`; `LocalLibraryPlugin`, `MetadataLibraryPlugin`,
+`ImportLibraryPlugin` declare `library/compatibility@1`, `library/metadata@1`, `library/import@1`;
+`ProtonCompatibilityPlugin` is the first production provider; metadata/import built-ins are ordinary
+contributions (no second built-in switch); no production publisher/subscriber on `IEvents`;
+`PluginHost.ApplyAsync` has no production caller; `WireMode` is enforced (`Serializable` refuses
+runtime contributions with `wire-runtime`; runtime values require `InProcessOnly`);
+`OnConflict.AskUser` is wired to CLI/daemon prompt, non-interactive yields no candidate;
+`ModuleTestHost` uses real `PluginHost` and forks services per module; the legacy
+`Re.Testing.TestHost` and capturing `ModuleConformance` builder are separate.
 
-- `PlatformVocabularyPlugin` declares the two `re.vocab/*` points; `DrgProductPlugin` declares
-  `drg/integration@1`; `LocalLibraryPlugin`, `MetadataLibraryPlugin` and `ImportLibraryPlugin`
-  declare `library/compatibility@1`, `library/metadata@1` and `library/import@1`;
-- `ProtonCompatibilityPlugin` is the first production provider on a point; the former
-  `library.local` → `ICompatibilityRuntime` import is gone;
-- metadata and import built-ins are ordinary contributions, so the owner consumes the same point a
-  package can extend; there is no second built-in-only switch;
-- there is no production publisher/subscriber on `IEvents`;
-- `PluginHost.ApplyAsync` has no production caller; `Seed`/`BuildAsync` activates all plugins;
-- `WireMode` is enforced: `Serializable` (the default) refuses runtime contributions with a
-  `wire-runtime` verdict because they have no wire representation; a point that accepts runtime
-  values must declare `InProcessOnly`;
-- `OnConflict.AskUser` is wired to `PromptConflictDemand` in the CLI and daemon; a non-interactive
-  run still yields no candidate instead of choosing one;
-- `ModuleTestHost` uses the real `PluginHost` and now forks services per module; the divergent
-  second resolver is the legacy `Re.Testing.TestHost` and the capturing `ModuleConformance` builder.
+## DRG/DrgMint: fixed handoff
 
-## 2. DRG / DrgMint: the fixed handoff
+The old composition captured a per-module `ModuleServices` fork and resolved lazily;
+`LauncherModuleLoader` absorbs only into the live bag, so a later provider was invisible; the
+fixture masked it. Fixed composition: `DrgProductPlugin.Configure` declares
+`drg/integration@1` (`Cardinality.One`, `OnConflict.Fail`, `MinimumTrust.Unsigned`,
+`WireMode.InProcessOnly`); `ActivateAsync` binds a `DrgIntegrationSlot` via
+`TryExtensionPoint`; `DrgMintPlugin.Configure` contributes `IDrgIntegrationProvider` statically;
+`DrgIntegrator` reads the slot's `TryGetSingle`, never a service bag.
 
-The original composition captured a per-module `ModuleServices` fork and resolved
-`IDrgIntegrationProvider` lazily. `LauncherModuleLoader` forks per module and absorbs into the live
-bag only, so a provider registered by the later `drg-mint` module was permanently invisible. The
-fixture masked it by pre-seeding the service and the test host did not fork, so every test composed
-a shape production never creates.
+A point exposes `Status` (`Ready`, `Conflicted`, `DeniedByTrust`, `Misconfigured`). One
+`DrgIntegrationSnapshot` flows to operations; build digest/marker include provider id/version/cache
+key; `RuntimeFileName` is validated as one safe name and cache writes confined; provider `Files`
+normalize to `FSD/`/`Engine/` and reject traversal; `LaunchArguments` restricted to exact
+`-disablemodding` allowlist; runtime ownership is byte digest comparison, not contributor promise.
+Conflict/denial/throwing provider refuses apply/play with typed errors instead of falling back.
 
-The fixed composition:
+## Corrected gap list
 
-- `DrgProductPlugin.Configure` declares `drg/integration@1` with
-  `Cardinality.One`, `OnConflict.Fail`, `MinimumTrust.Unsigned`, `WireMode.InProcessOnly`;
-- `DrgProductPlugin.ActivateAsync` binds a `DrgIntegrationSlot` through
-  `IActivationContext.TryExtensionPoint`;
-- `DrgMintPlugin.Configure` contributes `IDrgIntegrationProvider` statically;
-- `DrgIntegrator` reads the slot's `TryGetSingle`, never a service bag.
+- **P0 (done, no new public contract):** admission cascades; same-name assembly bytes checked (`ConflictingAssemblyModules` hashes non-platform assemblies); export factories run in the owner container.
+- **P1 (done where broker owns surface):** exports/commands leave with the plugin (`WithdrawRuntimeState`); structural vs live availability (required imports resolved over staged graph, live status distinct); topological activation (`ApplyAsync` ordered by required imports, serialized so overlapping callers cannot activate early); diagnostics carry module id/manifest version/contribution id/status/errors.
+- **P2 (deferred):** `kind: library` new closed enum forces manifest/schema/registry changes; `provides` has no consumer; `sharedAssemblies` duplicates host-owned `ModuleAssemblySharing` allowlist and signed descriptor/file binding; `Re.Module.Library.Runtime` is concrete helpers not a contract; `Re.GameFamilies.*` only referenced by `Re.Module.Recipes` with no cross-package consumer.
 
-A point now exposes `Status` (`Ready`, `Conflicted`, `DeniedByTrust`, `Misconfigured`) and
-`Verdicts`, so absence, conflict and denial are distinguishable without parsing a reason string.
-Duplicate point declarations fail the later owner; dynamic contributions to a single slot are
-refused with a typed verdict.
+## Target model
 
-Provider guards in the same slice:
-
-- an operation takes one `DrgIntegrationSnapshot`; the build digest and marker include provider
-  id, version and runtime cache key, so a plain artifact cannot be reused for a provider build;
-- `RuntimeFileName` is validated as one safe file name and the cache write is confined;
-- provider `Files` paths are normalized to `FSD/` or `Engine/` and rejected on traversal;
-- `LaunchArguments` are restricted to the exact `-disablemodding` allowlist;
-- runtime ownership is a byte digest comparison, not the contributor's `IsCurrentRuntimeFile`
-  predicate;
-- a conflict, denied point or throwing provider refuses apply/play with a typed error instead of
-  silently building a plain pak.
-
-`drg-mint` remains unsigned; the point's `MinimumTrust` is therefore `Unsigned`, not `Signed`.
-`DrgAssetEdit.Apply` is still an `Action<string>` for the first-party pilot; a declarative edit DTO
-is required before this becomes a public provider contract.
-
-## 3. Corrected gap list
-
-### P0 — correctness, no new public contract — done
-
-- **Admission cascades.** `Order` still reports missing required manifests; the admission loop
-  now also skips a module when a required dependency was refused by trust/ABI/Register or by the
-  same-name assembly check. Optional requirements never skip. `MissingAdmissionDependency` is the
-  single decision and has a loader test.
-- **Same-name assemblies are checked.** `ConflictingAssemblyModules` hashes every non-platform
-  DLL over the admitted snapshots before the ALC is created. A later module with different bytes
-  for the same file name is rejected with both module ids and its snapshot removed; identical
-  bytes still share one ALC copy.
-- **Export factories run in the owner container.** `ExportEntry` carries the owner
-  `IServiceProvider`; `ResolveStaged` and the live resolver both call the factory with that
-  container, never the importer's.
-
-### P1 — broker lifecycle, no schema bump — done where the broker owns the surface
-
-- **Exports and commands leave with the plugin.** `WithdrawRuntimeState` removes the plugin's
-  `_exports`; activation re-adds them idempotently. `CommandIds`/`Declarations` return nothing for
-  an inactive plugin, and dispatch/completion refuse an inactive source. Component definitions
-  remain durable store schema and are never pruned.
-- **Structural vs live availability.** Required imports are still resolved over the staged
-  exports before activation. After commit, `ResolveService` only accepts an export whose source is
-  `Activating` or `Active`, so `IImport.IsAvailable` reflects a live provider.
-- **Topological activation.** `ApplyAsync` orders activation by required import edges with
-  registration order as the tie-breaker. A cycle fails its nodes with a `re.import` diagnostic
-  (`import-cycle`); a missing live provider fails the importer with `import-unavailable`.
-- **Runtime disable cascade.** `ApplyAsync` is serialized, so overlapping callers cannot activate
-  the same plugin twice. Disabling a provider also disables active importers that lose their only
-  required source; re-applying the provider and importer reactivates them. `ApplyAsync` still
-  has no production caller. Registry contributions are now generation-owned: the loader tracks
-  identity-checked cleanups and account/share handles, so `LauncherModuleSet.Unload` withdraws
-  netplay adapters, server browsers, party providers, game cards/providers and account/share
-  entries. A provider registration can also be attached with `IActivationContext.Attach`; the
-  broker then suspends it on disable or failed activation and resumes the same handle on re-enable,
-  while unloading the module generation still disposes it. A registry contribution no plugin
-  attached remains generation-owned for the whole generation.
-- **Diagnostics.** Ring 2 populates module id, manifest version, broker contribution id and
-  stable reason code; `re.import` is the named lifecycle diagnostic. `rl module list --health`
-  now surfaces refused point verdicts under the contributing module, including trust, conflict,
-  misconfiguration and unknown-point errors. Honored and superseded verdicts stay quiet. The same
-  health view lists duplicate decisions from the provider registries.
-
-### P2 — library/packaging, deferred
-
-- `kind: library` is a new closed enum value in a manifest that rejects unknown members; it forces
-  updates in `ModuleKinds`, registry kind validation, checker kind equality, audit, list grouping,
-  schema, devkit and templates. It buys only surface filtering; dependency resolution already keys
-  on `requires`.
-- `provides` has no consumer: `requires` references module ids, registry dependencies are
-  `(Id, Range)`, and the loader never reads contract names.
-- `sharedAssemblies` duplicates the host-owned `ModuleAssemblySharing` allowlist and the signed
-  `files` digests; a self-declared shared identity is a supply-chain decision, not a module claim.
-- `Re.Module.Library.Runtime` is not a contract assembly; its public surface is concrete helpers.
-  The real contracts `ILibraryRecipeAuthority` and `ICompatibilityRuntime` live in `Re.Product`.
-  Split it only when a second consumer exists.
-- `Re.GameFamilies.*` is referenced only by `Re.Module.Recipes`; there is no cross-package
-  divergence today.
-
-## 4. Target model, scoped
-
-Two layers, not one:
-
-- **Verbs** remain the platform's cross-ecosystem contract (ADR-0005): `SubjectKindDeclaration`,
-  `Aspects`, `SubjectRouter`. A third-party provider binds to a verb and serves any ecosystem that
-  claims it.
-- **Extension points** are an **intra-ecosystem** typed composition contract: an owner module
-  declares a point and a contract, extensions contribute. `drg/integration` is deliberately
-  DRG-only; it is not a replacement for a verb and must not be described as one.
-
-Hook classes, in order of risk:
-
-| Class | Purpose | Rule |
-|---|---|---|
-| Contribution | Static data/declarations | Ordered, owned, diagnosed |
-| Provider | Typed service by contract | Owner resolves; optional absence is clean; effect-bearing providers need guards |
-| Gate | Veto/amend before an effect | Returns a typed decision/proposal; owner revalidates; no side effects |
-| Observer | Post-fact notification | After commit, out of the effect path, redacted, lifetime-bound |
-| Decorator | Pure result enrichment | Additive-only, deterministic, owner applies the fold |
-
-Do not build a generic interceptor, Harmony/Mono.Cecil patching, or a second mutable service
-locator. The contribution graph must stay attributable.
+- **Verbs** remain the cross-ecosystem contract (ADR-0005): subject kinds, commands, operations.
+- **Extension points** are an intra-ecosystem typed composition contract owned by a module.
+- Contribution classes: Contribution (static declarations, ordered/owned/diagnosed); Provider
+  (typed service by contract, optional absence clean, effect-bearing needs guards); Gate
+  (veto/amend before effect, typed decision, owner revalidates, no side effects); Observer
+  (post-commit notification off effect path, redacted, lifetime-bound); Decorator (pure additive
+  enrichment, deterministic, owner applies fold).
 
 ## Platform-wide provider map
 
-DRG is one visible consumer, not the whole problem. The platform has three different kinds of
-seam, and only one of them is missing:
-
-| Kind | Examples | Today | What is missing | Verdict |
+| Kind | Examples | Today | Missing | Verdict |
 |---|---|---|---|---|
-| Value contribution | game cards, subject kinds, sources, account/share/netplay/server/party providers | registries + two `re.vocab` points | common lifecycle/version/diagnostics; some registries are invisible to the loader | Standardize, do not replace |
-| Behavior provider | recipes loader/package providers, library metadata/import/install, Proton compatibility, DRG integration | typed points or keyed registries; recipes is provider-driven | shared ordering/eligibility/version/conflict rules for the remaining families | Standardized where a second implementer exists; no generic hook |
-| Policy/observer | launch gates, content plan gates, diagnostics, presence | host-owned workflows, unused `IEvents` | no public seam; high abuse potential | Add only with an owner and consent |
+| Value contribution | game cards, subject kinds, sources, account/share/netplay/server/party providers | registries + two `re.vocab` points | common lifecycle/version/diagnostics; some registries invisible to loader | Standardize, do not replace |
+| Behavior provider | recipes loaders/sources, library metadata/import/install, Proton compatibility, DRG integration | typed points/keyed registries; recipes provider-driven | shared ordering/eligibility/conflict for remaining families | Standardize where a second implementer exists; no generic hook |
+| Policy/observer | launch gates, content gates, diagnostics, presence | host workflows; `IEvents` unused | no public seam; abuse potential | Add only with owner and consent |
 
-The platform should not grow one generic hook API. It should grow **two reusable provider shapes**:
+Recipes: `LoaderFamily`/`ILoaderFamilyProvider` and `IPackageSourceProvider`/`IPackageSource` are
+compiled providers; `RecipesModule` resolves both registries from `ModuleServices` and builds
+`PackVocabulary`; `Re.Tool.EcosystemSync` constructs first-party providers explicitly; first-party
+providers are ordinary modules (`loaders`, `thunderstore`). No `IExtensionPoint<T>` for these yet
+(no generator-visible provider). Other candidates: DRG integration (done), recipes loaders (done,
+FR-0135), library metadata/import chains (after Ring 1, keyed/ordered), Proton compatibility
+(single-slot owned by consumer), content catalog providers (per-game, defer), account/share/
+netplay/server/party (keyed registry lifecycle), launch/content gates/observers (defer, no owner),
+library runtime packaging (defer, no external consumer).
 
-1. **Single-slot provider** — `Cardinality.One`, explicit conflict, used by DRG integration and
-   compatibility runtimes.
-2. **Keyed provider chain** — lookup by key (`game id`, `loader primitive`, `provider id`), ordered,
-   with eligibility (platform/game version/contract version) and verdicts. This is what recipes
-   loader families, metadata providers, import scanners, netplay, server browsers and game cards
-   actually are.
+## Ring summaries
 
-The five bespoke registries (`AccountProviderRegistry`, `ShareGameRegistry`,
-`NetplayGameRegistry`, `ServerBrowserRegistry`, `PartyInviteRegistry`, and the dynamic command/
-game-status providers) should converge on the same keyed-provider contract or at least the same
-rules: first/priority winner, duplicate verdict, eligibility, remove/disable, diagnostics. Adding a
-new `IExtensionPoint<T>` for each would create a sixth convention.
+- **Ring 0 (done):** `ModuleTestHost` accepts several modules with per-module `ModuleServices`
+  forks; `DrgModuleFixture` composes a second provider module; `DrgCrossModuleLoaderTests` copies
+  shipping `drg`/`drg-mint` into two module roots; fork-direction tests include earlier module's
+  captured fork not seeing later provider.
+- **Ring 1 (done DRG):** `IExtensionPoint<T>.Status`/`Verdicts` distinguish absent/conflicted/
+  denied/misconfigured; `IActivationContext.TryExtensionPoint<T>`; duplicate point declaration
+  fails later plugin; dynamic contribution to `Cardinality.One` refused `Conflicted`. Provider
+  states: absent → plain pak/no checks; one ready → patched pak + runtime; two/Fail → refuse;
+  wrong contract/denied/throws → typed refusal/status; disabled → rebuild plain/remove owned
+  runtime; owner inactive → refuse/status. `DrgAssetEdit.Apply` remains `Action<string>`
+  first-party pilot; declarative DTO not required yet.
+- **Ring 2 (done):** `ModuleOrigin` on `AddPlugin` (module id, manifest version, schema,
+  generation), `ContributionStatus` carries module id/version/broker contribution id, loaded
+  module origin exposed; contract version stayed 3 (additive approvals/locks).
+- **Ring 3 (dependency path done):** `requires: [{id, range, optional}]` schema 4; normalized
+  ordering; signature v4 appends per normalized dependency; `provides`/`sharedAssemblies`/
+  `kind: library` cut; `library.metadata`/`import` own ordered points with built-ins as
+  contributions (contract version stayed 3).
 
-### Recipes: providers own families and package sources
+## Production seam map
 
-Recipes is now the platform-wide provider example, not an exception:
+| Module | Seam | State |
+|---|---|---|
+| `accounts.microsoft`, `accounts.elyby` | `AddAccountProvider` → `AccountProviderRegistry` | registry sufficient; loader dedupe/apply |
+| `dev` | product commands/static inspection | no point |
+| `discord` | observer over `IPlayStats`/`PartyInviteRegistry` | no point; observer deferred |
+| `library` | `IGameStatusRegistry` consumer, one read model | registry sufficient |
+| `library.local` | owns `library/compatibility@1`; exports `ILibraryRecipeAuthority` | point owner |
+| `library.metadata` | owns `library/metadata@1`; built-ins contributions | point owner + consumer |
+| `library.import` | owns `library/import@1`; built-ins contributions | point owner + consumer |
+| `library.install` | typed installer engine over authority | no point |
+| `netplay` | consumes `NetplayGameRegistry`; party source/joiner | registries sufficient |
+| `proton` | contributes `library/compatibility@1` | point provider |
+| `recipes` | resolves `LoaderFamilyRegistry`/`PackageSourceRegistry`; providers publish | provider modules + keyed registries; no broker point |
+| `steam` | `IGameStatusProvider` registry; live catalog source | registry sufficient |
+| DRG / DrgMint | owns/contributes `drg/integration@1` | point owner + provider |
 
-- `Re.GameFamilies.Loaders` defines `LoaderFamily` and `ILoaderFamilyProvider`; the first-party
-  providers live in `Re.Module.Loaders` (BepInEx 5, BepInEx 6, recursive MelonLoader). A descriptor
-  owns the primitive, family, profile shape, preloader, roots, log/config facts, config seed and
-  archive mapper. A consumer never switches on the family name.
-- `Re.GameFamilies.Content` defines `IPackageSourceProvider`, `IPackageSource` and
-  `PackageSourceRegistry`; the Thunderstore implementation lives in `Re.Module.Thunderstore`.
-  Search, exact versions, dependency resolution, verified downloads, catalog and the content-id
-  prefix are descriptor/source facts, not Recipes constants.
-- `RecipesModule` resolves both registries from `ModuleServices` and builds a `PackVocabulary`.
-  Pack validation, runtime, diagnostics, verify, content, share and commands read the vocabulary.
-  A missing provider produces a diagnostic; effectful operations are refused while cards remain
-  inspectable. The pack format still carries only data and stable strings
-  (`bepinex-thunderstore/v1`, `thunderstore.source`, `thunderstore:Namespace/Name`), never an
-  install-rule language.
-- `Re.Tool.EcosystemSync` constructs the first-party providers explicitly
-  (`FirstPartyLoaderFamilies`, the Thunderstore descriptor) and uses the same registry/descriptor
-  types. It no longer imports Recipes internals or a closed static family list.
-- A first-party provider module is an ordinary extension module: `loaders` and `thunderstore`
-  publish their registries, and `recipes` declares `after: ["loaders", "thunderstore"]`. A pack
-  whose source or family is not registered stays visible and gets a provider-specific reason.
+A module with one implementation (dev, discord) gets no point. Host registries remain right for
+value contributions; a point lives next to the consuming code, with contract/id in `Re.Product` so
+consumers do not depend on the provider implementation.
 
-The remaining boundary is deliberate: a new family still supplies compiled install/allowlist
-rules, and the pack schema is not widened into scripts or install-rule JSON. A third-party family
-does not need a new Recipes branch; it needs a provider module and a pack using its primitive.
+### Keyed provider registries and lifecycle
 
-### Other platform candidates, ranked
+`ProviderRegistry<TKey,TProvider>` supports duplicate policy (`Reject`, `FirstWins`, `Replace`) with
+`ProviderConflict` diagnostics, stable priority/declaration order, monotonic revision/change event,
+`ProviderRegistration` handles removing only their entry, owner-scoped/identity-checked removal for
+stale generations, and provider snapshotting/withdrawal for live lifecycle.
 
-| Candidate | Second implementer exists? | Shape | When |
-|---|---|---|---|
-| DRG integration | yes (`drg-mint`); currently broken | single-slot | Ring 0/1 now |
-| Recipes loader families | done: BepInEx/MelonLoader providers, Thunderstore source provider | compiled descriptor + keyed package source | implemented; FR-0135 |
-| Library metadata providers | yes (steam/igdb/steamgriddb already switch) | keyed/ordered chain | after Ring 1; small contract |
-| Library import scanners | yes (8 scanners in one array) | keyed/ordered chain | after Ring 1; medium |
-| Proton compatibility | yes (one provider; possible third-party runtimes) | single-slot owned by the consumer (`library.local`) | with broker lifecycle |
-| Content catalog providers | no shared contract; each game implements `IContentGame` | per-game provider chain, not global | defer |
-| Account/share/netplay/server/party | already registries | standardize on keyed provider rules | lifecycle work |
-| Launch/content gates, observers | no owner yet | gate/observer per owner | defer; no generic API |
-| Library runtime packaging | no external consumer | contract pack + host allowlist | defer |
+## Cut list
 
-The key platform conclusion stands: **recipes needed compiled provider contracts plus a generator
-that can see them**, not an `IExtensionPoint<T>` in the abstract. That path now exists; metadata/
-import use a smaller keyed chain, and DRG uses a single-slot point. Treating all three as one
-`IExtensionPoint<T>` would still hide the real cost and produce dead points.
-
-## 5. Ring 0 — composition fidelity (done)
-
-The handoff is late-bound. `DrgMintPlugin.Configure` contributes `IDrgIntegrationProvider` to
-`drg/integration@1`; `DrgProductPlugin` declares the point and binds a `DrgIntegrationSlot` during
-activation; `DrgIntegrator` reads the slot's `TryGetSingle`, never a service bag.
-
-The test host now reproduces production:
-
-- `ModuleTestHost` accepts several modules and registers each against a `ModuleServices` fork,
-  absorbing after successful registration like `LauncherModuleLoader`;
-- `DrgModuleFixture` composes a second test-provider module instead of pre-seeding the service;
-- `DrgCrossModuleLoaderTests` copies the shipping `drg` and `drg-mint` outputs into two module
-  directories, runs `LauncherModuleLoader.Load` + `PluginHost.BuildAsync`, and asserts the provider
-  reached the DRG slot;
-- `ModuleTestHostTests` pins both fork directions, including that an earlier module's captured fork
-  is not backfilled.
-
-Acceptance is covered by `ModsApplyWithAProviderInstallsItsRuntimeFile` and
-`ModsApplyWithoutProviderBuildsAPlainPak`. The P1 lifecycle work below now also withdraws exports
-and command declarations when the plugin leaves the active set.
-
-## 6. Ring 1 — one extension point pilot on DRG (done)
-
-Owner: `DrgProductPlugin`, because `IModuleBuilder` has no `DefineExtensionPoint`. `DrgModule`
-creates a `DrgIntegrationSlot`; the owner declares the point in `Configure` and binds it in
-`ActivateAsync` via `IActivationContext.TryExtensionPoint`; `DeactivateAsync` unbinds. `DrgMint`
-contributes statically from its plugin. The additive ABI members are in the approved `Re.Abi`
-surface and `contracts.lock.json`.
-
-Point:
-
-```text
-id: drg/integration@1
-policy: Cardinality.One, Ordering.Priority, OnConflict.Fail,
-        MinimumTrust.Unsigned, WireMode.InProcessOnly
-```
-
-`Unsigned` is deliberate: the documented `drg-mint` package is unsigned. If the team requires
-`Signed`, the packaging script must fail without a key and the README must say so; tests must use
-the same trust mode as production.
-
-Host additions (additive, not a `ModuleContract.Version` bump; implemented):
-
-- `IExtensionPoint<T>.Status` and `Verdicts` so absent ≠ conflicted ≠ denied ≠ misconfigured;
-- `IActivationContext.TryExtensionPoint<T>`;
-- duplicate point declaration fails the later plugin;
-- dynamic contributions to `Cardinality.One` are refused with a `Conflicted` verdict.
-
-`ContributionStatus` metadata (module id, manifest version, broker-assigned contribution id,
-reason code) is implemented in Ring 2: the broker now receives `ModuleOrigin` at registration.
-
-DRG-specific correctness (implemented):
-
-- Each public operation takes one `DrgIntegrationSnapshot`; status carries it to launch, so a
-  status read and the following launch cannot mix providers.
-- A throwing provider yields a `Misconfigured` snapshot/refusal, not a broken read-only status.
-- The build digest and marker include provider id + version + runtime cache key.
-- Conflict is not absence: two providers produce `drg.provider-conflict` and no plain pak.
-- `RuntimeFileName` is confined, provider `Files` are normalized, `LaunchArguments` use the exact
-  allowlist, and runtime ownership is a byte digest, not the contributor predicate.
-- `DrgAssetEdit.Apply` remains `Action<string>` for the first-party pilot; a declarative DTO is
-  required before publishing this as a third-party contract.
-
-State table:
-
-| Provider state | Point | Apply | Play | Status | Files |
-|---|---|---|---|---|---|
-| Absent | 0 honored | plain pak | no provider checks | "no external provider" | no runtime |
-| One ready | 1 honored | patched pak + runtime | args added; runtime required | provider present | managed |
-| Two providers, `Fail` | 0 honored, both `Conflicted` | refuse | refuse | warning + verdicts | unchanged |
-| Wrong contract | 0 honored, `Misconfigured` | refuse | refuse | update hint | unchanged |
-| Denied by trust | 0 honored, `DeniedByTrust` | refuse | refuse | named source/trust | unchanged |
-| Disabled | 0 honored | rebuild plain; remove owned runtime | no args; refuse if stale owned pak | warning | reconciled on apply |
-| Provider throws | snapshot `Misconfigured` | fail before commit | refuse | warning, no throw | unchanged |
-| Owner inactive | point may exist | refuse "owner inactive" | refuse | warning | unchanged |
-
-## 7. Ring 2 — additive host API (baselines, no contract bump) — done
-
-- `ModuleOrigin` on `PluginHost.AddPlugin`: module id, manifest version, schema, generation id,
-  snapshot path, verification. Exposed on `IActivationContext` and recorded on the per-module
-  `ModuleServices` fork. The loader supplies it from `LoadedModule`; the assembly is never asked
-  to declare its own origin.
-- `ContributionStatus` now carries `ModuleId`, `ModuleVersion`, a broker-assigned `ContributionId`
-  and a stable `ReasonCode`; the host fills them from the registered origin and every refusal path
-  uses one helper.
-- `LoadedModule.Origin` and `LauncherModuleSet.OriginOf(plugin)` expose the same provenance to
-  composition roots; `ModuleTestHost` passes a synthetic test origin.
-- `ModuleContract.Version` stays 3. The `Re.Abi` approval and both `contracts.lock.json` records
-  were regenerated deliberately.
-
-## 8. Ring 3 — schema 4 `requires` and signature v4 — dependency path done
-
-- `requires: [{ id, range, optional }]` is schema 4. `ModuleManifest.Requirements()` normalizes it
-  with legacy `after`/`afterOptional` into one sorted dependency list. The loader's `Order` checks
-  an installed version against the range, refuses a required mismatch, and lets an optional mismatch
-  order without skipping the dependent. `ModuleTrustAudit`, `ModuleRegistryChecker`, removal checks
-  and `SignatureDeclarations` use the same list.
-- Signature version 4 appends one `requires` line per normalized dependency after the game lines;
-  pinned trust requires v4. A v3 signature is refused because a `requires` range could otherwise be
-  changed after signing. The package writer now signs v4.
-- `ModuleContract.Version` stays 3. Manifest schema 4 is separate from the assembly contract.
-- `provides`, `sharedAssemblies` and `kind: library` remain cut: no consumer and no host/registry
-  policy. Do not let a module self-declare shared identity; the host allowlist and file digests
-  remain authoritative.
-- `library.metadata` and `library.import` now expose ordered points because their built-ins were
-  already multiple implementations behind a closed switch. `library.install` remains closed: its
-  typed recipe steps are data/effects with one engine, not a provider set, and no second engine
-  exists. Do not add a point for it merely to make every module symmetric.
-
-## 8.1 Production seam map after this slice
-
-Every first-party non-game module has one of three states: it owns a typed point, it consumes a
-host registry, or it has no multiple-implementation seam and deliberately has no point.
-
-| Module | Seam | State | Guard |
-|---|---|---|---|
-| `accounts.microsoft`, `accounts.elyby` | `AddAccountProvider` → host `AccountProviderRegistry` | registry sufficient | loader dedupe/apply; account tests |
-| `dev` | product commands and static module inspection | no point | schema 1–4 compatibility, audit policy tests |
-| `discord` | observer over `IPlayStats` and `PartyInviteRegistry` | no point; observer is deferred | service tests |
-| `library` | `IGameStatusRegistry` consumer, one read model | registry sufficient | catalog cache revision test |
-| `library.local` | owns `library/compatibility@1`; exports `ILibraryRecipeAuthority` | point owner | `LibraryCompatibilityPointTests` |
-| `library.metadata` | owns `library/metadata@1`; built-ins are contributions | point owner + consumer | `LibraryMetadataPointTests` |
-| `library.import` | owns `library/import@1`; nine built-ins are contributions | point owner + consumer | `LibraryImportPointTests` |
-| `library.install` | typed installer engine over `ILibraryRecipeAuthority` | no point; single engine | install lifecycle and game-conflict tests |
-| `netplay` | consumes `NetplayGameRegistry`; contributes party source/joiner live | registries sufficient | `NetplayPartyRegistrationTests` |
-| `proton` | contributes `library/compatibility@1` | point provider | `LibraryCompatibilityPointTests` |
-| `recipes` | resolves `LoaderFamilyRegistry` and `PackageSourceRegistry`; `loaders`/`thunderstore` publish them; generator selects providers | provider modules + keyed registries; no broker point | `ProviderContractTests` |
-| `steam` | `IGameStatusProvider` registry; one live catalog source | registry sufficient | `SteamLiveCatalogTests` |
-| DRG / DrgMint | owns/contributes `drg/integration@1` | point owner + provider | DRG cross-module tests |
-
-Rules from this map:
-
-- A module that owns a command surface but has one implementation (dev, discord) does not get a
-  point. A provider contract needs a second implementer and a consumer, not symmetry.
-- Host registries remain the right seam for value contributions (accounts, game cards, netplay,
-  party). They already carry key lookup, duplicate handling, ordering and removal.
-- A point lives next to the code that consumes it. The contract and id live in `Re.Product`, so a
-  provider never references the owner module.
-
-
-## 8.2 Keyed provider registries and lifecycle
-
-`Re.Product.ProviderRegistry<TKey,TProvider>` is the one keyed set behind the host registries:
-
-- duplicate policy (`Reject`, `FirstWins`, `Replace`) with `ProviderConflict` diagnostics;
-- stable priority/declaration order and a monotonic revision/change event;
-- `ProviderRegistration` handles that remove exactly their own entry;
-- owner-scoped removal and identity-checked removal for stale generations.
-
-Migrated registries: `AccountProviderRegistry`, `ShareGameRegistry`, `NetplayGameRegistry`,
-`ServerBrowserRegistry`, `PartyInviteRegistry`, and the internals of `GameStatusRegistry`.
-The legacy `Register`/`Add`/`AddSource`/`AddJoiner` methods remain void for source and binary
-compatibility; `RegisterWithOwner`, `AddWithOwner`, `AddSourceWithOwner` and `AddJoinerWithOwner`
-return the handles the composition tracks.
-
-`LauncherModuleSet.Track` runs cleanups in reverse order when a generation unloads. The loader
-tracks netplay/server/party additions and game-status additions by reference; the composition
-tracks account/share handles after the load succeeds. A stale handle or an old generation cannot
-remove a replacement provider with the same id.
-
-## 9. Cut list
-
-- `kind: library`.
-- `provides` and `sharedAssemblies` as manifest fields.
-- `ContributionMeta.ContractVersion`, `Policy.Owner`, `Policy.Stability`, and a point change
-  signal with no consumer.
-- Generic gate/observer/decorator APIs; keep the table as design guidance only.
-- Runtime hot-reload/disable UI; restart is honest until registry removal and cascade exist.
+- `kind: library`; `provides` and `sharedAssemblies` manifest fields.
+- `ContributionMeta.ContractVersion`, `Policy.Owner`, `Policy.Stability` and point change history.
+- Generic gate/observer/decorator APIs (table is design guidance only).
+- Runtime hot-reload/disable UI; restart is honest until registry removal/cascade exist.
 - `Re.Module.Library.Runtime` split and `Re.GameFamilies.*` packaging.
-- Any `ModuleContract.Version` bump without a breaking change that requires it.
+- Any `ModuleContract.Version` bump without a breaking change requiring it.
 
-## 10. Stop/go gates
+## Gates and open decisions
 
-**Ring 0 gate: met.** `DrgCrossModuleLoaderTests` composes the shipping modules through the real
-loader; `ModsApplyWithAProviderInstallsItsRuntimeFile` and `ModsApplyWithoutProviderBuildsAPlainPak`
-cover both outputs; `ModuleTestHostTests` proves the per-module fork.
-
-**Ring 1 gate: met for DRG.** `BrokerTests` covers duplicate-point, conflict, status and dynamic
-single-slot refusal; `TwoProvidersRefuseApplyInsteadOfBuildingAPlainPak` proves no plain-pak
-fallback; `DrgProviderSecurityTests` covers the runtime/pak/launch guards.
-
-**Ring 3 dependency gate: met.** `requires` is parsed, normalized, order-checked and bound by
-signature v4; pinned tests refuse v3 and a changed range. **Stop `kind: library`, `provides` and
-`sharedAssemblies`** until a real second consumer exists and a host/registry-owned policy plus
-approval/lock migration is scheduled as one coordinated change.
-
-## 11. Open decisions
-
-1. **Resolved:** the point pilot shipped first because it is the durable seam; the service fork is
-   no longer used for the provider.
-2. **Resolved for the pilot:** `drg-mint` is unsigned and the point's minimum is `Unsigned`. Sign
-   before any public registry release.
-3. **Open:** keep `Action<string>` for the trusted first-party provider, or replace it with a
-   declarative edit DTO before publishing the contract? Recommendation: declarative for anything
-   published.
-4. **Resolved:** schema 4 `requires` and signature v4 are implemented; the narrower dependency
-   path does not need `kind: library` or `provides`.
-5. **Open, deferred:** NuGet contract pack or loader-owned shared allowlist? Recommendation:
-   loader-owned allowlist plus signed file digests; no manifest self-declaration.
-6. **Resolved:** `ModuleContract.Version` is 4; only a breaking contract change that requires it
-   justifies another bump.
+- Ring 0 gate met (`DrgCrossModuleLoaderTests` via real loader/fixture; no pre-seeded bag).
+- Ring 1 gate met for DRG (`BrokerTests` duplicate/conflict/status/dynamic; provider-security and apply/play refusal tests).
+- Ring 3 dependency gate met (`requires` parsed/normalized/order-checked/bound; legacy schema refused).
+- Open: whether `library.metadata`/`import` need point ids beyond keyed registries; cache/refresh
+  policy for provider observations; third-party provider lifecycle/withdrawal in the UI; whether
+  account/share/netplay need a shared keyed-registry base; whether to invest in a generic schema
+  generator now (seeded by ContractGen) before a second implementer exists.
 
 ## Evidence index
 
-- Loader/order: `rook/src/Re.Modules/LauncherModuleLoader.cs:434-950`, `:1269-1360`,
-  `:1428-1571`.
-- Host lifecycle/exports: `rook/src/Re.Host/PluginHost.cs:278-340`, `:533-749`.
-- Extension contract: `rook-core/src/Re.Abi/ExtensionPoints.cs`,
-  `rook-core/src/Re.Abi/Lifecycle.cs`, `rook-core/src/Re.Abi/Trust.cs`.
-- Module contract: `rook/src/Re.Module.Contracts/ModuleContracts.cs:150-303`.
-- Registries: `rook/src/Re.LauncherHost/LauncherHost.cs` (`CreateModuleServices`).
-- DRG/DrgMint: `rook-games/games/drg/src/Re.Eco.Drg/DrgIntegrationPoint.cs`,
-  `DrgIntegrationProvider.cs`, `DrgIntegrator.cs`, `Re.Module.Drg/DrgIntegrationSlot.cs`,
-  `Re.Module.Drg/DrgProductPlugin.cs`, `Re.Module.DrgMint/DrgMintPlugin.cs`, both `module.json` files.
-- Guards: `rook-games/games/drg/tests/Re.Module.Drg.Tests/DrgCrossModuleLoaderTests.cs`,
-  `DrgModuleHostTests.cs`, `rook-games/games/drg/tests/Re.Eco.Drg.Tests/DrgProviderSecurityTests.cs`,
-  `rook/tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs`,
-  `rook/tests/Re.Host.Tests/BrokerTests.cs`.
-- Prior research: `research/nexus-vortex/*`, `research/launcher-landscape-2026-12.md`.
+Loader/order: `rook/src/Re.Modules/LauncherModuleLoader.cs`; host lifecycle/exports:
+`rook/src/Re.Host/PluginHost.cs`; extension contract: `rook-core/src/Re.Abi/ExtensionPoints.cs`;
+module contract: `rook/src/Re.Module.Contracts/ModuleContracts.cs`; registries:
+`rook/src/Re.LauncherHost/LauncherHost.cs`; DRG/DrgMint:
+`rook-games/games/drg/src/Re.Eco.Drg/DrgIntegrationPoint.cs`; guards:
+`rook-games/games/drg/tests/Re.Module.Drg.Tests/DrgCrossModuleLoaderTests.cs`; provider
+tests: `ProviderContractTests`; prior research: `research/nexus-vortex/*`,
+`research/launcher-landscape-2026-12.md`.

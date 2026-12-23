@@ -46,6 +46,13 @@ public sealed partial class ApplicationApi
             if (card.UnavailableReason is { } reason)
                 diagnostics.Add(reason);
         }
+        IReadOnlyList<ModuleSurface> surfaces = [];
+        if (request.IncludeSurfaces)
+        {
+            var surfaceResult = await ReadSurfacesAsync(ct).ConfigureAwait(false);
+            surfaces = surfaceResult.Surfaces;
+            diagnostics.AddRange(surfaceResult.Diagnostics);
+        }
         return new OverviewSnapshot(
             cards,
             accounts,
@@ -56,6 +63,7 @@ public sealed partial class ApplicationApi
             ApiRedaction.RedactDiagnostics(diagnostics))
         {
             DaemonEpoch = snapshot.DaemonEpoch,
+            Surfaces = surfaces,
         };
     }
 
@@ -203,6 +211,7 @@ public sealed partial class ApplicationApi
             next,
             unavailable)
         {
+            Branding = status.Branding,
             CatalogGeneration = snapshot.CatalogGeneration,
             StateRevision = snapshot.Revision,
             DaemonEpoch = snapshot.DaemonEpoch,

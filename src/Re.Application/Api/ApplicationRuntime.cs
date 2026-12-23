@@ -16,6 +16,11 @@ public sealed record ApplicationApiDependencies
     /// <summary>The live game status registry; always required.</summary>
     public required IGameStatusRegistry Games { get; set; }
 
+    /// <summary>The host-owned module surface registry. Missing means no module supplies a
+    /// surface: overview returns an empty surface list and surface edits fail closed with
+    /// <c>api.capability-unavailable</c>.</summary>
+    public IModuleSurfaceRegistry? Surfaces { get; set; }
+
     /// <summary>The canonical game target registry.</summary>
     public IGameTargetRegistry? Targets { get; set; }
 
@@ -133,6 +138,10 @@ internal interface IApplicationModuleDispatcher
     /// <summary>Fails closed unless the contribution is host-trusted or a trusted in-process
     /// module; sandboxed and unknown contributions are refused without running any code.</summary>
     void Authorize(object contribution, string operation);
+
+    /// <summary>Resolves the admitted module id that owns a contribution after
+    /// <see cref="Authorize"/> accepted it; null means host-trusted.</summary>
+    string? ModuleIdOf(object contribution);
 
     Task<T> DispatchAsync<T>(
         object contribution,
@@ -402,7 +411,7 @@ public sealed class ApplicationRuntime
 }
 
 /// <summary>Implements the typed application API over existing registries, workflows and services.</summary>
-public sealed partial class ApplicationApi : IApplicationApi
+public sealed partial class ApplicationApi : IApplicationApi, ISurfaceApi
 {
     private readonly ApplicationApiDependencies _deps;
     private readonly StateHub _state;

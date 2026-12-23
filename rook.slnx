@@ -8,6 +8,12 @@
     <Project Path="apps/desktop/Respect.Avalonia.UI.Gallery/Respect.Avalonia.UI.Gallery.csproj" />
     <Project Path="apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj" />
     <Project Path="apps/desktop/Rook.Desktop.Core.Tests/Rook.Desktop.Core.Tests.csproj" />
+    <Project Path="apps/desktop/Rook.Desktop.Sdk/Rook.Desktop.Sdk.csproj" />
+    <Project Path="apps/desktop/Rook.Desktop.Play/Rook.Desktop.Play.csproj" />
+    <Project Path="apps/desktop/Rook.Desktop.Library/Rook.Desktop.Library.csproj" />
+    <Project Path="apps/desktop/Rook.Desktop.Discover/Rook.Desktop.Discover.csproj" />
+    <Project Path="apps/desktop/Examples/Sample.Controls/Sample.Controls.csproj" />
+    <Project Path="apps/desktop/Examples/Sample.Shelf/Desktop/Sample.Shelf.Desktop.csproj" />
     <Project Path="apps/desktop/Rook.Desktop.App/Rook.Desktop.App.csproj" />
     <Project Path="apps/desktop/Rook.Desktop.Gallery/Rook.Desktop.Gallery.csproj" />
     <Project Path="apps/desktop/Rook.Desktop.TestSupport/Rook.Desktop.TestSupport.csproj" />

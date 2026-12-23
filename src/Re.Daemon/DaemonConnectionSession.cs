@@ -329,8 +329,9 @@ internal sealed class DaemonConnectionSession
                     ["actual"] = request.ModuleContractVersion ?? string.Empty,
                 });
         }
+        var advertised = _server.AdvertisedCapabilities;
         var unsupported = DaemonHandshake.UnsupportedCapabilities(
-            DaemonProcess.Capabilities, request.RequiredCapabilities);
+            advertised, request.RequiredCapabilities);
         if (unsupported != DaemonCapabilities.None)
         {
             return new ApiError(
@@ -339,7 +340,7 @@ internal sealed class DaemonConnectionSession
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["required"] = request.RequiredCapabilities.ToString(),
-                    ["server"] = DaemonProcess.Capabilities.ToString(),
+                    ["server"] = advertised.ToString(),
                     ["unsupported"] = unsupported.ToString(),
                 });
         }
@@ -508,6 +509,48 @@ internal sealed class DaemonConnectionSession
             return;
         }
         var call = ((ParsedDaemonCall)body).Call;
+        if (call is PlanSurfaceInstallCall or InstallSurfacePackageCall)
+        {
+            var surfaceRequest = call is PlanSurfaceInstallCall planCall
+                ? planCall.Request
+                : ((InstallSurfacePackageCall)call).Request;
+            if (_helloResponse is null
+                || !DaemonHandshake.OffersFeature(
+                    _helloResponse,
+                    DaemonCapabilities.SurfaceInstall,
+                    DaemonHandshake.SurfaceInstallApiMinor))
+            {
+                EnqueueErrorFrame(
+                    header.CorrelationId,
+                    new ApiError(
+                        DaemonErrorCodes.CapabilityUnsupported,
+                        "The connection did not negotiate surface package installation.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["capability"] = DaemonCapabilities.SurfaceInstall.ToString(),
+                        }));
+                return;
+            }
+            if (surfaceRequest.Remove
+                && !DaemonHandshake.OffersFeature(
+                    _helloResponse,
+                    DaemonCapabilities.SurfaceRemove,
+                    DaemonHandshake.SurfaceRemovalApiMinor))
+            {
+                EnqueueErrorFrame(
+                    header.CorrelationId,
+                    new ApiError(
+                        DaemonErrorCodes.CapabilityUnsupported,
+                        "The connection did not negotiate explicit surface package removal.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["capability"] = DaemonCapabilities.SurfaceRemove.ToString(),
+                            ["negotiatedApiMinor"] = _helloResponse.NegotiatedApiMinor
+                                .ToString(CultureInfo.InvariantCulture),
+                        }));
+                return;
+            }
+        }
         if (IsSessionShuttingDown)
         {
             EnqueueErrorFrame(

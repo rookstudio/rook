@@ -160,13 +160,14 @@ public sealed class HandshakeAndAuthTests
         await fixture.StartServerAsync();
         var token = RawDaemonClient.ReadToken(fixture.EndpointPaths);
 
-        var ahead = RawDaemonClient.DefaultHello(token, apiMinor: 5);
+        var clientMinor = ApplicationApiVersion.Minor - 1;
+        var ahead = RawDaemonClient.DefaultHello(token, apiMinor: clientMinor);
         await using (var raw = await RawDaemonClient.ConnectAsync(fixture.EndpointPaths, ahead)
                          .WaitAsync(Timeout))
         {
             raw.HelloError.Should().BeNull();
             raw.Hello.Should().NotBeNull();
-            raw.Hello!.NegotiatedApiMinor.Should().Be(ApplicationApiVersion.Minor);
+            raw.Hello!.NegotiatedApiMinor.Should().Be(clientMinor);
             raw.Hello.ApiMinor.Should().Be(ApplicationApiVersion.Minor);
         }
 

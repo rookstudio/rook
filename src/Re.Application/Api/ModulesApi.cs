@@ -19,8 +19,13 @@ public sealed partial class ApplicationApi
                 .ReadModulesAsync(request.IncludeHealth, token)
                 .ConfigureAwait(false);
             var state = Snapshot();
+            var items = observation.Modules
+                .Select(module => module.DesktopView is null
+                    ? module
+                    : module with { DesktopView = null })
+                .ToArray();
             var page = ApiPaging.Slice(
-                observation.Modules,
+                items,
                 request.Page,
                 EffectPlanner.Fingerprint(
                     "modules", request.IncludeHealth ? "health" : "status"),

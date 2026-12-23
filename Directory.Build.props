@@ -15,5 +15,6 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RookModulesRoot Condition="'$(RookModulesRoot)' == ''">$(MSBuildThisFileDirectory)..\rook-modules</RookModulesRoot>
   </PropertyGroup>
 </Project>

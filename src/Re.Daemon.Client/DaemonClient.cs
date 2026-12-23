@@ -7,12 +7,13 @@ using Re.Product.Api;
 
 namespace Re.Daemon.Client;
 
-/// <summary>Typed daemon client implementing <see cref="IApplicationApi"/> and
-/// <see cref="IDaemonControl"/> over one lazily opened multiplexed connection. Domain refusals
-/// surface as the sealed <see cref="ApiException"/> with their stable error codes; transport
-/// failures map to <see cref="DaemonErrorCodes"/> values. Operation starts generate one
+/// <summary>Typed daemon client implementing <see cref="IApplicationApi"/>,
+/// <see cref="ISurfaceApi"/> and <see cref="IDaemonControl"/> over one lazily opened multiplexed
+/// connection. Domain refusals surface as the sealed <see cref="ApiException"/> with their
+/// stable error codes; transport failures map to <see cref="DaemonErrorCodes"/> values.
+/// Operation starts generate one
 /// idempotency key per logical call and reuse it on retries.</summary>
-public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsyncDisposable
+public sealed partial class DaemonClient : IApplicationApi, ISurfaceApi, ISurfaceInstallApi, IDaemonControl, IAsyncDisposable
 {
     private readonly DaemonClientOptions _options;
     private readonly DaemonConnectionManager _manager;
@@ -89,6 +90,41 @@ public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsy
             new GetGameCall(gameId), retryable: true, _options.CallTimeout, ct)
             .ConfigureAwait(false);
         return reply.Value;
+    }
+
+    /// <inheritdoc />
+    public async Task<ModuleSurface> EditSurfaceAsync(
+        SurfaceEdit edit, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        var reply = await CallAsync<SurfaceReply>(
+            new EditSurfaceCall(edit), retryable: false, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Value;
+    }
+
+    /// <inheritdoc />
+    public async Task<EffectPlanView> PlanSurfaceInstallAsync(
+        SurfaceInstallRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var reply = await CallAsync<EffectPlanReply>(
+            new PlanSurfaceInstallCall(request), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Plan;
+    }
+
+    /// <inheritdoc />
+    public Task<OperationHandle<bool>> InstallSurfacePackageAsync(
+        SurfaceInstallRequest request,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(consent);
+        return StartOperationAsync<bool>(
+            key => new InstallSurfacePackageCall(request, consent, key), idempotencyKey, ct);
     }
 
     /// <inheritdoc />

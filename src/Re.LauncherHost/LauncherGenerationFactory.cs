@@ -435,6 +435,7 @@ internal static class LauncherGenerationFactory
         return new ApplicationApiDependencies
         {
             Games = games,
+            Surfaces = services.Find<IModuleSurfaceRegistry>(),
             Targets = services.Find<IGameTargetRegistry>(),
             Checkpoints = services.Find<IGameTargetCheckpoints>(),
             Stats = services.Find<IPlayStats>(),

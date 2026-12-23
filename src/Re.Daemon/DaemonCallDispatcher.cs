@@ -157,8 +157,25 @@ internal sealed class DaemonCallDispatcher
         switch (call)
         {
             case GetOverviewCall query:
-                return Reply(new OverviewReply(
-                    await api.GetOverviewAsync(query.Query, ct).ConfigureAwait(false)));
+                {
+                    var overview = await api.GetOverviewAsync(query.Query, ct)
+                        .ConfigureAwait(false);
+                    return Reply(new OverviewReply(overview.Surfaces.Count == 0
+                        ? overview
+                        : overview with
+                        {
+                            Surfaces = overview.Surfaces
+                                .Select(ApiRedaction.Redact)
+                                .ToArray(),
+                        }));
+                }
+            case EditSurfaceCall edit:
+                return Reply(new SurfaceReply(
+                    await EditSurfaceAsync(api, edit.Edit, ct).ConfigureAwait(false)));
+            case PlanSurfaceInstallCall planInstall:
+                return Reply(new EffectPlanReply(
+                    await PlanSurfaceInstallAsync(api, planInstall.Request, ct)
+                        .ConfigureAwait(false)));
             case GetGameCall game:
                 return Reply(new GameReply(
                     await api.GetGameAsync(game.GameId, ct).ConfigureAwait(false)));
@@ -392,6 +409,11 @@ internal sealed class DaemonCallDispatcher
                     api.InstallModuleAsync(
                         start.Request, start.Consent, start.IdempotencyKey, ct), ct)
                     .ConfigureAwait(false);
+            case InstallSurfacePackageCall start:
+                return await StartedAsync(
+                    StartSurfaceInstallAsync(
+                        api, start.Request, start.Consent, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
             case GrantModuleUnsandboxedCall start:
                 return await StartedAsync(
                     api.GrantModuleUnsandboxedAsync(
@@ -413,6 +435,56 @@ internal sealed class DaemonCallDispatcher
                     })));
         }
     }
+
+    private static async Task<ModuleSurface> EditSurfaceAsync(
+        IApplicationApi api, SurfaceEdit edit, CancellationToken ct)
+    {
+        if (api is not ISurfaceApi surfaces)
+        {
+            throw SurfaceInstallUnavailable(
+                "Surface editing is not provided by this daemon generation.",
+                "surfaces");
+        }
+        var updated = await surfaces.EditSurfaceAsync(edit, ct).ConfigureAwait(false);
+        return ApiRedaction.Redact(updated);
+    }
+
+    private static async Task<EffectPlanView> PlanSurfaceInstallAsync(
+        IApplicationApi api, SurfaceInstallRequest request, CancellationToken ct)
+    {
+        if (api is not ISurfaceInstallApi installs)
+        {
+            throw SurfaceInstallUnavailable(
+                "Surface package installation is not provided by this daemon generation.",
+                "surfaceInstall");
+        }
+        return await installs.PlanSurfaceInstallAsync(request, ct).ConfigureAwait(false);
+    }
+
+    private static Task<OperationHandle<bool>> StartSurfaceInstallAsync(
+        IApplicationApi api,
+        SurfaceInstallRequest request,
+        ConsentGrant consent,
+        string idempotencyKey,
+        CancellationToken ct)
+    {
+        if (api is not ISurfaceInstallApi installs)
+        {
+            throw SurfaceInstallUnavailable(
+                "Surface package installation is not provided by this daemon generation.",
+                "surfaceInstall");
+        }
+        return installs.InstallSurfacePackageAsync(request, consent, idempotencyKey, ct);
+    }
+
+    private static ApiException SurfaceInstallUnavailable(string message, string capability) =>
+        new(DaemonServerErrors.Bound(new ApiError(
+            ApiErrorCodes.CapabilityUnavailable,
+            message,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["capability"] = capability,
+            })));
 
     private IApplicationApi CurrentApi()
     {

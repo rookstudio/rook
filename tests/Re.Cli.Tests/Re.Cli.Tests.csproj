@@ -10,6 +10,9 @@
     <Using Include="Re.Product" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Remove="SurfaceModuleFixture\**\*.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Cli\Re.Cli.csproj" />
     <ProjectReference Include="..\..\src\Re.Cli.App\Re.Cli.App.csproj" />
     <ProjectReference Include="..\..\src\Re.LauncherHost\Re.LauncherHost.csproj" />
@@ -21,6 +24,7 @@
     <ProjectReference Include="..\..\samples\Re.Sample.Managed\Re.Sample.Managed.csproj" />
     <ProjectReference Include="..\..\samples\Re.Sample.ExternalModule\Re.Sample.ExternalModule.csproj" />
     <ProjectReference Include="..\..\samples\Re.Sample.Game\Re.Sample.Game.csproj" />
+    <ProjectReference Include="SurfaceModuleFixture\Re.Cli.Tests.SurfaceModuleFixture.csproj" />
     <ProjectReference Include="..\Re.Sandbox.Guest.Tests\FixtureModule\Re.Sandbox.Guest.Fixture.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Testing\Re.Testing.csproj" />
   </ItemGroup>

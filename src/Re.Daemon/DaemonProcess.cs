@@ -124,7 +124,31 @@ internal sealed class DaemonProcess
         | DaemonCapabilities.Drain
         | DaemonCapabilities.ScheduledOperations
         | DaemonCapabilities.ModuleOperations
-        | DaemonCapabilities.Diagnostics;
+        | DaemonCapabilities.Diagnostics
+        | DaemonCapabilities.Surfaces
+        | DaemonCapabilities.SurfaceInstall
+        | DaemonCapabilities.SurfaceRemove;
+
+    internal DaemonCapabilities AdvertisedCapabilities =>
+        SupportsSurfaceInstall()
+            ? Capabilities
+            : Capabilities & ~(DaemonCapabilities.SurfaceInstall
+                | DaemonCapabilities.SurfaceRemove);
+
+    private bool SupportsSurfaceInstall()
+    {
+        if (_launcher is null)
+            return false;
+        try
+        {
+            return _launcher.Generations.Current.SupportsSurfaceInstall;
+        }
+        catch (Exception exception) when (
+            exception is InvalidOperationException or ObjectDisposedException)
+        {
+            return false;
+        }
+    }
 
     internal void MarkDraining() => Volatile.Write(ref _draining, 1);
 
@@ -296,7 +320,7 @@ internal sealed class DaemonProcess
             identity.CatalogDigest,
             identity.TrustMode,
             identity.StateRevision,
-            Capabilities,
+            AdvertisedCapabilities,
             DaemonLimits.MaxFrameBytes,
             _options.EventHistoryLimit,
             _options.RetainedOperationLimit,
@@ -330,7 +354,7 @@ internal sealed class DaemonProcess
             ActiveConnections,
             ActiveStreams,
             IsDraining || identity.GenerationDraining,
-            Capabilities,
+            AdvertisedCapabilities,
             DaemonLimits.MaxFrameBytes,
             _options.EventHistoryLimit,
             _options.RetainedOperationLimit,

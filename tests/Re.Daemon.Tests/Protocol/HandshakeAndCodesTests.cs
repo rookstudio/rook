@@ -46,6 +46,9 @@ public sealed class HandshakeAndCodesTests
         ((uint)DaemonCapabilities.ScheduledOperations).Should().Be(1024);
         ((uint)DaemonCapabilities.ModuleOperations).Should().Be(2048);
         ((uint)DaemonCapabilities.Diagnostics).Should().Be(4096);
+        ((uint)DaemonCapabilities.Surfaces).Should().Be(8192);
+        ((uint)DaemonCapabilities.SurfaceInstall).Should().Be(16384);
+        ((uint)DaemonCapabilities.SurfaceRemove).Should().Be(32768);
 
         var server = DaemonCapabilities.Queries | DaemonCapabilities.Operations;
         DaemonHandshake.SatisfiesCapabilities(server, DaemonCapabilities.Queries)
@@ -62,6 +65,54 @@ public sealed class HandshakeAndCodesTests
         DaemonHandshake.UnsupportedCapabilities(
                 server, (DaemonCapabilities)(1u << 31))
             .Should().Be((DaemonCapabilities)(1u << 31));
+
+        var response = ProtocolTestData.HelloResponse();
+        var preview = response with
+        {
+            Capabilities = response.Capabilities | DaemonCapabilities.SurfaceInstall,
+            NegotiatedApiMinor = DaemonHandshake.SurfaceInstallApiMinor,
+        };
+        DaemonHandshake.OffersFeature(
+                preview,
+                DaemonCapabilities.SurfaceInstall,
+                DaemonHandshake.SurfaceInstallApiMinor)
+            .Should().BeTrue();
+        DaemonHandshake.OffersFeature(
+                preview with { NegotiatedApiMinor = DaemonHandshake.SurfaceInstallApiMinor - 1 },
+                DaemonCapabilities.SurfaceInstall,
+                DaemonHandshake.SurfaceInstallApiMinor)
+            .Should().BeFalse();
+        DaemonHandshake.OffersFeature(
+                response,
+                DaemonCapabilities.SurfaceInstall,
+                DaemonHandshake.SurfaceInstallApiMinor)
+            .Should().BeFalse();
+
+        var removal = response with
+        {
+            Capabilities = response.Capabilities
+                | DaemonCapabilities.SurfaceInstall
+                | DaemonCapabilities.SurfaceRemove,
+            NegotiatedApiMinor = DaemonHandshake.SurfaceRemovalApiMinor,
+        };
+        DaemonHandshake.OffersFeature(
+                removal,
+                DaemonCapabilities.SurfaceRemove,
+                DaemonHandshake.SurfaceRemovalApiMinor)
+            .Should().BeTrue();
+        DaemonHandshake.OffersFeature(
+                removal with
+                {
+                    NegotiatedApiMinor = DaemonHandshake.SurfaceRemovalApiMinor - 1,
+                },
+                DaemonCapabilities.SurfaceRemove,
+                DaemonHandshake.SurfaceRemovalApiMinor)
+            .Should().BeFalse();
+        DaemonHandshake.OffersFeature(
+                preview,
+                DaemonCapabilities.SurfaceRemove,
+                DaemonHandshake.SurfaceRemovalApiMinor)
+            .Should().BeFalse();
     }
 
     [Fact]

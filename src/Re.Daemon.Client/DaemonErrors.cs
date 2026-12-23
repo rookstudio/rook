@@ -49,6 +49,11 @@ internal static class DaemonErrors
         IReadOnlyDictionary<string, string>? details = null) =>
         From(new ApiError(DaemonErrorCodes.RestartRequired, message, details));
 
+    internal static ApiException CapabilityUnsupported(
+        string message,
+        IReadOnlyDictionary<string, string>? details = null) =>
+        From(new ApiError(DaemonErrorCodes.CapabilityUnsupported, message, details));
+
     internal static ApiException ReloadRequired(
         string message,
         IReadOnlyDictionary<string, string>? details = null) =>

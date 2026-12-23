@@ -11,6 +11,7 @@ internal static class ModulePackagingPolicy
 {
     private static readonly HashSet<string> PlatformContracts = new(StringComparer.Ordinal)
     {
+        "Avalonia",
         "Re.Abi",
         "Re.Accounts",
         "Re.Application",
@@ -29,6 +30,8 @@ internal static class ModulePackagingPolicy
 
     private static readonly string[] PlatformPrefixes =
     [
+        "Avalonia.",
+        "Rook.Desktop.",
         "Re.Contracts.",
         "Respect.",
         "Spectre.",

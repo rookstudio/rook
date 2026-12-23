@@ -3,6 +3,8 @@ using System.Text;
 using FluentAssertions;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
+using Re.Daemon.Tests.Protocol;
+using Re.Product;
 using Re.Product.Api;
 
 namespace Re.Daemon.Tests.Client;
@@ -188,18 +190,117 @@ public sealed class HandshakeTests
     }
 
     [Fact]
+    public async Task Optional_surface_install_refusal_leaves_old_daemon_data_surfaces_usable()
+    {
+        await using var daemon = new TestDaemon
+        {
+            Capabilities = DaemonCapabilities.Queries | DaemonCapabilities.Surfaces,
+        };
+        var surface = ProtocolTestData.Surface();
+        var overview = new OverviewSnapshot(
+            [],
+            null,
+            null,
+            "catalog-1",
+            1,
+            ClientTestData.At,
+            [])
+        {
+            Surfaces = [surface],
+        };
+        daemon.CallHandler = (connection, call, correlation, ct) =>
+            call is GetOverviewCall
+                ? connection.SendReplyAsync(correlation, new OverviewReply(overview), ct)
+                : Task.CompletedTask;
+        await using var client = daemon.CreateClient();
+        var request = new SurfaceInstallRequest(
+            surface.Id, surface.Sections[0].Items[0].Id, new string('b', 128));
+        ISurfaceInstallApi installApi = client;
+
+        var snapshot = await client.GetOverviewAsync(
+            new OverviewQuery(IncludeAccounts: false, IncludeStats: false)
+            {
+                IncludeSurfaces = true,
+            }).WaitAsync(Timeout);
+        snapshot.Surfaces.Should().ContainSingle(item => item.Id == surface.Id);
+
+        var planError = await ClientTestData.CaptureApiExceptionAsync(
+            () => installApi.PlanSurfaceInstallAsync(request).WaitAsync(Timeout));
+        planError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        var installError = await ClientTestData.CaptureApiExceptionAsync(
+            () => installApi.InstallSurfacePackageAsync(
+                request, WriteGrant, "key-old-daemon").WaitAsync(Timeout));
+        installError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        daemon.Calls.Should().ContainSingle(call => call is GetOverviewCall);
+    }
+
+    [Fact]
+    public async Task Removal_is_refused_before_sending_to_daemon_without_remove_capability()
+    {
+        await using var daemon = new TestDaemon
+        {
+            Capabilities = DaemonCapabilities.Queries
+                | DaemonCapabilities.Plans
+                | DaemonCapabilities.Surfaces
+                | DaemonCapabilities.SurfaceInstall,
+            ApiMinor = DaemonHandshake.SurfaceRemovalApiMinor - 1,
+        };
+        var surface = ProtocolTestData.Surface();
+        var itemId = surface.Sections[0].Items[0].Id;
+        var revision = new string('b', 128);
+        var plan = new EffectPlanView(
+            "surface.install:planned",
+            "hash",
+            CanApply: true,
+            [new Effect(EffectKind.Write, $"surface:{surface.Id}/item:{itemId}")],
+            [EffectKind.Write],
+            []);
+        daemon.CallHandler = (connection, call, correlation, ct) =>
+            call is PlanSurfaceInstallCall planCall && !planCall.Request.Remove
+                ? connection.SendReplyAsync(correlation, new EffectPlanReply(plan), ct)
+                : Task.CompletedTask;
+        await using var client = daemon.CreateClient();
+        ISurfaceInstallApi installApi = client;
+        var installRequest = new SurfaceInstallRequest(surface.Id, itemId, revision);
+        var removeRequest = installRequest with { Remove = true };
+
+        var installPlan = await installApi.PlanSurfaceInstallAsync(installRequest).WaitAsync(Timeout);
+        installPlan.Should().BeEquivalentTo(plan);
+
+        var planError = await ClientTestData.CaptureApiExceptionAsync(
+            () => installApi.PlanSurfaceInstallAsync(removeRequest).WaitAsync(Timeout));
+        planError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        planError.Error.Details.Should().ContainKey("capability").WhoseValue
+            .Should().Be(nameof(DaemonCapabilities.SurfaceRemove));
+
+        var deleteGrant = new ConsentGrant(Granted: [EffectKind.Delete]);
+        var installError = await ClientTestData.CaptureApiExceptionAsync(
+            () => installApi.InstallSurfacePackageAsync(
+                removeRequest, deleteGrant, "key-remove-old-daemon").WaitAsync(Timeout));
+        installError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        installError.Error.Details.Should().ContainKey("capability").WhoseValue
+            .Should().Be(nameof(DaemonCapabilities.SurfaceRemove));
+
+        daemon.Calls.Should().ContainSingle(call =>
+            call is PlanSurfaceInstallCall
+            && !((PlanSurfaceInstallCall)call).Request.Remove);
+    }
+
+    [Fact]
     public async Task Handshake_rejects_unexpected_minor_negotiation()
     {
         await using var daemon = new TestDaemon();
+        var invalidMinor = ApplicationApiVersion.Minor + 1;
         daemon.HelloResponseFactory = hello =>
-            daemon.BuildHelloResponse(hello) with { NegotiatedApiMinor = 7 };
+            daemon.BuildHelloResponse(hello) with { NegotiatedApiMinor = invalidMinor };
         await using var client = daemon.CreateClient();
 
         var error = await ClientTestData.CaptureApiExceptionAsync(
             () => client.GetSettingsAsync().WaitAsync(Timeout));
 
         error.Error.Code.Should().Be(DaemonErrorCodes.ProtocolMismatch);
-        error.Error.Details.Should().ContainKey("actual").WhoseValue.Should().Be("7");
+        error.Error.Details.Should().ContainKey("actual").WhoseValue.Should().Be(
+            invalidMinor.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Fact]

@@ -3,9 +3,9 @@ using Re.Product.Api;
 
 namespace Re.Daemon.Protocol;
 
-/// <summary>Closed client-to-server call union. Every <see cref="IApplicationApi"/> method and
-/// daemon control call maps to exactly one derived record; the JSON discriminator is
-/// <c>type</c>.</summary>
+/// <summary>Closed client-to-server call union. Every <see cref="IApplicationApi"/>,
+/// <see cref="ISurfaceApi"/> and <see cref="ISurfaceInstallApi"/> method plus each daemon
+/// control call maps to exactly one derived record; the JSON discriminator is <c>type</c>.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 // Queries, plans and single-step calls.
 [JsonDerivedType(typeof(GetOverviewCall), "get-overview")]
@@ -41,6 +41,8 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(QueryAccountsCall), "query-accounts")]
 [JsonDerivedType(typeof(QueryAccountBindingsCall), "query-account-bindings")]
 [JsonDerivedType(typeof(SetAccountBindingCall), "set-account-binding")]
+[JsonDerivedType(typeof(EditSurfaceCall), "edit-surface")]
+[JsonDerivedType(typeof(PlanSurfaceInstallCall), "plan-surface-install")]
 [JsonDerivedType(typeof(QueryOperationsCall), "query-operations")]
 [JsonDerivedType(typeof(GetOperationCall), "get-operation")]
 [JsonDerivedType(typeof(CancelOperationCall), "cancel-operation")]
@@ -77,6 +79,7 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(RefreshAccountCall), "refresh-account")]
 [JsonDerivedType(typeof(RemoveAccountCall), "remove-account")]
 [JsonDerivedType(typeof(InstallModuleCall), "install-module")]
+[JsonDerivedType(typeof(InstallSurfacePackageCall), "install-surface-package")]
 [JsonDerivedType(typeof(GrantModuleUnsandboxedCall), "grant-module-unsandboxed")]
 [JsonDerivedType(typeof(RevokeModuleUnsandboxedCall), "revoke-module-unsandboxed")]
 // Outcome read and stream opens.
@@ -195,6 +198,14 @@ public sealed record SetContentUpdatePolicyCall(
 
 /// <summary>Plans one managed content update.</summary>
 public sealed record PlanContentUpdateCall([property: JsonRequired] ContentUpdatePlanQuery Query) : DaemonCall;
+
+/// <summary>Applies one typed surface edit through the owning provider.</summary>
+public sealed record EditSurfaceCall(
+    [property: JsonRequired] SurfaceEdit Edit) : DaemonCall;
+
+/// <summary>Plans one reviewed package install from a surface offer.</summary>
+public sealed record PlanSurfaceInstallCall(
+    [property: JsonRequired] SurfaceInstallRequest Request) : DaemonCall;
 
 /// <summary>Reads non-secret accounts and providers.</summary>
 public sealed record QueryAccountsCall(AccountsQuery? Query) : DaemonCall;
@@ -371,6 +382,12 @@ public sealed record PlanModuleInstallCall(
 /// <summary>Starts a typed module install operation after explicit consent.</summary>
 public sealed record InstallModuleCall(
     [property: JsonRequired] ModuleInstallRequest Request,
+    [property: JsonRequired] ConsentGrant Consent,
+    [property: JsonRequired] string IdempotencyKey) : DaemonCall;
+
+/// <summary>Starts one reviewed surface package install operation after explicit consent.</summary>
+public sealed record InstallSurfacePackageCall(
+    [property: JsonRequired] SurfaceInstallRequest Request,
     [property: JsonRequired] ConsentGrant Consent,
     [property: JsonRequired] string IdempotencyKey) : DaemonCall;
 

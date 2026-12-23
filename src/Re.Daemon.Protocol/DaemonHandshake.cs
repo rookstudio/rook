@@ -50,6 +50,16 @@ public enum DaemonCapabilities : uint
 
     /// <summary>Read-only typed instance diagnostics and bounded log tail reads.</summary>
     Diagnostics = 4096,
+
+    /// <summary>Module-supplied overview surfaces and typed surface edit dispatch.</summary>
+    Surfaces = 8192,
+
+    /// <summary>Optional surface package install planning and operation dispatch.</summary>
+    SurfaceInstall = 16384,
+
+    /// <summary>Optional explicit surface package removal planning and dispatch; a removal can
+    /// never be interpreted by a daemon that only knows installation.</summary>
+    SurfaceRemove = 32768,
 }
 
 /// <summary>First client frame on every connection: token proof, versions, client identity,
@@ -117,6 +127,13 @@ public static class DaemonHandshake
 {
     /// <summary>Length of a hex-encoded 256-bit handshake nonce.</summary>
     public const int NonceHexLength = 64;
+
+    /// <summary>First API minor that carries optional surface package installation.</summary>
+    public const int SurfaceInstallApiMinor = 7;
+
+    /// <summary>First API minor that carries explicit surface package removal and package
+    /// target/release/update metadata.</summary>
+    public const int SurfaceRemovalApiMinor = 8;
 
     private const string ClientProofDomain = "rook-daemon-client-v1\n";
     private const string ServerProofDomain = "rook-daemon-server-v1\n";
@@ -189,6 +206,19 @@ public static class DaemonHandshake
         ArgumentOutOfRangeException.ThrowIfNegative(clientMinor);
         ArgumentOutOfRangeException.ThrowIfNegative(serverMinor);
         return Math.Min(clientMinor, serverMinor);
+    }
+
+    /// <summary>Whether a successful handshake negotiated one optional feature: the server
+    /// advertises the capability bit and the negotiated minor is at least the introducing minor.</summary>
+    public static bool OffersFeature(
+        HelloResponse response,
+        DaemonCapabilities feature,
+        int introducedApiMinor)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentOutOfRangeException.ThrowIfNegative(introducedApiMinor);
+        return response.NegotiatedApiMinor >= introducedApiMinor
+            && (response.Capabilities & feature) == feature;
     }
 
     /// <summary>Whether the server capability mask covers every required bit.</summary>

@@ -19,7 +19,11 @@ public sealed class OverviewAndGamesApiTests
     [Fact]
     public async Task Overview_returns_typed_cards_with_state_stamp_and_no_argv_fields()
     {
-        var game = new ApiFakeGame(ApiFixtures.Status());
+        var game = new ApiFakeGame(ApiFixtures.Status() with
+        {
+            Image = new(ImageRole.Generic, "/art/cover.png"),
+            Branding = new() { Logo = new(ImageRole.Emblem, "/art/title.png"), Lettering = "block" },
+        });
         var runtime = ApiFixtures.Runtime([game]);
         var snapshot = await runtime.Api.GetOverviewAsync();
 
@@ -38,6 +42,10 @@ public sealed class OverviewAndGamesApiTests
         card.Instances.Should().ContainSingle(instance => instance.Id == "main");
         card.Stats.Should().BeNull();
         var json = JsonSerializer.Serialize(card, ApplicationApiJsonContext.Default.GameCard);
+        var received = JsonSerializer.Deserialize(json, ApplicationApiJsonContext.Default.GameCard)!;
+        received.Image!.Source.Should().Be("/art/cover.png");
+        received.Branding!.Logo!.Source.Should().Be("/art/title.png");
+        received.Branding.Lettering.Should().Be("block");
         json.Should().NotContain("nextCommand").And.NotContain("\"steps\":[{\"label\":\"Setup\",\"done\":true,\"command\"");
         json.Should().NotContain("presentation").And.NotContain("fields");
     }
@@ -394,6 +402,12 @@ public sealed class OverviewAndGamesApiTests
         var status = ApiFixtures.Status() with
         {
             Instances = instances,
+            Branding = new()
+            {
+                Logo = new(ImageRole.Emblem, "token: logo-secret"),
+                Backdrop = new(ImageRole.Generic, "/art/bg.png") { Caption = "token: caption-secret" },
+                Lettering = "token: lettering-secret",
+            },
             SelectedIdentity = new LauncherIdentityView(
                 "account", "acc-1", "password=\"identity secret\""),
             InstallEvidence = new LauncherGameInstallEvidence(
@@ -430,6 +444,9 @@ public sealed class OverviewAndGamesApiTests
         var json = JsonSerializer.Serialize(
             snapshot, ApplicationApiJsonContext.Default.OverviewSnapshot);
         json.Should().NotContain("nested-secret-key")
+            .And.NotContain("logo-secret")
+            .And.NotContain("caption-secret")
+            .And.NotContain("lettering-secret")
             .And.NotContain("nested-secret-note")
             .And.NotContain("nested env secret")
             .And.NotContain("env-secret")

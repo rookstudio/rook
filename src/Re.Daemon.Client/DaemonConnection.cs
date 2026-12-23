@@ -203,6 +203,7 @@ internal sealed class DaemonConnection : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(call);
         ct.ThrowIfCancellationRequested();
+        EnsureCallSupported(call);
         var pending = new PendingCall();
         uint correlationId;
         lock (_gate)
@@ -714,6 +715,43 @@ internal sealed class DaemonConnection : IAsyncDisposable
             call.Fail(error);
         foreach (var slot in streams)
             slot.Fail(error);
+    }
+
+    private void EnsureCallSupported(DaemonCall call)
+    {
+        if (call is not (PlanSurfaceInstallCall or InstallSurfacePackageCall))
+            return;
+        var request = call is PlanSurfaceInstallCall planCall
+            ? planCall.Request
+            : ((InstallSurfacePackageCall)call).Request;
+        EnsureSurfaceFeature(
+            DaemonCapabilities.SurfaceInstall,
+            DaemonHandshake.SurfaceInstallApiMinor,
+            "surface package installation");
+        if (request.Remove)
+        {
+            EnsureSurfaceFeature(
+                DaemonCapabilities.SurfaceRemove,
+                DaemonHandshake.SurfaceRemovalApiMinor,
+                "explicit surface package removal");
+        }
+    }
+
+    private void EnsureSurfaceFeature(
+        DaemonCapabilities feature,
+        int introducedApiMinor,
+        string description)
+    {
+        if (DaemonHandshake.OffersFeature(_hello, feature, introducedApiMinor))
+            return;
+        throw DaemonErrors.CapabilityUnsupported(
+            $"The daemon did not negotiate {description}.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["capability"] = feature.ToString(),
+                ["negotiatedApiMinor"] =
+                    _hello.NegotiatedApiMinor.ToString(CultureInfo.InvariantCulture),
+            });
     }
 
     private void ThrowIfFaultedLocked()

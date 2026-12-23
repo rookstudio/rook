@@ -31,6 +31,11 @@ internal sealed record ModuleInventoryModule(
     IReadOnlyList<ModuleGameContribution> Games)
 {
     internal string? Error { get; init; }
+
+    /// <summary>Validated desktop companion evidence from the loaded in-process generation, or
+    /// null when the package is unsigned, guest-placed, revoked, duplicated or otherwise not
+    /// authorized for a desktop view. Never persisted into the passive snapshot.</summary>
+    internal ModuleDesktopCompanion? DesktopCompanion { get; init; }
 }
 
 /// <summary>Audit observations captured when the catalog generation was projected. A passive
@@ -475,6 +480,8 @@ internal static class ModuleInventoryProjection
                 descriptor.Games)
             {
                 Error = null,
+                DesktopCompanion = DesktopCompanionFor(
+                    descriptor, loaded, modules, revocations),
             });
         }
         inventory.Sort((left, right) => StringComparer.Ordinal.Compare(left.Id, right.Id));
@@ -513,6 +520,34 @@ internal static class ModuleInventoryProjection
                 trustStore.Path,
                 trustStore.Records),
             ModuleManagementOperations.TrustWarning);
+    }
+
+    private static ModuleDesktopCompanion? DesktopCompanionFor(
+        ModuleDescriptor descriptor,
+        LoadedModule? loaded,
+        LauncherModuleSet modules,
+        ModuleRevocationList? revocations)
+    {
+        if (loaded is null
+            || loaded.Guest
+            || loaded.Verification != ModuleVerification.Signed
+            || !string.Equals(loaded.Module.Id, descriptor.Id, StringComparison.Ordinal)
+            || !string.Equals(loaded.GenerationId, modules.GenerationId, StringComparison.Ordinal)
+            || !string.Equals(loaded.Execution, ModuleExecution.InProcess, StringComparison.Ordinal)
+            || loaded.DesktopCompanion is not { } companion
+            || string.IsNullOrWhiteSpace(loaded.SignerId)
+            || !string.Equals(companion.Signer, loaded.SignerId, StringComparison.Ordinal)
+            || !string.Equals(loaded.ManifestVersion, descriptor.Version, StringComparison.Ordinal)
+            || !string.Equals(loaded.ManifestAssembly, descriptor.Assembly, StringComparison.Ordinal)
+            || !string.Equals(loaded.ManifestEntry, descriptor.Entry, StringComparison.Ordinal)
+            || !string.Equals(loaded.ManifestKind, descriptor.Kind, StringComparison.Ordinal)
+            || !ModuleExecution.IsKnown(descriptor.Execution)
+            || descriptor.MinHostApi > ModuleContract.Version
+            || !ModulePlatforms.Supports(descriptor.Platforms)
+            || revocations?.Match(
+                descriptor.Id, descriptor.Version, loaded.ManifestSha256) is not null)
+            return null;
+        return companion;
     }
 
     private static string ResolveRoot(

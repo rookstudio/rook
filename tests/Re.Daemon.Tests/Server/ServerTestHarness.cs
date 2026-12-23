@@ -36,16 +36,20 @@ internal sealed class ServerFixture : IAsyncDisposable
         ProductPaths paths,
         HostRuntime runtime,
         ServerFixtureGame game,
-        ComponentStoreCapturePlugin componentStoreCapture)
+        ComponentStoreCapturePlugin componentStoreCapture,
+        ServerFixtureSurfaceProvider surfaceProvider)
     {
         _root = root;
         Paths = paths;
         Runtime = runtime;
         Game = game;
         _componentStoreCapture = componentStoreCapture;
+        SurfaceProvider = surfaceProvider;
     }
 
     internal HostRuntime Runtime { get; }
+
+    internal ServerFixtureSurfaceProvider SurfaceProvider { get; }
 
     internal ProductPaths Paths { get; }
 
@@ -98,7 +102,13 @@ internal sealed class ServerFixture : IAsyncDisposable
             ?? throw new InvalidOperationException("The host runtime was not created.");
         var capture = new ComponentStoreCapturePlugin();
         runtime.Host.AddPlugin(ComponentStoreCapturePlugin.Id, capture, TrustLevel.Trusted);
-        return new ServerFixture(root, paths, runtime, new ServerFixtureGame(root), capture);
+        return new ServerFixture(
+            root,
+            paths,
+            runtime,
+            new ServerFixtureGame(root),
+            capture,
+            new ServerFixtureSurfaceProvider());
     }
 
     internal IStore ComponentStore =>
@@ -367,8 +377,201 @@ internal static class ServerFixtureGeneration
         var games = pending.Services.Find<IGameStatusRegistry>()
             ?? pending.Services.Require<IGameStatusRegistry>();
         games.Add(fixture.Game);
+        pending.Services.Find<IModuleSurfaceRegistry>()
+            ?.Register(fixture.SurfaceProvider);
         return pending;
     }
+}
+
+/// <summary>In-process host-trusted catalog provider used to roundtrip overview surfaces and
+/// typed surface edits through the real daemon transport.</summary>
+internal sealed class ServerFixtureSurfaceProvider : ISurfacePackageRemover
+{
+    internal const string SurfaceId = "library.catalog";
+    internal const string EntryId = "fixture:game";
+    internal const string InstallItemId = "item:game";
+    internal const string RelatedItemId = "item:game-tool";
+    internal const string PackageProvider = "fixture";
+    internal static readonly string PackageRevision = new('a', 128);
+
+    private ModuleSurface _surface = Create();
+    private int _installCount;
+    private int _removeCount;
+
+    internal int InstallCount => Volatile.Read(ref _installCount);
+
+    internal int RemoveCount => Volatile.Read(ref _removeCount);
+
+    public Task<ModuleSurface> ReadAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(_surface);
+    }
+
+    public Task<ModuleSurface> EditAsync(SurfaceEdit edit, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        ct.ThrowIfCancellationRequested();
+        if (!string.Equals(edit.SurfaceId, SurfaceId, StringComparison.Ordinal))
+        {
+            throw new SurfaceEditException(
+                SurfaceErrorCodes.SurfaceNotFound,
+                $"No fixture catalog owns '{edit.SurfaceId}'.");
+        }
+        if (edit.Kind != SurfaceEditKinds.SetFavorite)
+        {
+            throw new SurfaceEditException(
+                SurfaceErrorCodes.SurfaceEditUnsupported,
+                "The fixture catalog supports favorite edits only.");
+        }
+        var found = false;
+        var games = _surface.Catalog!.Games.Select(game =>
+        {
+            if (!string.Equals(game.Id, edit.ItemId, StringComparison.Ordinal))
+                return game;
+            found = true;
+            return game with { Favorite = edit.Value!.Value };
+        }).ToArray();
+        if (!found)
+        {
+            throw new SurfaceEditException(
+                SurfaceErrorCodes.SurfaceEditRejected,
+                "The fixture catalog has no matching entry.");
+        }
+        _surface = _surface with
+        {
+            Catalog = _surface.Catalog! with { Games = games },
+        };
+        return Task.FromResult(_surface);
+    }
+
+    public Task InstallAsync(
+        string itemId, string revision, Action<string> report, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(itemId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(revision);
+        ArgumentNullException.ThrowIfNull(report);
+        ct.ThrowIfCancellationRequested();
+        var current = Volatile.Read(ref _surface);
+        var item = current.Sections.SelectMany(section => section.Items)
+            .SingleOrDefault(candidate => string.Equals(candidate.Id, itemId, StringComparison.Ordinal));
+        if (item?.Package is null
+            || !string.Equals(item.Package.Revision, revision, StringComparison.Ordinal))
+        {
+            throw new SurfaceEditException(
+                SurfaceErrorCodes.SurfaceEditRejected,
+                "The fixture package offer no longer matches the requested revision.");
+        }
+        report("installing");
+        ct.ThrowIfCancellationRequested();
+        var updatedSections = current.Sections
+            .Select(section => section with
+            {
+                Items = section.Items
+                    .Select(candidate => string.Equals(candidate.Id, itemId, StringComparison.Ordinal)
+                        ? candidate with
+                        {
+                            Package = candidate.Package! with { Installed = true },
+                        }
+                        : candidate)
+                    .ToArray(),
+            })
+            .ToArray();
+        Volatile.Write(ref _surface, current with { Sections = updatedSections });
+        Interlocked.Increment(ref _installCount);
+        report("installed");
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveAsync(
+        string itemId, string revision, Action<string> report, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(itemId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(revision);
+        ArgumentNullException.ThrowIfNull(report);
+        ct.ThrowIfCancellationRequested();
+        var current = Volatile.Read(ref _surface);
+        var item = current.Sections.SelectMany(section => section.Items)
+            .SingleOrDefault(candidate => string.Equals(candidate.Id, itemId, StringComparison.Ordinal));
+        if (item?.Package is null
+            || !item.Package.Installed
+            || !item.Package.CanRemove
+            || !string.Equals(item.Package.Revision, revision, StringComparison.Ordinal))
+        {
+            throw new SurfaceEditException(
+                SurfaceErrorCodes.SurfaceEditRejected,
+                "The fixture package is no longer removable at the requested revision.");
+        }
+        report("removing");
+        ct.ThrowIfCancellationRequested();
+        var updatedSections = current.Sections
+            .Select(section => section with
+            {
+                Items = section.Items
+                    .Select(candidate => string.Equals(candidate.Id, itemId, StringComparison.Ordinal)
+                        ? candidate with
+                        {
+                            Package = candidate.Package! with { Installed = false },
+                        }
+                        : candidate)
+                    .ToArray(),
+            })
+            .ToArray();
+        Volatile.Write(ref _surface, current with { Sections = updatedSections });
+        Interlocked.Increment(ref _removeCount);
+        report("removed");
+        return Task.CompletedTask;
+    }
+
+    private static ModuleSurface Create() =>
+        new(
+            SurfaceId,
+            "Fixture Catalog",
+            [
+                new SurfaceSection(
+                    "shelf",
+                    "Shelf",
+                    [
+                        new SurfaceItem(
+                            InstallItemId,
+                            "Fixture Game",
+                            "Ready token=fixture-secret",
+                            ServerFixtureGame.GameIdValue)
+                        {
+                            Package = new SurfacePackage(
+                                "1.0.0",
+                                PackageProvider,
+                                "stable",
+                                "linux-x64",
+                                1024,
+                                PackageRevision,
+                                Compatible: true,
+                                Installed: false)
+                            {
+                                Target = "Rook",
+                                ReleaseTag = "v1.0.0",
+                                UpdateFrom = "0.9.0",
+                                CanRemove = true,
+                            },
+                            RelatedItemId = RelatedItemId,
+                        },
+                    ]),
+            ])
+        {
+            Catalog = new SurfaceCatalog(
+                [
+                    new SurfaceGame(
+                        EntryId,
+                        ServerFixtureGame.GameIdValue,
+                        "Fixture Game",
+                        Favorite: false,
+                        Hidden: false)
+                    {
+                        Aliases = ["legacy:fixture"],
+                    },
+                ],
+                [new SurfaceCollection("Favorites", [EntryId])]),
+        };
 }
 
 /// <summary>In-process fixture game covering status, target switch, content profile/search and

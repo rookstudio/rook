@@ -34,7 +34,7 @@ classify() {
         # match the Re.Module.* module pattern, so they must be listed before the module branch.
         Re.Abi|Re.Accounts|Re.Application|Re.Cli|Re.Cli.UiKit|Re.Host|Re.Kernel|\
         Re.Kernel.Contracts|Re.Modules|Re.Module.Contracts|Re.Module.Sdk|\
-        Re.Platform.Local|Re.Product|Re.Vocab.Core|\
+        Re.Platform.Local|Re.Product|Re.Vocab.Core|Rook.Desktop.*|Avalonia|Avalonia.*|\
         Re.Contracts.*|Respect.*|Spectre.*|Microsoft.Extensions.*|SkiaSharp|\
         Microsoft.Data.Sqlite|SQLitePCLRaw.*)
             printf 'platform-contract'
@@ -82,12 +82,19 @@ for module in "$publish_dir"/modules/*; do
     entries="$tmp.$module_count"
     : >"$entries"
     if [ "$strip" = true ]; then
-        for asset in libSkiaSharp.so libe_sqlite3.so; do
-            if [ -f "$module/$asset" ]; then
-                rm -f "$module/$asset"
+        # Portable publishes place native copies under runtimes/<rid>/native. Strip the
+        # same host assets there before signing, including their Windows/macOS names.
+        for asset in "$module"/{,runtimes/*/native/}{libSkiaSharp,libe_sqlite3,libAvaloniaNative,libHarfBuzzSharp}.{so,dylib,dll} \
+                     "$module"/{,runtimes/*/native/}{e_sqlite3,HarfBuzzSharp}.dll; do
+            if [ -f "$asset" ]; then
+                rm -f "$asset"
                 stripped=$((stripped + 1))
             fi
         done
+        if compgen -G "$module/runtimes/*/native/libSkiaSharp.*" >/dev/null; then
+            printf 'provenance: --strip left host Skia assets in %s\n' "$module" >&2
+            exit 1
+        fi
     fi
     for assembly in "$module"/*.dll; do
         [ -f "$assembly" ] || continue

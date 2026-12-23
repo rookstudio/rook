@@ -371,6 +371,16 @@ respect_gallery=apps/desktop/Respect.Avalonia.UI.Gallery
 [ "$(project_references "$respect_gallery/Respect.Avalonia.UI.Gallery.csproj")" = '../Respect.Avalonia.UI/Respect.Avalonia.UI.csproj' ] || \
     fail 'the controls gallery must consume only the standalone UI project'
 
+step 'desktop presentations compile independently of the application'
+for name in Rook.Desktop.Sdk Rook.Desktop.Play Rook.Desktop.Library Rook.Desktop.Discover; do
+    project="apps/desktop/$name/$name.csproj"
+    [ -f "$project" ] || fail "missing desktop project $project"
+    bad=$(project_references "$project" \
+        | grep -E 'Rook\.Desktop\.App|Re\.(Cli|LauncherHost|Application|Modules|Platform\.Local)' || true)
+    [ -z "$bad" ] || fail "$name must not depend on the shell or product implementation:
+$bad"
+done
+
 # Rook.Desktop.App uses Avalonia but stays a thin shell over Core: it may not
 # reach into the CLI, host, application implementation or retired toolchains.
 desktop_app_project=apps/desktop/Rook.Desktop.App/Rook.Desktop.App.csproj

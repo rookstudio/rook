@@ -64,6 +64,265 @@ public sealed class ApplicationApiRoundTripTests
     }
 
     [Fact]
+    public async Task Daemon_roundtrips_surface_overview_and_edit_with_redaction()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+        ISurfaceApi surfaceApi = client;
+
+        var compact = await client.GetOverviewAsync(
+            new OverviewQuery(IncludeAccounts: false, IncludeStats: false)).WaitAsync(Timeout);
+        compact.Surfaces.Should().BeEmpty();
+
+        var overview = await client.GetOverviewAsync(
+            new OverviewQuery(IncludeAccounts: false, IncludeStats: false)
+            {
+                IncludeSurfaces = true,
+            }).WaitAsync(Timeout);
+        var surface = overview.Surfaces.Should().ContainSingle(
+            item => item.Id == ServerFixtureSurfaceProvider.SurfaceId).Subject;
+        surface.Title.Should().Be("Fixture Catalog");
+        surface.Catalog!.Games.Should().ContainSingle(
+                game => game.Id == ServerFixtureSurfaceProvider.EntryId)
+            .Which.Favorite.Should().BeFalse();
+        surface.Sections[0].Items[0].Subtitle.Should()
+            .NotContain("fixture-secret").And.Contain("***");
+
+        var edit = new SurfaceEdit(
+            ServerFixtureSurfaceProvider.SurfaceId, SurfaceEditKinds.SetFavorite)
+        {
+            ItemId = ServerFixtureSurfaceProvider.EntryId,
+            Value = true,
+        };
+        var updated = await surfaceApi.EditSurfaceAsync(edit).WaitAsync(Timeout);
+        updated.Id.Should().Be(ServerFixtureSurfaceProvider.SurfaceId);
+        updated.Catalog!.Games.Should().ContainSingle(
+                game => game.Id == ServerFixtureSurfaceProvider.EntryId)
+            .Which.Favorite.Should().BeTrue();
+        updated.Sections[0].Items[0].Subtitle.Should().NotContain("fixture-secret");
+
+        var after = await client.GetOverviewAsync(
+            new OverviewQuery(IncludeAccounts: false, IncludeStats: false)
+            {
+                IncludeSurfaces = true,
+            }).WaitAsync(Timeout);
+        after.StateRevision.Should().BeGreaterThan(overview.StateRevision);
+        after.Surfaces.Should().ContainSingle(item =>
+                item.Id == ServerFixtureSurfaceProvider.SurfaceId)
+            .Which.Catalog!.Games.Should().ContainSingle(
+                game => game.Id == ServerFixtureSurfaceProvider.EntryId && game.Favorite);
+
+        var missing = await ClientTestData.CaptureApiExceptionAsync(
+            () => surfaceApi.EditSurfaceAsync(
+                new SurfaceEdit("fixture.missing", SurfaceEditKinds.Import)
+                {
+                    Favorites = [ServerFixtureSurfaceProvider.EntryId],
+                }).WaitAsync(Timeout));
+        missing.Error.Code.Should().Be(SurfaceErrorCodes.SurfaceNotFound);
+    }
+
+    [Fact]
+    public async Task Daemon_roundtrips_surface_install_plan_consent_and_bool_completion()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+        ISurfaceInstallApi installApi = client;
+        var request = new SurfaceInstallRequest(
+            ServerFixtureSurfaceProvider.SurfaceId,
+            ServerFixtureSurfaceProvider.InstallItemId,
+            ServerFixtureSurfaceProvider.PackageRevision);
+
+        var plan = await installApi.PlanSurfaceInstallAsync(request).WaitAsync(Timeout);
+        plan.CanApply.Should().BeTrue();
+        plan.RequiredGrants.Should().Contain(EffectKind.Write);
+        var consent = new ConsentGrant(plan.PlanId, plan.PlanHash, plan.RequiredGrants);
+        var handle = await installApi.InstallSurfacePackageAsync(
+            request, consent, "idem-surface-install").WaitAsync(Timeout);
+        var outcome = await handle.WaitAsync().WaitAsync(Timeout);
+        outcome.Status.Should().Be(OperationStatus.Succeeded);
+        outcome.Value.Should().BeTrue();
+        fixture.SurfaceProvider.InstallCount.Should().Be(1);
+        var readOutcome = await client.GetOperationOutcomeAsync<bool>(handle.OperationId)
+            .WaitAsync(Timeout);
+        readOutcome.Should().NotBeNull();
+        readOutcome!.Value.Should().BeTrue();
+
+        var overview = await client.GetOverviewAsync(
+            new OverviewQuery(IncludeAccounts: false, IncludeStats: false)
+            {
+                IncludeSurfaces = true,
+            }).WaitAsync(Timeout);
+        var item = overview.Surfaces.Should().ContainSingle(
+                surface => surface.Id == ServerFixtureSurfaceProvider.SurfaceId)
+            .Which.Sections.SelectMany(section => section.Items)
+            .Should().ContainSingle(candidate =>
+                candidate.Id == ServerFixtureSurfaceProvider.InstallItemId)
+            .Subject;
+        item.Package.Should().NotBeNull();
+        item.Package!.Installed.Should().BeTrue();
+        item.Package.Revision.Should().Be(ServerFixtureSurfaceProvider.PackageRevision);
+        item.Package.Target.Should().Be("Rook");
+        item.Package.ReleaseTag.Should().Be("v1.0.0");
+        item.Package.UpdateFrom.Should().Be("0.9.0");
+        item.Package.CanRemove.Should().BeTrue();
+        item.RelatedItemId.Should().Be(ServerFixtureSurfaceProvider.RelatedItemId);
+    }
+
+    [Fact]
+    public async Task Daemon_roundtrips_surface_remove_plan_delete_consent_and_completion()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+        ISurfaceInstallApi installApi = client;
+        var installRequest = new SurfaceInstallRequest(
+            ServerFixtureSurfaceProvider.SurfaceId,
+            ServerFixtureSurfaceProvider.InstallItemId,
+            ServerFixtureSurfaceProvider.PackageRevision);
+        var installPlan = await installApi.PlanSurfaceInstallAsync(installRequest).WaitAsync(Timeout);
+        var installHandle = await installApi.InstallSurfacePackageAsync(
+            installRequest,
+            new ConsentGrant(installPlan.PlanId, installPlan.PlanHash, installPlan.RequiredGrants),
+            "idem-surface-install-before-remove").WaitAsync(Timeout);
+        var installOutcome = await installHandle.WaitAsync().WaitAsync(Timeout);
+        installOutcome.Status.Should().Be(OperationStatus.Succeeded);
+        fixture.SurfaceProvider.InstallCount.Should().Be(1);
+
+        var removeRequest = installRequest with { Remove = true };
+        var plan = await installApi.PlanSurfaceInstallAsync(removeRequest).WaitAsync(Timeout);
+        plan.PlanId.Should().StartWith("surface.remove:");
+        plan.CanApply.Should().BeTrue();
+        plan.RequiredGrants.Should().BeEquivalentTo([EffectKind.Delete]);
+        var effect = plan.Effects.Should().ContainSingle().Which;
+        effect.Kind.Should().Be(EffectKind.Delete);
+        effect.Detail.Should().Contain("1.0.0").And.Contain("Rook");
+
+        var wrongConsent = await ClientTestData.CaptureApiExceptionAsync(
+            () => installApi.InstallSurfacePackageAsync(
+                removeRequest,
+                new ConsentGrant(
+                    plan.PlanId,
+                    plan.PlanHash,
+                    [EffectKind.Write, EffectKind.Network]),
+                "idem-surface-remove-wrong").WaitAsync(Timeout));
+        wrongConsent.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var handle = await installApi.InstallSurfacePackageAsync(
+            removeRequest,
+            new ConsentGrant(plan.PlanId, plan.PlanHash, plan.RequiredGrants),
+            "idem-surface-remove").WaitAsync(Timeout);
+        var outcome = await handle.WaitAsync().WaitAsync(Timeout);
+        outcome.Status.Should().Be(OperationStatus.Succeeded);
+        outcome.Value.Should().BeTrue();
+        fixture.SurfaceProvider.RemoveCount.Should().Be(1);
+        var readOutcome = await client.GetOperationOutcomeAsync<bool>(handle.OperationId)
+            .WaitAsync(Timeout);
+        readOutcome.Should().NotBeNull();
+        readOutcome!.Value.Should().BeTrue();
+
+        var overview = await client.GetOverviewAsync(
+            new OverviewQuery(IncludeAccounts: false, IncludeStats: false)
+            {
+                IncludeSurfaces = true,
+            }).WaitAsync(Timeout);
+        var item = overview.Surfaces.Should().ContainSingle(
+                surface => surface.Id == ServerFixtureSurfaceProvider.SurfaceId)
+            .Which.Sections.SelectMany(section => section.Items)
+            .Should().ContainSingle(candidate =>
+                candidate.Id == ServerFixtureSurfaceProvider.InstallItemId)
+            .Subject;
+        item.Package!.Installed.Should().BeFalse();
+        item.Package.Target.Should().Be("Rook");
+        item.Package.CanRemove.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Negotiated_minor_without_removal_refuses_surface_remove_without_installing()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        var token = RawDaemonClient.ReadToken(fixture.EndpointPaths);
+        await using var legacy = await RawDaemonClient.ConnectAsync(
+                fixture.EndpointPaths,
+                RawDaemonClient.DefaultHello(
+                    token, apiMinor: DaemonHandshake.SurfaceRemovalApiMinor - 1))
+            .WaitAsync(Timeout);
+        legacy.Hello.Should().NotBeNull();
+        legacy.Hello!.NegotiatedApiMinor.Should().Be(
+            DaemonHandshake.SurfaceRemovalApiMinor - 1);
+
+        var installRequest = new SurfaceInstallRequest(
+            ServerFixtureSurfaceProvider.SurfaceId,
+            ServerFixtureSurfaceProvider.InstallItemId,
+            ServerFixtureSurfaceProvider.PackageRevision);
+        var planReply = await legacy.CallAsync(
+                41,
+                new PlanSurfaceInstallCall(installRequest)).WaitAsync(Timeout);
+        planReply.Should().BeOfType<EffectPlanReply>();
+
+        var removeRequest = installRequest with { Remove = true };
+        var planError = await ClientTestData.CaptureApiExceptionAsync(
+            () => legacy.CallAsync(
+                42,
+                new PlanSurfaceInstallCall(removeRequest)).WaitAsync(Timeout));
+        planError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        planError.Error.Details.Should().ContainKey("capability").WhoseValue
+            .Should().Be(nameof(DaemonCapabilities.SurfaceRemove));
+
+        var removeConsent = new ConsentGrant(Granted: [EffectKind.Delete]);
+        var installError = await ClientTestData.CaptureApiExceptionAsync(
+            () => legacy.CallAsync(
+                43,
+                new InstallSurfacePackageCall(
+                    removeRequest, removeConsent, "idem-legacy-remove")).WaitAsync(Timeout));
+        installError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        fixture.SurfaceProvider.InstallCount.Should().Be(0);
+        fixture.SurfaceProvider.RemoveCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Old_client_negotiation_keeps_data_surfaces_but_refuses_surface_install()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        var token = RawDaemonClient.ReadToken(fixture.EndpointPaths);
+        await using var raw = await RawDaemonClient.ConnectAsync(
+                fixture.EndpointPaths,
+                RawDaemonClient.DefaultHello(
+                    token, apiMinor: DaemonHandshake.SurfaceInstallApiMinor - 1))
+            .WaitAsync(Timeout);
+        raw.Hello.Should().NotBeNull();
+        raw.Hello!.NegotiatedApiMinor.Should().Be(DaemonHandshake.SurfaceInstallApiMinor - 1);
+
+        var overview = await raw.CallAsync(
+                31,
+                new GetOverviewCall(new OverviewQuery(IncludeAccounts: false, IncludeStats: false)
+                {
+                    IncludeSurfaces = true,
+                })).WaitAsync(Timeout);
+        overview.Should().BeOfType<OverviewReply>()
+            .Which.Value.Surfaces.Should().ContainSingle(
+                surface => surface.Id == ServerFixtureSurfaceProvider.SurfaceId);
+
+        var request = new SurfaceInstallRequest(
+            ServerFixtureSurfaceProvider.SurfaceId,
+            ServerFixtureSurfaceProvider.InstallItemId,
+            ServerFixtureSurfaceProvider.PackageRevision);
+        var planError = await ClientTestData.CaptureApiExceptionAsync(
+            () => raw.CallAsync(32, new PlanSurfaceInstallCall(request)).WaitAsync(Timeout));
+        planError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        var installError = await ClientTestData.CaptureApiExceptionAsync(
+            () => raw.CallAsync(
+                33,
+                new InstallSurfacePackageCall(
+                    request, WriteGrant, "idem-old-client")).WaitAsync(Timeout));
+        installError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        fixture.SurfaceProvider.InstallCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Daemon_client_roundtrips_overview_game_targets_settings_and_start()
     {
         await using var fixture = await ServerFixture.CreateAsync();

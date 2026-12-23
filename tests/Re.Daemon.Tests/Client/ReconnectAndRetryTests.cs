@@ -3,6 +3,7 @@ using FluentAssertions;
 using Re.Application;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
+using Re.Product;
 using Re.Product.Api;
 
 namespace Re.Daemon.Tests.Client;
@@ -74,6 +75,34 @@ public sealed class ReconnectAndRetryTests
         await client.GetSettingsAsync().WaitAsync(Timeout);
         daemon.ConnectCount.Should().Be(2);
         setCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Non_retryable_surface_edit_fails_connection_closed_without_resend()
+    {
+        await using var daemon = new TestDaemon();
+        var editCalls = 0;
+        daemon.CallHandler = async (connection, call, correlation, ct) =>
+        {
+            if (call is EditSurfaceCall)
+            {
+                Interlocked.Increment(ref editCalls);
+                connection.Close();
+            }
+        };
+        await using var client = daemon.CreateClient();
+
+        var error = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.EditSurfaceAsync(
+                new SurfaceEdit("library.catalog", SurfaceEditKinds.SetFavorite)
+                {
+                    ItemId = "fixture:game",
+                    Value = true,
+                }));
+
+        error.Error.Code.Should().Be(DaemonErrorCodes.ConnectionClosed);
+        editCalls.Should().Be(1);
+        daemon.ConnectCount.Should().Be(1);
     }
 
     [Fact]

@@ -415,6 +415,13 @@ internal sealed class ApplicationModuleDispatcher(ModuleOperationDispatcher inne
     public void Authorize(object contribution, string operation) =>
         _inner.AuthorizeContribution(contribution, operation);
 
+    public string? ModuleIdOf(object contribution)
+    {
+        ArgumentNullException.ThrowIfNull(contribution);
+        var type = contribution as Type ?? contribution.GetType();
+        return _inner.Placements.FindModuleId(type);
+    }
+
     public Task<T> DispatchAsync<T>(
         object contribution,
         string operation,

@@ -129,6 +129,7 @@ publish_one() {
         printf 'publish-modules: failed to publish %s\n' "$id" >&2
         exit 1
     }
+    ./scripts/package-module-view.sh "$module_dir" "$output" "$version"
     [ -f "$output/module.json" ] || {
         printf 'publish-modules: %s is missing module.json\n' "$id" >&2
         exit 1

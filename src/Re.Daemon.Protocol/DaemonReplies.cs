@@ -37,6 +37,7 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(AccountsReply), "accounts")]
 [JsonDerivedType(typeof(AccountBindingsPageReply), "account-bindings-page")]
 [JsonDerivedType(typeof(AccountBindingReply), "account-binding")]
+[JsonDerivedType(typeof(SurfaceReply), "surface")]
 [JsonDerivedType(typeof(OperationsPageReply), "operations-page")]
 [JsonDerivedType(typeof(OperationSummaryReply), "operation-summary")]
 [JsonDerivedType(typeof(CancelReply), "cancel")]
@@ -65,6 +66,9 @@ public abstract record DaemonReply;
 
 /// <summary>Home overview snapshot reply.</summary>
 public sealed record OverviewReply([property: JsonRequired] OverviewSnapshot Value) : DaemonReply;
+
+/// <summary>Authoritative module-supplied surface after an edit.</summary>
+public sealed record SurfaceReply([property: JsonRequired] ModuleSurface Value) : DaemonReply;
 
 /// <summary>One installed game card reply.</summary>
 public sealed record GameReply([property: JsonRequired] GameCard Value) : DaemonReply;

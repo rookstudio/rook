@@ -55,6 +55,23 @@ internal sealed class GenerationModuleCatalogSource : IModuleCatalogSource
         var modules = observation.Inventory.Modules
             .Select(module => ToInfo(module, health))
             .ToArray();
+        var duplicateIds = observation.DuplicateIds.ToHashSet(StringComparer.Ordinal);
+        var duplicateSurfaces = modules
+            .Where(module => module.DesktopView is not null && !duplicateIds.Contains(module.Id))
+            .GroupBy(module => module.DesktopView!.SurfaceId, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        if (duplicateIds.Count > 0 || duplicateSurfaces.Count > 0)
+        {
+            modules = modules
+                .Select(module => module.DesktopView is { } view
+                    && (duplicateIds.Contains(module.Id)
+                        || duplicateSurfaces.Contains(view.SurfaceId))
+                        ? module with { DesktopView = null }
+                        : module)
+                .ToArray();
+        }
         var inventory = observation.Inventory;
         var warnings = new List<string>();
         if (!string.IsNullOrWhiteSpace(inventory.Warning))
@@ -269,7 +286,17 @@ internal sealed class GenerationModuleCatalogSource : IModuleCatalogSource
             module.Settings.ToArray(),
             module.Capabilities.ToArray(),
             module.Games.ToArray(),
-            state);
+            state)
+        {
+            DesktopView = module.DesktopCompanion is { } desktop
+                ? new DesktopViewOffer(
+                    desktop.SurfaceId,
+                    desktop.Entry,
+                    desktop.Assembly,
+                    desktop.Files,
+                    desktop.Signer)
+                : null,
+        };
     }
 
     private static ModuleOffer ToOffer(

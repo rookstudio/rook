@@ -151,6 +151,27 @@ public sealed class ModulesApiTests
     }
 
     [Fact]
+    public async Task Module_list_omits_desktop_offer_while_detail_keeps_it()
+    {
+        var offer = new DesktopViewOffer(
+            "module-a.page",
+            "Module.Page",
+            "Module.Desktop.dll",
+            new Dictionary<string, string> { ["Module.Desktop.dll"] = new string('a', 64) },
+            "publisher");
+        var source = new FakeModuleCatalogSource
+        {
+            Catalog = SampleCatalog(SampleInfo("module-a") with { DesktopView = offer }),
+        };
+        var runtime = Runtime(source);
+
+        var page = await runtime.Api.QueryModulesAsync();
+        page.Items.Should().ContainSingle().Which.DesktopView.Should().BeNull();
+        var detail = await runtime.Api.GetModuleAsync("module-a");
+        detail.Module.DesktopView.Should().BeEquivalentTo(offer);
+    }
+
+    [Fact]
     public async Task Module_queries_page_large_inventories_and_reject_bad_or_stale_cursors()
     {
         var modules = Enumerable.Range(0, 1001)

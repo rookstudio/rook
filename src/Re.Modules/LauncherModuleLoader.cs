@@ -76,6 +76,28 @@ public sealed record LoadedModule(
     /// <summary>The admitted module directory or package snapshot.</summary>
     public string? SnapshotPath { get; init; }
 
+    /// <summary>True when host placement sent this module to a guest session instead of loading
+    /// it in-process. A guest never authorizes a desktop companion.</summary>
+    internal bool Guest { get; init; }
+
+    /// <summary>The manifest assembly admitted for this loaded generation.</summary>
+    internal string ManifestAssembly { get; init; } = string.Empty;
+
+    /// <summary>The manifest entry admitted for this loaded generation.</summary>
+    internal string ManifestEntry { get; init; } = string.Empty;
+
+    /// <summary>The manifest kind admitted for this loaded generation.</summary>
+    internal string ManifestKind { get; init; } = string.Empty;
+
+    /// <summary>The manifest entry assembly digest verified for this loaded generation.</summary>
+    internal string ManifestSha256 { get; init; } = string.Empty;
+
+    /// <summary>The verified key id that signed the admitted package, when signed.</summary>
+    internal string? SignerId { get; init; }
+
+    /// <summary>The validated optional desktop companion read from the verified snapshot.</summary>
+    internal ModuleDesktopCompanion? DesktopCompanion { get; init; }
+
     /// <summary>Loader provenance for broker diagnostics and point ownership.</summary>
     public ModuleOrigin Origin => new(
         Module.Id,
@@ -608,6 +630,8 @@ public static class LauncherModuleLoader
             services.Provide(new PartyInviteRegistry());
 
         var result = new LauncherModuleSet { GenerationId = Guid.NewGuid().ToString("n") };
+        var surfaceRegistry = services.Find<IModuleSurfaceRegistry>() as ModuleSurfaceRegistry;
+        var organizerCandidates = new List<string>();
         var dynamicSources = services.Find<DynamicCommandSourceRegistry>();
         result.AttachDynamicSourceRegistry(dynamicSources);
         var policy = trustPolicy ?? ModuleTrustPolicy.Permissive;
@@ -1747,6 +1771,12 @@ public static class LauncherModuleLoader
                 IDynamicCommandSource[] addedSources = [];
                 var netplay = staged.Find<NetplayGameRegistry>();
                 var netplayBefore = netplay?.Games.ToArray() ?? [];
+                var liveSurfaces = staged.Find<IModuleSurfaceRegistry>();
+                var stagedSurfaces = liveSurfaces is null
+                    ? null
+                    : new StagedModuleSurfaceRegistry(liveSurfaces, manifest.Id);
+                if (stagedSurfaces is not null)
+                    staged.ReplaceForHost<IModuleSurfaceRegistry>(stagedSurfaces);
                 var serverBrowsers = staged.Find<ServerBrowserRegistry>();
                 var serverBrowsersBefore = serverBrowsers?.List().ToArray() ?? [];
                 var parties = staged.Find<PartyInviteRegistry>();
@@ -2063,6 +2093,22 @@ public static class LauncherModuleLoader
                         }
                     }
 
+                    if (stagedSurfaces is not null)
+                    {
+                        try
+                        {
+                            foreach (var handle in stagedSurfaces.Commit())
+                                result.Track(handle.Dispose);
+                        }
+                        catch (Exception exception) when (exception is not OperationCanceledException)
+                        {
+                            result.RemoveDynamicSources(addedSources);
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' surface registration could not be committed: "
+                                + exception.Message);
+                            continue;
+                        }
+                    }
                     result.GrantDynamicSources(manifest.Id, addedSources);
                     var acceptedPlugins = new List<(PluginId Id, IPlugin Plugin)>();
                     var acceptedPluginIds = new HashSet<string>(StringComparer.Ordinal);
@@ -2080,6 +2126,16 @@ public static class LauncherModuleLoader
                         acceptedPlugins.Add((pluginId, plugin));
                         acceptedPluginIds.Add(pluginId.Value);
                     }
+                    ModuleDesktopCompanion? desktopCompanion = null;
+                    if (!admission.Guest && trust.Verification == ModuleVerification.Signed
+                        && !string.IsNullOrWhiteSpace(trust.SignerId))
+                    {
+                        if (!ModuleDesktopCompanionReader.TryRead(
+                                Path.GetDirectoryName(path)!, manifest, out var candidate, out var desktopError))
+                            result.Warnings.Add($"Module '{manifest.Id}' desktop view ignored: {desktopError}");
+                        else if (candidate is not null)
+                            desktopCompanion = candidate with { Signer = trust.SignerId };
+                    }
                     result.Modules.Add(
                         new LoadedModule(module, acceptedPlugins)
                         {
@@ -2095,12 +2151,23 @@ public static class LauncherModuleLoader
                             SchemaVersion = manifest.SchemaVersion,
                             GenerationId = result.GenerationId,
                             SnapshotPath = manifest.Directory,
+                            Guest = admission.Guest,
+                            ManifestAssembly = manifest.Assembly,
+                            ManifestEntry = manifest.Entry,
+                            ManifestKind = manifest.IsGame ? ModuleKinds.Game : ModuleKinds.Extension,
+                            ManifestSha256 = manifest.Sha256 ?? string.Empty,
+                            SignerId = trust.SignerId,
+                            DesktopCompanion = desktopCompanion,
                         });
                     if (liveGames is not null)
                         staged.ReplaceForHost(liveGames);
+                    if (stagedSurfaces is not null)
+                        staged.RemoveForHost<IModuleSurfaceRegistry>();
                     services.AbsorbFrom(staged);
                     moduleAdmitted = true;
                     loadedModuleIds.Add(manifest.Id);
+                    if (IsLibraryOrganizerCandidate(manifest, commandGroups))
+                        organizerCandidates.Add(manifest.Id);
                     TrackProviderAdditions(result, netplay, netplayBefore);
                     TrackServerBrowserAdditions(result, serverBrowsers, serverBrowsersBefore);
                     TrackPartyAdditions(
@@ -2293,6 +2360,17 @@ public static class LauncherModuleLoader
             }
         }
 
+        if (organizerCandidates.Count == 1)
+        {
+            surfaceRegistry?.MarkOrganizer(organizerCandidates[0]);
+        }
+        else if (organizerCandidates.Count > 1)
+        {
+            result.Warnings.Add(
+                "Catalog organizer role is ambiguous: "
+                + string.Join(", ", organizerCandidates.Order(StringComparer.Ordinal))
+                + "; no module surface is granted the catalog role.");
+        }
         if (StartupTrace.IsEnabled)
             StartupTrace.Mark(
                 $"loader: load/register {Stopwatch.GetElapsedTime(loadStarted).TotalMilliseconds:F1} ms");
@@ -3687,6 +3765,34 @@ public static class LauncherModuleLoader
             }
         }
         return active;
+    }
+
+    private const string LibraryCommandRoot = "library";
+    private const string LibraryCatalogCapability = "library:catalog";
+    private const string LibraryOrganizeCapability = "library:organize";
+
+    /// <summary>The catalog organizer role is admission-derived: the manifest must declare both
+    /// library organizer capabilities and the library command root, and the module must register
+    /// the matching runtime command group. The caller additionally requires this to be the only
+    /// admitted organizer candidate in the generation.</summary>
+    private static bool IsLibraryOrganizerCandidate(
+        ModuleManifest manifest,
+        IReadOnlyList<ModuleCommandGroup> commandGroups)
+    {
+        var capabilities = manifest.Capabilities;
+        if (capabilities is null
+            || !capabilities.Contains(LibraryCatalogCapability, StringComparer.Ordinal)
+            || !capabilities.Contains(LibraryOrganizeCapability, StringComparer.Ordinal))
+        {
+            return false;
+        }
+        if (manifest.Contributes?.CommandRoots?.Contains(
+                LibraryCommandRoot, StringComparer.Ordinal) != true)
+        {
+            return false;
+        }
+        return commandGroups.Any(group =>
+            string.Equals(group.Name, LibraryCommandRoot, StringComparison.Ordinal));
     }
 
     private static bool DeclaresCommandRoot(ModuleManifest manifest, string root)

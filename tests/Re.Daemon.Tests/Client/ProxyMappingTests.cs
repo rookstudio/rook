@@ -30,6 +30,8 @@ public sealed class ProxyMappingTests
         var expectedMethods = typeof(IApplicationApi)
             .GetInterfaces()
             .Append(typeof(IApplicationApi))
+            .Append(typeof(ISurfaceApi))
+            .Append(typeof(ISurfaceInstallApi))
             .SelectMany(contract => contract.GetMethods())
             .Where(method => !method.IsSpecialName)
             .Select(method => method.Name)
@@ -50,7 +52,7 @@ public sealed class ProxyMappingTests
         // Overview and games.
         {
             var query = new OverviewQuery(IncludeAccounts: false, IncludeStats: true);
-            var snapshot = Raw<OverviewSnapshot>();
+            var snapshot = Raw<OverviewSnapshot>() with { Surfaces = [] };
             await ReplyCaseAsync<OverviewReply, OverviewSnapshot>(
                 covered,
                 nameof(DaemonClient.GetOverviewAsync),
@@ -72,6 +74,28 @@ public sealed class ProxyMappingTests
                 new GameReply(card),
                 client => client.GetGameAsync("game-A"),
                 card);
+        }
+        {
+            var edit = ProtocolTestData.SurfaceEdit();
+            var surface = ProtocolTestData.Surface();
+            await ReplyCaseAsync<SurfaceReply, ModuleSurface>(
+                covered,
+                nameof(DaemonClient.EditSurfaceAsync),
+                new EditSurfaceCall(edit),
+                new SurfaceReply(surface),
+                client => client.EditSurfaceAsync(edit),
+                surface);
+        }
+        {
+            var request = ProtocolTestData.SurfaceInstall();
+            var plan = Raw<EffectPlanView>();
+            await ReplyCaseAsync<EffectPlanReply, EffectPlanView>(
+                covered,
+                nameof(DaemonClient.PlanSurfaceInstallAsync),
+                new PlanSurfaceInstallCall(request),
+                new EffectPlanReply(plan),
+                client => client.PlanSurfaceInstallAsync(request),
+                plan);
         }
         {
             var report = new DoctorReport([], Truncated: false);
@@ -791,6 +815,14 @@ public sealed class ProxyMappingTests
             nameof(DaemonClient.InstallModuleAsync),
             new InstallModuleCall(installModule, installConsent, "key-install-module"),
             client => client.InstallModuleAsync(installModule, installConsent, "key-install-module"));
+
+        var surfaceInstall = ProtocolTestData.SurfaceInstall();
+        await StartCaseAsync<bool>(
+            covered,
+            nameof(DaemonClient.InstallSurfacePackageAsync),
+            new InstallSurfacePackageCall(surfaceInstall, consent, "key-install-surface"),
+            client => client.InstallSurfacePackageAsync(
+                surfaceInstall, consent, "key-install-surface"));
 
         var unsandboxedConsent = new ConsentGrant(
             "module-plan", "module-hash", [EffectKind.Write, EffectKind.Execute]);

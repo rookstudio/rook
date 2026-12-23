@@ -12,6 +12,22 @@ internal static class TinyAssembly
 {
     public static void Write(string path, Version? contractVersion, string name = "TinyModule")
     {
+        var metadata = CreateMetadata(path, name);
+        if (contractVersion is not null)
+        {
+            metadata.AddAssemblyReference(
+                metadata.GetOrAddString("Re.Module.Contracts"),
+                contractVersion,
+                default,
+                default,
+                (AssemblyFlags)0,
+                default);
+        }
+        Serialize(path, metadata);
+    }
+
+    private static MetadataBuilder CreateMetadata(string path, string name)
+    {
         var metadata = new MetadataBuilder();
         metadata.AddModule(
             0,
@@ -33,17 +49,11 @@ internal static class TinyAssembly
             default,
             MetadataTokens.FieldDefinitionHandle(1),
             MetadataTokens.MethodDefinitionHandle(1));
-        if (contractVersion is not null)
-        {
-            metadata.AddAssemblyReference(
-                metadata.GetOrAddString("Re.Module.Contracts"),
-                contractVersion,
-                default,
-                default,
-                (AssemblyFlags)0,
-                default);
-        }
+        return metadata;
+    }
 
+    private static void Serialize(string path, MetadataBuilder metadata)
+    {
         var peBuilder = new ManagedPEBuilder(
             PEHeaderBuilder.CreateLibraryHeader(),
             new MetadataRootBuilder(metadata),

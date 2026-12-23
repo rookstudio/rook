@@ -70,6 +70,17 @@ internal sealed class HostGeneration : IAsyncDisposable
 
     internal IApplicationApi Api => _api;
 
+    /// <summary>Whether the underlying generation API actually supports surface package
+    /// installation; the leased wrapper never advertises more than its inner implementation.</summary>
+    internal bool SupportsSurfaceInstall
+    {
+        get
+        {
+            lock (_gate)
+                return _rawApi is ISurfaceInstallApi;
+        }
+    }
+
     internal int ActiveLeases
     {
         get
@@ -457,7 +468,7 @@ internal sealed class HostGeneration : IAsyncDisposable
     /// <see cref="WatchStateAsync"/> are backed only by the process-scoped coordinator/StateHub and
     /// therefore intentionally do not lease a generation; their streams never pin an old
     /// generation or execute module services.</summary>
-    private sealed class LeasedApplicationApi : IApplicationApi
+    private sealed class LeasedApplicationApi : IApplicationApi, ISurfaceApi, ISurfaceInstallApi
     {
         private readonly HostGeneration _generation;
         private IApplicationApi? _inner;
@@ -479,6 +490,66 @@ internal sealed class HostGeneration : IAsyncDisposable
             var inner = Inner;
             return _generation.TrackCall(() => invoke(inner));
         }
+
+        // ---- ISurfaceApi ----
+        public Task<ModuleSurface> EditSurfaceAsync(
+            SurfaceEdit edit, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(edit);
+            return Call(async inner =>
+            {
+                if (inner is not ISurfaceApi surfaces)
+                {
+                    throw new ApiException(new ApiError(
+                        ApiErrorCodes.CapabilityUnavailable,
+                        "Surface editing is not provided by this generation.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["capability"] = "surfaces",
+                        }));
+                }
+                return await surfaces.EditSurfaceAsync(edit, ct).ConfigureAwait(false);
+            });
+        }
+
+        // ---- ISurfaceInstallApi ----
+        public Task<EffectPlanView> PlanSurfaceInstallAsync(
+            SurfaceInstallRequest request, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            return Call(async inner =>
+            {
+                if (inner is not ISurfaceInstallApi installs)
+                    throw SurfaceInstallUnavailable();
+                return await installs.PlanSurfaceInstallAsync(request, ct).ConfigureAwait(false);
+            });
+        }
+
+        public Task<OperationHandle<bool>> InstallSurfacePackageAsync(
+            SurfaceInstallRequest request,
+            ConsentGrant consent,
+            string? idempotencyKey = null,
+            CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            ArgumentNullException.ThrowIfNull(consent);
+            return _generation.TrackOperation(() =>
+            {
+                if (Inner is not ISurfaceInstallApi installs)
+                    throw SurfaceInstallUnavailable();
+                return installs.InstallSurfacePackageAsync(
+                    request, consent, idempotencyKey, ct);
+            });
+        }
+
+        private static ApiException SurfaceInstallUnavailable() =>
+            new(new ApiError(
+                ApiErrorCodes.CapabilityUnavailable,
+                "Surface package installation is not provided by this generation.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["capability"] = "surfaceInstall",
+                }));
 
         // ---- IOverviewApi ----
         public Task<OverviewSnapshot> GetOverviewAsync(

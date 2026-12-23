@@ -143,6 +143,8 @@ internal static class ProtocolTestData
             (new QueryAccountsCall(new AccountsQuery(true, "consumer")), "query-accounts"),
             (new QueryAccountBindingsCall("consumer", page), "query-account-bindings"),
             (new SetAccountBindingCall("consumer", "account", singleStepWrite), "set-account-binding"),
+            (new EditSurfaceCall(SurfaceEdit()), "edit-surface"),
+            (new PlanSurfaceInstallCall(SurfaceInstall()), "plan-surface-install"),
             (new QueryOperationsCall(new OperationsQuery(OperationStatus.Running, "game", "module", true, page)), "query-operations"),
             (new GetOperationCall("op-1"), "get-operation"),
             (new CancelOperationCall("op-1"), "cancel-operation"),
@@ -184,6 +186,8 @@ internal static class ProtocolTestData
                     "module-hash-1",
                     [EffectKind.Write, EffectKind.Network, EffectKind.Execute]),
                 idempotency), "install-module"),
+            (new InstallSurfacePackageCall(
+                SurfaceInstall(), singleStepWrite, idempotency), "install-surface-package"),
             (new GrantModuleUnsandboxedCall(
                 "external-sample",
                 new ConsentGrant(
@@ -266,7 +270,8 @@ internal static class ProtocolTestData
 
         return
         [
-            (new OverviewReply(Overview()), "overview"),
+            (new OverviewReply(Overview() with { Surfaces = [Surface()] }), "overview"),
+            (new SurfaceReply(Surface()), "surface"),
             (new GameReply(GameCard()), "game"),
             (new DoctorReportReply(doctorReport), "doctor-report"),
             (new InstanceDiagnosticsReply(DiagnosticsReport()), "instance-diagnostics"),
@@ -427,6 +432,68 @@ internal static class ProtocolTestData
         (new StateStreamEvent(new CatalogChangedEvent(2, At, "catalog-1", "digest-1", "permissive", "4", ["module-a"])), "state"),
         (new StateStreamEvent(new ResyncRequiredEvent(3, At, StateResyncReasons.StreamOverflow) { CatalogGeneration = "catalog-1", DaemonEpoch = "epoch-1" }), "state"),
     ];
+
+    public static ModuleSurface Surface() =>
+        new(
+            "library.catalog",
+            "Library Catalog",
+            [
+                new SurfaceSection(
+                    "favorites",
+                    "Favorites",
+                    [
+                        new SurfaceItem(
+                            "entry:terraria",
+                            "Terraria",
+                            "2.1",
+                            "eco:terraria")
+                        {
+                            Package = new SurfacePackage(
+                                "2.1",
+                                "proton",
+                                "stable",
+                                "linux-x64",
+                                1024,
+                                new string('b', 128),
+                                Compatible: true,
+                                Installed: false)
+                            {
+                                Target = "Rook",
+                                ReleaseTag = "v2.1",
+                                UpdateFrom = "2.0",
+                                CanRemove = true,
+                            },
+                            RelatedItemId = "item:terraria-tool",
+                        },
+                    ]),
+            ])
+        {
+            Version = 1,
+            Catalog = new SurfaceCatalog(
+                [
+                    new SurfaceGame("entry:terraria", "eco:terraria", "Terraria", true, false)
+                    {
+                        Aliases = ["old:terraria"],
+                        Image = new ImageRef(ImageRole.Generic, "art/terraria.png"),
+                        Branding = new GameBranding
+                        {
+                            Logo = new ImageRef(ImageRole.Emblem, "art/terraria-logo.png"),
+                            Lettering = GameLettering.Block,
+                        },
+                    },
+                ],
+                [new SurfaceCollection("Favorites", ["entry:terraria"])]),
+        };
+
+    public static SurfaceEdit SurfaceEdit() =>
+        new("library.catalog", SurfaceEditKinds.SetFavorite)
+        {
+            ItemId = "entry:terraria",
+            Value = true,
+        };
+
+    public static SurfaceInstallRequest SurfaceInstall() =>
+        new("library.catalog", "entry:terraria", new string('b', 128));
 
     private static ConsentGrant Consent() =>
         new("plan-1", "hash-1", [EffectKind.Read, EffectKind.Write]);

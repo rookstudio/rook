@@ -1,0 +1,11 @@
+# FR-0182: Desktop shell contributions required editing the host window
+- **Status:** fixed · **Severity:** p2 · **Area:** launcher/desktop · **Found:** 2026-12-22 · **Fixed:** 2026-12-22
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.App.Headless.Tests/ShellLayoutTests.cs
+- **Guard:** test: rook/tests/Re.Application.Tests/Api/SurfaceApiTests.cs
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Protocol/SurfaceProtocolTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Proton.Tests/ProtonModuleTests.cs
+- **Source:** `rook/apps/desktop/Rook.Desktop.App/Views/MainWindow.axaml`; `rook/src/Re.Module.Contracts/Product/SurfaceContracts.cs`
+- **Symptom:** Adding a module-specific group or toolbar shortcut required a desktop release. Users could not independently hide or reorder the built-in library groups.
+- **Cause:** The window owned the list of destinations. Ordinary screens expressed content but not where their entry points belonged.
+- **Resolution:** Built-ins register placements with the desktop layout. Ordinary screens declare data-only placements through the same slots. Only host-owned registrations can be mandatory or create controls. The profile stores order and visibility separately from the catalog.
+- **Prevention:** ShellLayoutTests exercises required Play, persistence, group navigation, glyphs, overflow and workspace scoping. SurfaceApiTests rejects invalid paths and placements; SurfaceProtocolTests preserves the wire shape.

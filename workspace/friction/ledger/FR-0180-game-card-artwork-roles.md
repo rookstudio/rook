@@ -1,0 +1,11 @@
+# FR-0180: One image slot conflated the game logo, cover and scene
+- **Status:** fixed · **Severity:** p2 · **Area:** sdk/presentation · **Found:** 2026-12-22 · **Fixed:** 2026-12-22
+- **Guard:** test: rook-modules/tests/Re.Module.Steam.Tests/SteamModuleTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Library.Tests/LibraryModuleTests.cs
+- **Guard:** test: rook/tests/Re.Application.Tests/Api/OverviewAndGamesApiTests.cs
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.App.Headless.Tests/LibraryDiscoverHeadlessTests.cs
+- **Source:** `rook/src/Re.Module.Contracts/Product/GameStatus.cs`
+- **Symptom:** A transparent title could fill the backdrop and still leave the game name in plain text. A module could not supply a title independently of its cover.
+- **Cause:** Both local recipes and store cards collapsed cached artwork to one image before the desktop saw the card.
+- **Resolution:** Keep a card image and carry optional logo, scene and text treatment separately. The client fits the logo, crops the backdrop and preserves the canonical name.
+- **Prevention:** Exercise named cache roles, local recipe logos, redacted card serialization and selection changes between a logo, an unreadable image and a plain title.

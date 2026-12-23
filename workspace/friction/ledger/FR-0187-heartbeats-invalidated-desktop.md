@@ -1,0 +1,11 @@
+# FR-0187: Presence heartbeats invalidated the entire desktop
+- **Status:** fixed · **Severity:** p1 · **Area:** launcher/state · **Found:** 2026-12-22 · **Fixed:** 2026-12-22
+- **Guard:** test: rook/tests/Re.Cli.Tests/LauncherGenerationHardeningTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Discord.Tests/DiscordTests.cs
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.Core.Tests/Library/LibraryRefreshContinuityTests.cs
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.App.Headless.Tests/LibraryDiscoverHeadlessTests.cs
+- **Source:** `rook/src/Re.LauncherHost/LauncherRuntime.cs`; `rook-modules/modules/Re.Module.Discord/DiscordPresenceService.cs`
+- **Symptom:** An idle launcher reloaded the current page every 15 seconds. Library and Play briefly lost their games and Play replaced its primary action with a loading label.
+- **Cause:** Even a disabled presence loop wrote a new observation timestamp. The external-write probe counted each observation as a catalog mutation. A refreshed snapshot then cleared the visible rows while their replacements loaded.
+- **Resolution:** Keep disabled presence stable. Compare presence and play session data without their liveness timestamps, while retaining state transitions. Keep the last published shelf visible and disable launch until its selected target is known.
+- **Prevention:** Exercise disabled ticks, timestamp-only updates, connection and session transitions, and input while a target lookup is pending.

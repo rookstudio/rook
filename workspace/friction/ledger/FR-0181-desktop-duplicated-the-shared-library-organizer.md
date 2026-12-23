@@ -1,0 +1,13 @@
+# FR-0181: The desktop duplicated the shared library catalog and organizer
+- **Status:** fixed · **Severity:** p1 · **Area:** launcher/desktop · **Found:** 2026-12-22 · **Fixed:** 2026-12-22
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.Core.Tests/Preferences/JsonDesktopPreferencesStoreTests.cs
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.Core.Tests/Library/LibrarySurfaceTests.cs
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.App.Headless.Tests/LibrarySurfaceShelfHeadlessTests.cs
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.App.Headless.Tests/LibraryDiscoverHeadlessTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Library.Tests/LibrarySurfaceProviderTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Library.Tests/LibraryModuleTests.cs
+- **Source:** `rook/apps/desktop/Rook.Desktop.Core/Preferences/DesktopPreferences.cs`; `rook-modules/modules/Re.Module.Library/LibraryCatalog.cs`; `rook-modules/modules/Re.Module.Library/LibrarySurfaceProvider.cs`
+- **Symptom:** Desktop favorites and named collections lived in the local desktop preference JSON keyed by `game:<gameId>` row keys, while `rl library` stored favorites and artwork in the library module's shared overlay keyed by canonical game id.
+- **Cause:** `LibraryPreferences` mixed local view layout with shared organizer data. The desktop had no module-owned catalog surface to read or edit, so it maintained its own writable copy and row-key identity mapping…
+- **Resolution:** The library module registers `library.catalog` through `IModuleSurfaceProvider` over the existing overlay and a product-store collections document.
+- **Prevention:** Surface tests preserve canonical ids, aliases, hidden/favorite state, artwork overrides and existing card metadata; preference tests round-trip and sanitize migration-only fields…

@@ -1,18 +1,9 @@
 # Friction register
 
-A necrology of failure modes. One record per friction that cost real work: a missing seam, a
-workaround that became a second implementation, a test harness that told a different truth, an
-upstream contract with no specification, or a bug that escaped every guard.
-
-The framing is deliberate: an entry is an obituary for a class of failure, not a complaint. Each
-closed entry names the guard that now prevents recurrence; open entries name the next step;
-accepted entries name the decision and its exit condition.
-
-This is an engineering postmortem register, not an audit or incident log. Impact and affected
-versions appear in the entries and linked reports where known.
-
-Entries are living records: a guard may move, and a factual correction is recorded in the entry.
-Git is the history.
+A necrology of failure modes: one record per friction that cost real work, with the guard that
+prevents recurrence. Fixed entries carry evidence; accepted entries name the decision and exit
+condition; open entries name the next step. This is an engineering postmortem register, not an
+audit or incident log. Git is the history.
 
 ## Platform generations
 
@@ -22,61 +13,44 @@ durable host, data-driven packs — are in
 
 ## An entry
 
-One file per friction in `ledger/`, named `FR-NNNN-slug.md`. The header is flat Markdown; the
-checker needs no YAML. A closed entry is accepted only with a guard that exists in the workspace.
+One file per friction in `ledger/`, named `FR-NNNN-slug.md`. Entries are flat Markdown: metadata
+and body sections are bold list fields. Several fields may share one line separated by ` · `;
+`Guard` and `Commit` repeat on their own lines. Bodies stay terse — one or two sentences per
+section. Longer narrative belongs in `reports/`.
 
 ```markdown
 # FR-XXXX: The host could not load a module built against its own SDK
-
-- **Status:** fixed
-- **Severity:** p0
-- **Area:** module/packaging
-- **Found:** 2026-12-08
-- **Fixed:** 2026-12-08
+- **Status:** fixed · **Severity:** p0 · **Area:** module/packaging · **Found:** 2026-12-08 · **Fixed:** 2026-12-08
 - **Guard:** gate: rook/scripts/check-module-template.sh
 - **Commit:** rook@a7b5f13
-- **Source:** gate failure in the 2026-12-08 module pass
-
-## Symptom
-
-...
-
-## Cause
-
-...
-
-## Resolution
-
-...
-
-## Prevention
-
-...
+- **Source:** `reports/hytale-integration-2026-12-04.md` §3.4
+- **Symptom:** One or two sentences.
+- **Cause:** One or two sentences.
+- **Resolution:** One or two sentences.
+- **Prevention:** One or two sentences.
 ```
+
+Classic `## Section` headings are still accepted when a section needs paragraphs.
 
 - `Status`: `fixed`, `open` or `accepted`.
 - `Severity`: `p0` (blocks the product or risks data), `p1` (forces a workaround or a platform
   layer), `p2` (ergonomics).
 - `Area`: a root (`launcher`, `contracts`, `sdk`, `module`, `game`, `conductor`, `upstream`,
   `tooling`, `docs`) with an optional leaf, for example `sdk/launch`.
-- Fixed: `Fixed`, at least one `Guard`, and `Resolution` + `Prevention`.
-- Open: `Next`. Accepted: `Decision`; it may name a guard for the behavior that replaced the
-  friction.
-- `Guard`: `test|gate|contract|adr|check: <workspace path>`; the path must exist. The check proves
-  the path exists, not that the assertions are red-first; the entry states the mechanism and a
-  reviewer verifies the assertion.
+- `Found` / `Fixed`: `YYYY-MM-DD`; `Fixed` is required only on fixed entries.
+- `Guard`: `test|gate|contract|adr|check: <workspace path>`, repeatable; the path must exist. The
+  check proves the path exists, not that the assertion is red-first; a reviewer confirms the
+  mechanism. Land a guard before recording the entry that points at it.
 - `Commit`: optional `<repository>@<sha>` evidence, repeatable.
 - `Source`: a backticked path or URL, or the words `no public issue`; a bare label is rejected.
-
-`Prevention` explains the mechanism, not the intention. "Be careful" is not a guard.
-
-The `workspace` job checks out sibling `main`, so a guard that exists only in an open sibling pull
-request is not yet a guard: land the guard first, then record the entry that points at it.
+- Fixed entries need `Symptom`, `Cause`, `Resolution`, `Prevention` and at least one `Guard`.
+  Open entries need `Symptom`, `Cause`, `Next`. Accepted entries need `Symptom`, `Cause`,
+  `Decision`; an optional `Prevention` explains the guard mechanism.
 
 ## Reading paths
 
-An external reviewer, five minutes: the summary at the top of `INDEX.md`, the three open entries,
-the accepted decision, then `FR-0008` end to end and the shared guards.
+An external reviewer, five minutes: the summary at the top of `INDEX.md`, the accepted decisions,
+the fixed entries for the areas they care about, then one entry end to end and its guards.
 
 An AI code-review agent: read the entry contract above, run `friction.py check`, filter entries by
 the areas touched in the diff, and for each relevant entry open the guard and confirm it would fail
@@ -99,4 +73,4 @@ rook/workspace/friction/friction.py check
 pre-commit and pre-push hooks. It fails on a missing guard path, a stale index, an incomplete
 template, or a fixed entry without a guard.
 
-Reports longer than an entry live in `reports/`; the entries cite them instead of repeating them.
+Reports in `reports/` are short summaries; entries cite them instead of repeating them.

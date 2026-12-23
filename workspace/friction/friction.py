@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Friction register: strict entries plus a generated index.
+"""Friction register: compact entries plus a generated index.
 
-An entry is one Markdown file in ledger/. The header is a flat list of bold fields rather than
-YAML, so the file stays readable on GitHub and this checker needs only the standard library.
+An entry is one Markdown file in ledger/. Metadata and body sections are flat bold list
+fields; several fields may share a line separated by ' · '. The checker needs only the
+standard library.
 """
 
 from __future__ import annotations
@@ -36,10 +37,6 @@ REPORTS = (
     ("reports/hytale-integration-2026-12-04.md", "Hytale integration", "the module-era seams"),
 )
 
-FIELD_RE = re.compile(
-    r"^- \*\*(Status|Severity|Area|Found|Fixed|Guard|Commit|Source):\*\*\s*(.*)$"
-)
-BOLD_RE = re.compile(r"^- \*\*[^*]+:\*\*")
 HEADING_RE = re.compile(r"^#\s+(FR-(\d{4})):\s+(.+?)\s*$")
 SECTION_RE = re.compile(r"^##\s+(.+?)\s*$")
 FILENAME_RE = re.compile(r"^(FR-(\d{4}))-([a-z0-9][a-z0-9-]*)\.md$")
@@ -49,6 +46,7 @@ COMMIT_RE = re.compile(r"^([A-Za-z0-9._/-]+)@([0-9a-f]{7,40})$")
 AREA_RE = re.compile(r"^[a-z0-9-]+(?:/[a-z0-9-]+)?$")
 SLUG_RE = re.compile(r"[^a-z0-9]+")
 BACKTICK_RE = re.compile(r"`([^`]+)`")
+INLINE_MARKER_RE = re.compile(r"\*\*([A-Za-z][A-Za-z ]*):\*\*")
 PATH_SUFFIX_RE = re.compile(
     r"\.(?:cs|csproj|fsproj|md|sh|py|json|ya?ml|props|targets|ps1|txt|slnx?)$",
     re.IGNORECASE,
@@ -68,6 +66,8 @@ PATH_PREFIXES = (
     "modules/",
     "tests/",
 )
+META_FIELDS = ("Status", "Severity", "Area", "Found", "Fixed", "Guard", "Commit", "Source")
+SECTION_NAMES = ("Symptom", "Cause", "Resolution", "Prevention", "Next", "Decision")
 # Existing entries outside the current cleanup still cite pre-refactor paths. Accept a missing path
 # only when this explicit mapping names an existing replacement; report those entries to their
 # owners instead of rewriting them from another change.
@@ -192,10 +192,6 @@ def summary(text: str, limit: int = 180) -> str:
     return paragraph
 
 
-def all_text(text: str) -> str:
-    return " ".join(text.split())
-
-
 def table_cell(text: str) -> str:
     return text.replace("|", r"\|")
 
@@ -222,20 +218,36 @@ def parse_entry(path: Path, rel: str, errors: list[str]) -> Entry | None:
 
     for lineno, line in enumerate(lines[first + 1 :], start=first + 2):
         stripped = line.strip()
+        if not stripped:
+            if in_sections and current is not None:
+                sections[current].append("")
+            continue
         section = SECTION_RE.match(stripped)
         if section:
             in_sections = True
             current = section.group(1)
             if current in sections:
                 errors.append(f"{rel}:{lineno}: duplicate section '## {current}'")
-            sections[current] = []
+            sections.setdefault(current, [])
             continue
-        if not in_sections:
-            if not stripped:
-                continue
-            match = FIELD_RE.match(stripped)
-            if match:
-                key, value = match.group(1), match.group(2).strip()
+        if in_sections:
+            sections[current].append(line)
+            continue
+        if not stripped.startswith("- **"):
+            errors.append(f"{rel}:{lineno}: lines outside a section must be '- **Key:** value'")
+            continue
+        rest = stripped[2:].strip()
+        markers = list(INLINE_MARKER_RE.finditer(rest))
+        if not markers or markers[0].start() != 0:
+            errors.append(f"{rel}:{lineno}: malformed field line: {stripped}")
+            continue
+        for index, marker in enumerate(markers):
+            key = marker.group(1)
+            end = markers[index + 1].start() if index + 1 < len(markers) else len(rest)
+            value = rest[marker.end() : end].strip()
+            if value.endswith("·"):
+                value = value[:-1].rstrip()
+            if key in META_FIELDS:
                 if key == "Guard":
                     guards.append(value)
                 elif key == "Commit":
@@ -244,17 +256,12 @@ def parse_entry(path: Path, rel: str, errors: list[str]) -> Entry | None:
                     errors.append(f"{rel}:{lineno}: duplicate field '{key}'")
                 else:
                     fields[key] = value
-            elif BOLD_RE.match(stripped):
-                errors.append(f"{rel}:{lineno}: unknown field: {stripped}")
+            elif key in SECTION_NAMES:
+                if key in sections:
+                    errors.append(f"{rel}:{lineno}: duplicate section '{key}'")
+                sections[key] = [value]
             else:
-                errors.append(
-                    f"{rel}:{lineno}: header lines must be '- **Key:** value'"
-                )
-            continue
-        if current is None:
-            errors.append(f"{rel}:{lineno}: content outside a section")
-            continue
-        sections[current].append(line)
+                errors.append(f"{rel}:{lineno}: unknown field: **{key}:**")
 
     filename = path.name
     name_match = FILENAME_RE.match(filename)
@@ -268,7 +275,7 @@ def parse_entry(path: Path, rel: str, errors: list[str]) -> Entry | None:
                 f"{rel}: file name id {name_match.group(1)} does not match heading {entry_id}"
             )
 
-    entry = Entry(
+    return Entry(
         id=entry_id,
         number=number,
         slug=slug,
@@ -279,7 +286,6 @@ def parse_entry(path: Path, rel: str, errors: list[str]) -> Entry | None:
         commits=commits,
         sections={key: "\n".join(value).strip() for key, value in sections.items()},
     )
-    return entry
 
 
 def validate_entry(
@@ -310,9 +316,9 @@ def validate_entry(
             errors.append(f"{rel}: unfinished value in '{key}'")
     for name, value in entry.sections.items():
         if not value:
-            errors.append(f"{rel}: empty section '## {name}'")
+            errors.append(f"{rel}: empty section '{name}'")
         elif "TODO" in value:
-            errors.append(f"{rel}: unfinished section '## {name}'")
+            errors.append(f"{rel}: unfinished section '{name}'")
 
     status = entry.status
     if status and status not in STATUSES:
@@ -362,7 +368,7 @@ def validate_entry(
             errors.append(f"{rel}: accepted entry must not carry a 'Fixed' date")
     for name in required_sections:
         if name not in entry.sections:
-            errors.append(f"{rel}: missing section '## {name}'")
+            errors.append(f"{rel}: missing section '{name}'")
 
     if status == "fixed" and not entry.guards:
         errors.append(
@@ -372,9 +378,7 @@ def validate_entry(
     for raw in entry.commits:
         match = COMMIT_RE.match(raw)
         if not match:
-            errors.append(
-                f"{rel}: Commit must be '<repository>@<sha>', got '{raw}'"
-            )
+            errors.append(f"{rel}: Commit must be '<repository>@<sha>', got '{raw}'")
             continue
         repository = match.group(1)
         if repository not in {name for name, _ in repos.values()}:
@@ -443,39 +447,23 @@ def render_index(entries: list[Entry], repos: dict[str, tuple[str, str]]) -> str
     def entry_link(entry: Entry) -> str:
         return f"[{entry.id}](ledger/{entry.filename})"
 
-    def guard_cell(entry: Entry) -> str:
-        cells = []
-        for guard in entry.guards:
-            match = GUARD_RE.match(guard)
-            if not match:
-                cells.append(table_cell(guard))
-                continue
-            kind, path = match.group(1), match.group(2)
-            cells.append(f"[`{kind}`]({guard_url(path, repos, base)})")
-        return "<br>".join(cells)
-
-    def commit_cell(entry: Entry) -> str:
+    def commit_links(entry: Entry) -> str:
         cells = []
         for raw in entry.commits:
             match = COMMIT_RE.match(raw)
             if not match:
-                cells.append(table_cell(raw))
                 continue
             repository, sha = match.group(1), match.group(2)
             cells.append(f"[{sha}]({commit_url(repository, sha, repos)})")
-        return "<br>".join(cells)
+        return " ".join(cells)
 
     lines = [
         "# Friction register",
         "",
         "<!-- Generated by workspace/friction/friction.py render. Edit ledger entries, not this file. -->",
         "",
-        "A necrology of failure modes: one record per friction, with the guard that prevents",
-        "recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of",
-        "failure, not a defect count. This is an engineering postmortem register, not an audit trail.",
-        "",
-        f"{len(entries)} entries: {len(fixed)} fixed, {len(open_entries)} open, {len(accepted)} accepted.",
-        "Open entries are the live work; fixed entries carry the evidence and the guard.",
+        f"{len(entries)} entries: {len(fixed)} fixed, {len(open_entries)} open, {len(accepted)} accepted; "
+        f"{guard_refs} guard references ({distinct_guards} distinct guards).",
         "",
         "## Numbers",
         "",
@@ -492,14 +480,19 @@ def render_index(entries: list[Entry], repos: dict[str, tuple[str, str]]) -> str
         "",
         "## Open",
         "",
-        "| ID | Severity | Area | Title | Next |",
-        "|---|---|---|---|---|",
     ]
-    for entry in open_entries:
-        lines.append(
-            f"| {entry_link(entry)} | {entry.severity} | {entry.area} | "
-            f"{table_cell(entry.title)} | {table_cell(summary(entry.sections.get('Next', '')))} |"
-        )
+    if open_entries:
+        lines += [
+            "| ID | Severity | Area | Title | Next |",
+            "|---|---|---|---|---|",
+        ]
+        for entry in open_entries:
+            lines.append(
+                f"| {entry_link(entry)} | {entry.severity} | {entry.area} | "
+                f"{table_cell(entry.title)} | {table_cell(summary(entry.sections.get('Next', '')))} |"
+            )
+    else:
+        lines.append("No open entries.")
 
     if accepted:
         lines += [
@@ -513,24 +506,38 @@ def render_index(entries: list[Entry], repos: dict[str, tuple[str, str]]) -> str
             lines.append(
                 f"| {entry_link(entry)} | {entry.severity} | {entry.area} | "
                 f"{table_cell(entry.title)} | "
-                f"{table_cell(all_text(entry.sections.get('Decision', '')))} |"
+                f"{table_cell(summary(entry.sections.get('Decision', ''), 120))} |"
             )
 
     lines += [
         "",
         "## Fixed",
         "",
-        "Commit evidence is the short SHA; guard labels link to the test, gate, contract lock or check.",
+        "Entries are grouped by area. Each entry links to its ledger record with severity, fixed date",
+        "and commit evidence; guard paths live in the ledger and shared guards are linked below.",
         "",
-        "| ID | Fixed | Severity | Area | Title | Evidence | Guards |",
-        "|---|---|---|---|---|---|---|",
+        "| Area | Entries |",
+        "|---|---|",
     ]
+    groups: dict[str, list[Entry]] = {}
     for entry in fixed:
-        lines.append(
-            f"| {entry_link(entry)} | {entry.fields.get('Fixed', '')} | {entry.severity} | "
-            f"{entry.area} | {table_cell(entry.title)} | {commit_cell(entry)} | "
-            f"{guard_cell(entry)} |"
-        )
+        groups.setdefault(entry.area, []).append(entry)
+    for area, group in sorted(
+        groups.items(),
+        key=lambda item: (max(entry.fields.get("Fixed", "") for entry in item[1]), item[0]),
+        reverse=True,
+    ):
+        cells = []
+        for entry in sorted(group, key=lambda entry: entry.number):
+            label = (
+                f"{entry_link(entry)} ({entry.severity}, {entry.fields.get('Fixed', '')}) "
+                f"{table_cell(entry.title)}"
+            )
+            commits = commit_links(entry)
+            if commits:
+                label += f" — {commits}"
+            cells.append(label)
+        lines.append(f"| {area} | {'; '.join(cells)} |")
 
     roots: dict[str, list[Entry]] = {}
     for entry in entries:
@@ -563,22 +570,18 @@ def render_index(entries: list[Entry], repos: dict[str, tuple[str, str]]) -> str
         "| Guard | Kind | Protects |",
         "|---|---|---|",
     ]
-    for guard, ids in sorted(
-        shared.items(), key=lambda item: (-len(item[1]), item[0])
-    ):
+    filename_by_id = {entry.id: entry.filename for entry in entries}
+    for guard, ids in sorted(shared.items(), key=lambda item: (-len(item[1]), item[0])):
         match = GUARD_RE.match(guard)
         kind, path = (match.group(1), match.group(2)) if match else ("?", guard)
         url = guard_url(path, repos, base)
         linked = ", ".join(
-            f"[{entry_id}](ledger/{next(entry.filename for entry in entries if entry.id == entry_id)})"
-            for entry_id in ids
+            f"[{entry_id}](ledger/{filename_by_id[entry_id]})" for entry_id in ids
         )
-        lines.append(
-            f"| [`{table_cell(path)}`]({url}) | {kind} | {linked} |"
-        )
+        lines.append(f"| [`{table_cell(path)}`]({url}) | {kind} | {linked} |")
     lines += [
         "",
-        f"{single} guards protect a single entry and are linked from that entry.",
+        f"{single} single-entry guards are recorded in their ledger entries.",
         "",
         "## Reports",
         "",
@@ -663,24 +666,11 @@ def command_new(root: Path, title: str, severity: str, area: str) -> int:
     today = dt.date.today().isoformat()
     path.write_text(
         f"""# FR-{number:04d}: {title}
-
-- **Status:** open
-- **Severity:** {severity}
-- **Area:** {area}
-- **Found:** {today}
+- **Status:** open · **Severity:** {severity} · **Area:** {area} · **Found:** {today}
 - **Source:** TODO: link the report, issue or session
-
-## Symptom
-
-TODO
-
-## Cause
-
-TODO
-
-## Next
-
-TODO
+- **Symptom:** TODO
+- **Cause:** TODO
+- **Next:** TODO
 """,
         encoding="utf-8",
     )

@@ -7,12 +7,15 @@ Status: current · Owner: rook · Read next: [runbook.md](runbook.md)
 
 A release tarball is self-contained Linux x86-64: `rl`, `libSkiaSharp.so`, `libe_sqlite3.so`,
 `rl-complete`, `release-inventory.json`, bundled `modules/` (`library`, `library.local`, `sharing`,
-Linux-only `proton`), `sdk-feed/`, help seed `catalog/v1/read-models/command-surface.json`, and guest
+Linux-only `proton`), `sdk-feed/`, help seed `catalog/v1/read-models/command-surface.json`, guest
 assets `native/rook-sandbox`, `sandbox/worker/Re.Sandbox.Worker`,
-`sandbox/module-worker/Re.Sandbox.ModuleWorker`. Games, `accounts` and other registry modules are
-separate packages; no system .NET runtime is required. The CLI is primary; the in-tree Avalonia
-client under `apps/desktop/` runs from source but is not packaged. Linux x86-64 is the supported
-gated target. Windows has native builds, CI, per-user CLI installer and loopback daemon endpoint
+`sandbox/module-worker/Re.Sandbox.ModuleWorker`, and one shared runtime under
+`sandbox/host/fxr/<version>/libhostfxr.so` and `sandbox/shared/Microsoft.NETCore.App/<version>/`.
+The sandbox host sets `DOTNET_ROOT` to `<release-root>/sandbox`; workers are framework-dependent
+apphosts sharing that staged runtime. Games, `accounts` and other registry modules are separate
+packages; no system .NET runtime is required. The CLI is primary; the in-tree Avalonia client
+under `apps/desktop/` runs from source but is not packaged. Linux x86-64 is the supported gated
+target. Windows has native builds, CI, per-user CLI installer and loopback daemon endpoint
 (unsigned until release signing); macOS has an Apple-silicon CLI build and daemon smoke but no
 signed bundle or live game check.
 
@@ -133,8 +136,9 @@ ln -sfn "$cli_root/rl" "$HOME/.local/bin/rl"; ln -sfn "$cli_root/rl-complete" "$
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Keep native libraries, `modules/`, `sdk-feed/`, `catalog/`, `native/rook-sandbox` and `sandbox/`
-beside the executable; modules resolve relative to the executable's real path. Game modules install
+Keep native libraries, `modules/`, `sdk-feed/`, `catalog/`, `native/rook-sandbox` and the whole
+`sandbox/` tree (worker apphosts plus the shared `host/` and `shared/` runtime) beside the
+executable; modules resolve relative to the executable's real path. Game modules install
 to `$XDG_DATA_HOME/rook/user-modules`, outside install roots, surviving reinstall/upgrade:
 `rl module install path/to/minecraft-0.1.0-pre.tar.gz`, then `rl status`.
 

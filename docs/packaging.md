@@ -11,9 +11,14 @@ install, so both paths validate one artifact shape.
 
 `./gate.sh` produces the game-free base:
 
-- `artifacts/rl-linux-x64.tar.gz`: self-contained `rl`, native libraries beside it (`libSkiaSharp.so`, `libe_sqlite3.so`), `rl-complete`, `release-inventory.json`, `modules/library`, `library.local`, `sharing`, Linux-only `proton`, `sdk-feed/` (`Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing`), `catalog/v1/read-models/command-surface.json` help seed, and Linux x86-64 guest assets `native/rook-sandbox`, `sandbox/worker/Re.Sandbox.Worker`, `sandbox/module-worker/Re.Sandbox.ModuleWorker`. Optional providers, `accounts` and games are separate registry packages. Native libraries stay beside the single-file host so passive commands do not create a hash directory under `$HOME/.net`.
+- `artifacts/rl-linux-x64.tar.gz`: self-contained `rl`, native libraries beside it (`libSkiaSharp.so`, `libe_sqlite3.so`), `rl-complete`, `release-inventory.json`, `modules/library`, `library.local`, `sharing`, Linux-only `proton`, `sdk-feed/` (`Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing`), `catalog/v1/read-models/command-surface.json` help seed, and Linux x86-64 guest assets `native/rook-sandbox`, `sandbox/worker/Re.Sandbox.Worker`, `sandbox/module-worker/Re.Sandbox.ModuleWorker`, plus one shared runtime under `sandbox/host/fxr/<version>/libhostfxr.so` and `sandbox/shared/Microsoft.NETCore.App/<version>/`. Optional providers, `accounts` and games are separate registry packages. Native libraries stay beside the single-file host so passive commands do not create a hash directory under `$HOME/.net`.
 - `artifacts/rl-linux-x64.tar.gz.sha256`: sibling digest; installers verify and fail closed (integrity checksum, not publisher signature).
 - `artifacts/SHA256SUMS`, `artifacts/SHA256SUMS.sig`: release list plus detached ECDSA P-256 signature; gate writes the list and signs only when `RL_UPDATE_SIGNING_KEY` is set.
+
+Sandbox workers are framework-dependent apphosts staged by `scripts/build-sandbox-worker.sh` and
+`scripts/build-sandbox-module-worker.sh`; `scripts/build-sandbox-runtime.sh` stages their single
+shared runtime, and the host sets `DOTNET_ROOT` to `<release-root>/sandbox`. The archive remains
+self-contained and needs no system .NET.
 
 Gate requirements: .NET 10 SDK, `jq`, `bc`, `strings` (binutils), `tar`, `sha256sum`, and network
 once for the SDK consumer check. `rl --version` prints launcher version, `ModuleContract.Version`
@@ -32,15 +37,20 @@ published with manifest `version` as `-p:ModuleVersion`. Every packaged module o
 host contract 5 (`Re.Module.Contracts` 0.1.0-pre, assembly 5.0.0.0, `minHostApi: 5`); another
 contract major is refused before load.
 
-Host-owned assemblies are stripped from every package: `check-module-provenance.sh --strip` removes
-anything the host shares, including `Re.Module.Contracts`, `Re.Module.Sdk`, native Skia/SQLite and
-XML docs; it rescans and fails if any `platform-contract` DLL remains. Module-owned libraries
-(`Re.Steam`, `Re.GameKit`) stay; duplicate copies across modules must have identical bytes.
+Host-provided assemblies and native assets are stripped from every package: `ModulePackagingPolicy`,
+`check-module-provenance.sh --strip` and `rl module pack` remove host contracts/platform libraries
+(including `Re.Module.Contracts`, `Re.Module.Sdk`, `BouncyCastle.Cryptography`, `SharpCompress`,
+`System.IO.Hashing`, `Re.GameKit`, `Re.Sharing`) and host-native SQLite/Skia assets at any depth,
+including nested `runtimes/*/native` and `nativeassets` trees, plus PDB/XML docs; the host and guest
+worker supply them. Provenance rescans and fails if any host-owned DLL or native asset remains.
+Module-owned libraries (`Re.Steam`) stay; duplicate copies across modules must have identical bytes.
 
 Module publishes are RID-specific (`linux-x64` default, or `RID`/`--rid`); `--portable` or
-`RL_MODULE_PORTABLE=1` omits `--runtime` (opt-in, not release default). With
-`RL_REQUIRE_SIGNED_MODULES=1`, base publish requires `RL_MODULE_SIGNING_KEY`. User installs target
-`$XDG_DATA_HOME/rook/user-modules`, outside CLI/desktop roots.
+`RL_MODULE_PORTABLE=1` omits `--runtime` (opt-in, not release default). The dev staging build
+(`workspace/build-dev.sh`) publishes modules, host and desktop for `linux-x64` (no all-RID
+runtimes), suppresses debug symbols/docs, deletes PDB/XML and runs the same module strip.
+With `RL_REQUIRE_SIGNED_MODULES=1`, base publish requires `RL_MODULE_SIGNING_KEY`. User installs
+target `$XDG_DATA_HOME/rook/user-modules`, outside CLI/desktop roots.
 
 Game/official-module packagers read `module.json` for publish properties and archive name
 (`<id>-<version>.tar.gz`), and fail before build if the registry source entry under
@@ -96,9 +106,10 @@ rl module verify <package.tar.gz> --trust-key publisher-public.pem --trust-mode 
 ```
 
 `check` reads the manifest with the host reader, builds/tests and checks entry/dependency ABI.
-`pack` publishes for the host RID, strips host-owned assemblies, writes `provenance.json`, signs v6
-when a key is given, verifies staging and writes `<id>-<version>.tar.gz` with sorted entries and
-epoch timestamps. `--portable`, `--rid`, `--output`, `--from-publish` cover official-script cases.
+`pack` publishes for the host RID, strips host-provided assemblies and host-native SQLite/Skia
+assets recursively, writes `provenance.json`, signs v6 when a key is given, verifies staging and
+writes `<id>-<version>.tar.gz` with sorted entries and epoch timestamps. `--portable`, `--rid`,
+`--output`, `--from-publish` cover official-script cases.
 `verify` inspects manifest, trust, ABI, entry metadata, dependencies and file tree without loading;
 `--load` performs the same structural entry check and never executes module code.
 

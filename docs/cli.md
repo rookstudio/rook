@@ -106,12 +106,15 @@ and a delegated cgroup v2 parent exposing `cpu`/`memory`/`pids`. Plain shell may
 `sandbox.unavailable cgroup_controllers_missing cpu`; use a delegated service such as
 `systemd-run --user --wait --pipe --collect --property=Delegate=yes
 --property=DelegateSubgroup=supervisor -- ./scripts/check-sandbox-command-mode.sh --no-build`.
-Keep `native/rook-sandbox`, `sandbox/worker/Re.Sandbox.Worker` and
-`sandbox/module-worker/Re.Sandbox.ModuleWorker` beside `rl`. Guest path/launch/process authority
-is per-dispatch consent from parsed CLI values (`ParamEffect.Process` flags present; file/dir
-controls grant exact-path read, write only with `Write`/`Delete`; no widening); selected-file CLI
-paths must be fully qualified. `state`/`cache` grants are bounded (1 GiB each) and checked before/
-after dispatch only; guest store provides atomic `IStore`/`IStoreAtomic`; pre-release data/old
+Keep `native/rook-sandbox`, `sandbox/worker/Re.Sandbox.Worker`,
+`sandbox/module-worker/Re.Sandbox.ModuleWorker` and the shared sandbox runtime
+(`sandbox/host/fxr/<version>/libhostfxr.so`, `sandbox/shared/Microsoft.NETCore.App/<version>/`)
+beside `rl`; workers resolve it via `DOTNET_ROOT=<release-root>/sandbox`. Guest
+path/launch/process authority is per-dispatch consent from parsed CLI values
+(`ParamEffect.Process` flags present; file/dir controls grant exact-path read, write only with
+`Write`/`Delete`; no widening); selected-file CLI paths must be fully qualified. `state`/`cache`
+grants are bounded (1 GiB each) and checked before/after dispatch only; guest store provides
+atomic `IStore`/`IStoreAtomic`; pre-release data/old
 in-process SQLite are not migrated. Details/unsupported families: [`security.md`](security.md).
 
 Authoring/publication:

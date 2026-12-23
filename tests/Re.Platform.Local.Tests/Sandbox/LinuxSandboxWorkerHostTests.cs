@@ -70,8 +70,10 @@ public sealed class LinuxSandboxWorkerHostTests
         var admission = Assert.IsType<SandboxWorkerAdmission>(admitted.Admission);
         Assert.Equal("linux-x64-managed", admission.Plan.Profile.Id);
         Assert.Equal(worker, admission.LaunchRequest.Executable);
-        Assert.Equal(Path.GetDirectoryName(worker), admission.LaunchRequest.PrivateRuntimeRoot);
-        Assert.Contains(admission.LaunchRequest.PrivateRuntimeRoot, admission.LaunchRequest.ReadOnlyRoots);
+        var runtimeRoot = Path.Combine(fixture.HelperReleaseRoot, "sandbox");
+        Assert.Equal(runtimeRoot, admission.LaunchRequest.PrivateRuntimeRoot);
+        Assert.Contains(runtimeRoot, admission.LaunchRequest.ReadOnlyRoots);
+        Assert.Equal(runtimeRoot, admission.LaunchRequest.Environment["DOTNET_ROOT"]);
         Assert.Equal("worker.echo@1:6869", admission.WorkerOperation);
         Assert.Matches("^[0-9a-f]{64}$", admission.DescriptorDigest);
         Assert.Matches("^[0-9a-f]{64}$", admission.PlanDigest);
@@ -301,7 +303,10 @@ public sealed class LinuxSandboxWorkerHostTests
         Assert.True(admitted.IsAllowed, Describe(admitted.Refusals));
         var admission = Assert.IsType<SandboxWorkerAdmission>(admitted.Admission);
         Assert.Equal(moduleWorker, admission.LaunchRequest.Executable);
-        Assert.Equal(Path.GetDirectoryName(moduleWorker), admission.LaunchRequest.PrivateRuntimeRoot);
+        var runtimeRoot = Path.Combine(fixture.HelperReleaseRoot, "sandbox");
+        Assert.Equal(runtimeRoot, admission.LaunchRequest.PrivateRuntimeRoot);
+        Assert.Contains(runtimeRoot, admission.LaunchRequest.ReadOnlyRoots);
+        Assert.Equal(runtimeRoot, admission.LaunchRequest.Environment["DOTNET_ROOT"]);
         Assert.Contains(snapshot, admission.Plan.ReadOnlyRoots);
         Assert.Contains(content, admission.Plan.ReadOnlyRoots);
         Assert.Contains(state, admission.Plan.WritableRoots);

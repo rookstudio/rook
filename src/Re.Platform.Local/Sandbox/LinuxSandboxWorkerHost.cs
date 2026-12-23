@@ -58,9 +58,10 @@ internal interface ISandboxWorkerHost
 /// all validate; there is no environment-only override or in-process fallback.</summary>
 internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
 {
-    internal const string WorkerRelativeDirectory = "sandbox/worker";
+    internal const string SandboxRelativeDirectory = "sandbox";
+    internal const string WorkerRelativeDirectory = SandboxRelativeDirectory + "/worker";
     internal const string WorkerExecutableName = "Re.Sandbox.Worker";
-    internal const string ModuleWorkerRelativeDirectory = "sandbox/module-worker";
+    internal const string ModuleWorkerRelativeDirectory = SandboxRelativeDirectory + "/module-worker";
     internal const string ModuleWorkerExecutableName = "Re.Sandbox.ModuleWorker";
 
     private readonly SandboxProfile _profile;
@@ -247,8 +248,11 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
     {
         var runtimeRoot = Path.Combine(
             _helperLocator.ReleaseRoot,
-            WorkerRelativeDirectory);
-        var executable = Path.Combine(runtimeRoot, WorkerExecutableName);
+            SandboxRelativeDirectory);
+        var executable = Path.Combine(
+            _helperLocator.ReleaseRoot,
+            WorkerRelativeDirectory,
+            WorkerExecutableName);
         var roots = ImmutableArray.CreateBuilder<string>();
         roots.Add(runtimeRoot);
         if (OperatingSystem.IsLinux()
@@ -270,8 +274,11 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
     {
         var runtimeRoot = Path.Combine(
             _helperLocator.ReleaseRoot,
-            ModuleWorkerRelativeDirectory);
-        var executable = Path.Combine(runtimeRoot, ModuleWorkerExecutableName);
+            SandboxRelativeDirectory);
+        var executable = Path.Combine(
+            _helperLocator.ReleaseRoot,
+            ModuleWorkerRelativeDirectory,
+            ModuleWorkerExecutableName);
         var roots = ImmutableArray.CreateBuilder<string>();
         roots.Add(runtimeRoot);
         if (!string.IsNullOrWhiteSpace(guest.SnapshotDirectory)

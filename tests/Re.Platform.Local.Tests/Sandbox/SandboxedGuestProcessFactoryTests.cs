@@ -51,8 +51,7 @@ public sealed class SandboxedGuestProcessFactoryTests
         Assert.Contains(layout.Content, plan.ReadOnlyRoots);
         var runtimeRoot = Path.Combine(
             fixture.HelperReleaseRoot,
-            "sandbox",
-            "module-worker");
+            "sandbox");
         Assert.Equal(runtimeRoot, plan.PrivateRuntimeRoot);
         Assert.Contains(runtimeRoot, plan.ReadOnlyRoots);
         Assert.Contains(layout.Snapshot, plan.ReadOnlyRoots);

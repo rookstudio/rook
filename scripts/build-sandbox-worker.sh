@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Publish the release-owned Linux x86-64 sandbox worker bootstrap and stage it where
-# LinuxSandboxWorkerHost expects it: <release-root>/sandbox/worker/Re.Sandbox.Worker.
+# Publish the release-owned Linux x86-64 sandbox worker bootstrap as a framework-dependent
+# apphost and stage it where LinuxSandboxWorkerHost expects it:
+# <release-root>/sandbox/worker/Re.Sandbox.Worker. The one shared .NET runtime is staged by
+# scripts/build-sandbox-runtime.sh under <release-root>/sandbox and selected via DOTNET_ROOT.
 #
 # Usage: scripts/build-sandbox-worker.sh [output-directory]
 #   output-directory defaults to artifacts/sandbox-worker/linux-x64
@@ -11,7 +13,7 @@ cd "$(dirname "$0")/.."
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--help)
-            sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         --)
@@ -53,16 +55,40 @@ case "$output_absolute" in
 esac
 output_directory="$output_absolute"
 
+runtime_version=$(
+    MSBUILDDISABLENODEREUSE=1 dotnet msbuild "$project" \
+        -p:Configuration=Release \
+        -getItem:KnownFrameworkReference 2>/dev/null |
+        awk -F'"' '
+            /"Identity": "Microsoft\.NETCore\.App"/ { core = 1; next }
+            /"Identity":/ { core = 0 }
+            core && /"TargetFramework": "net10\.0"/ { net10 = 1; next }
+            core && /"TargetFramework":/ { core = 0; net10 = 0 }
+            !printed && core && net10 && /"LatestRuntimeFrameworkVersion":/ {
+                print $4
+                printed = 1
+            }
+        '
+) || runtime_version=
+if [ -z "$runtime_version" ]; then
+    printf 'build-sandbox-worker: could not resolve the Microsoft.NETCore.App runtime version\n' >&2
+    exit 1
+fi
+
 rm -rf "$output_directory"
 mkdir -p "$output_directory"
+rm -f \
+    src/Re.Sandbox.Worker/bin/Release/net*/linux-x64/Re.Sandbox.Worker.runtimeconfig.json \
+    src/Re.Sandbox.Worker/obj/Release/net*/linux-x64/Re.Sandbox.Worker.genruntimeconfig.cache
 MSBUILDDISABLENODEREUSE=1 dotnet publish "$project" \
     --configuration Release \
     --runtime linux-x64 \
-    --self-contained true \
+    --self-contained false \
     --nologo \
     -p:UseSharedCompilation=false \
     -p:PublishSingleFile=false \
     -p:PublishReadyToRun=false \
+    -p:RuntimeFrameworkVersion="$runtime_version" \
     --output "$output_directory" || {
     printf 'build-sandbox-worker: dotnet publish failed\n' >&2
     exit 1
@@ -83,6 +109,20 @@ find "$output_directory" -type l -print -quit | grep -q . && {
 }
 [ -s "$output_directory/Re.Sandbox.Worker.dll" ] || {
     printf 'build-sandbox-worker: published worker assembly is missing\n' >&2
+    exit 1
+}
+runtimeconfig="$output_directory/Re.Sandbox.Worker.runtimeconfig.json"
+[ -s "$runtimeconfig" ] || {
+    printf 'build-sandbox-worker: published worker runtimeconfig is missing\n' >&2
+    exit 1
+}
+grep -Fq "\"version\": \"$runtime_version\"" "$runtimeconfig" || {
+    printf 'build-sandbox-worker: published worker runtimeconfig does not target Microsoft.NETCore.App %s\n' \
+        "$runtime_version" >&2
+    exit 1
+}
+[ ! -e "$output_directory/libcoreclr.so" ] || {
+    printf 'build-sandbox-worker: published worker must be framework-dependent\n' >&2
     exit 1
 }
 printf 'sandbox worker staged at %s/Re.Sandbox.Worker\n' "$output_directory"

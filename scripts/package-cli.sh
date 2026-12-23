@@ -8,7 +8,7 @@
 # Usage: scripts/package-cli.sh
 #
 # Output:
-#   artifacts/rl-publish/            rl + native libs, rl-complete, enrollment.json, modules/, release-inventory.json, sdk-feed/, native/rook-sandbox, sandbox/worker/Re.Sandbox.Worker
+#   artifacts/rl-publish/            rl + native libs, rl-complete, enrollment.json, modules/, release-inventory.json, sdk-feed/, native/rook-sandbox, sandbox/{worker,module-worker,host,shared}
 #   artifacts/rl-linux-x64.tar.gz    release archive
 #   artifacts/rl-linux-x64.tar.gz.sha256
 set -euo pipefail
@@ -132,6 +132,9 @@ step 'native sandbox helper'
 ./scripts/build-sandbox-helper.sh "$publish_dir/native" || fail 'native sandbox helper'
 [ -x "$publish_dir/native/rook-sandbox" ] || fail 'native sandbox helper is missing or not executable'
 
+step 'sandbox shared runtime'
+./scripts/build-sandbox-runtime.sh "$publish_dir/sandbox" || fail 'sandbox shared runtime'
+
 step 'sandbox worker bootstrap'
 ./scripts/build-sandbox-worker.sh "$publish_dir/sandbox/worker" || fail 'sandbox worker bootstrap'
 [ -x "$publish_dir/sandbox/worker/Re.Sandbox.Worker" ] || \
@@ -150,8 +153,38 @@ step 'sandbox module worker bootstrap'
   fail 'sandbox module worker executable must not be a symbolic link'
 [ -s "$publish_dir/sandbox/module-worker/Re.Sandbox.ModuleWorker.dll" ] || \
   fail 'sandbox module worker assembly is missing'
+
+step 'sandbox runtime layout'
+runtime_versions=("$publish_dir"/sandbox/shared/Microsoft.NETCore.App/*)
+[ "${#runtime_versions[@]}" -eq 1 ] && [ -d "${runtime_versions[0]}" ] || \
+  fail 'sandbox shared runtime must contain exactly one Microsoft.NETCore.App version'
+sandbox_runtime_version=$(basename "${runtime_versions[0]}")
+for required in \
+  "$publish_dir/sandbox/host/fxr/$sandbox_runtime_version/libhostfxr.so" \
+  "${runtime_versions[0]}/Microsoft.NETCore.App.deps.json" \
+  "${runtime_versions[0]}/Microsoft.NETCore.App.runtimeconfig.json" \
+  "${runtime_versions[0]}/System.Private.CoreLib.dll" \
+  "${runtime_versions[0]}/libcoreclr.so" \
+  "${runtime_versions[0]}/libhostpolicy.so"; do
+  [ -f "$required" ] || fail "sandbox shared runtime is missing $required"
+done
+for runtimeconfig in \
+  "$publish_dir/sandbox/worker/Re.Sandbox.Worker.runtimeconfig.json" \
+  "$publish_dir/sandbox/module-worker/Re.Sandbox.ModuleWorker.runtimeconfig.json"; do
+  [ -s "$runtimeconfig" ] || \
+    fail "sandbox worker runtimeconfig is missing: $runtimeconfig"
+  grep -Fq "\"version\": \"$sandbox_runtime_version\"" "$runtimeconfig" || \
+    fail "sandbox worker runtimeconfig does not match shared runtime $sandbox_runtime_version: $runtimeconfig"
+done
+for worker_dir in "$publish_dir/sandbox/worker" "$publish_dir/sandbox/module-worker"; do
+  [ ! -e "$worker_dir/libcoreclr.so" ] || \
+    fail 'sandbox worker must not bundle a duplicate private runtime'
+done
+find "$publish_dir/sandbox" -type f \
+  \( -name '*.pdb' -o -name '*.xml' -o -name '*.cs' \) -print -quit | grep -q . && \
+  fail 'sandbox publish contains debug symbols, docs or source files'
 find "$publish_dir/sandbox" -type l -print -quit | grep -q . && \
-  fail 'sandbox worker publish contains a symbolic link'
+  fail 'sandbox publish contains a symbolic link'
 
 step 'public SDK package build'
 ./scripts/pack-sdk.sh || fail 'public SDK packages did not build'

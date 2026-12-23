@@ -34,6 +34,7 @@ stage_group() {
         mkdir "$output" || fail "cannot stage $id; check for duplicate module ids"
         echo "dev: publishing $id $version"
         dotnet publish "$directory" -c Release -m:1 --nologo -v:q --self-contained false \
+            --runtime linux-x64 \
             -p:DebugType=None -p:DebugSymbols=false -p:ModuleVersion="$version" -o "$output"
         "$rook/scripts/package-module-view.sh" "$directory" "$output" "$version"
         cmp "$manifest" "$output/module.json"
@@ -52,8 +53,10 @@ find "$stage/modules" -type f \( -name '*.pdb' -o -name '*.xml' \) -delete
 
 publish() {
     echo "dev: publishing ${1##*/}"
-    dotnet publish "$rook/$1" -c Release --self-contained false -p:PublishReadyToRun=false \
-        -m:1 --nologo -v:q -o "$stage/$2"
+    dotnet publish "$rook/$1" -c Release --self-contained false --runtime linux-x64 \
+        -p:PublishReadyToRun=false -p:DebugType=None -p:DebugSymbols=false \
+        -p:GenerateDocumentationFile=false -m:1 --nologo -v:q -o "$stage/$2"
+    find "$stage/$2" -type f \( -name '*.pdb' -o -name '*.xml' \) -delete
 }
 publish src/Re.Cli.App host
 publish apps/desktop/Rook.Desktop.App desktop

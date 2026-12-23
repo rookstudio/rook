@@ -287,20 +287,10 @@ internal sealed class SandboxedGuestProcessFactory
             ImmutableArray<SandboxRefusal>.Empty);
     }
 
-    private string ResolveRuntimeRoot()
-    {
-        var moduleWorker = Path.Combine(
+    private string ResolveRuntimeRoot() =>
+        Path.Combine(
             _helperLocator.ReleaseRoot,
-            LinuxSandboxWorkerHost.ModuleWorkerRelativeDirectory);
-        if (Directory.Exists(moduleWorker))
-            return moduleWorker;
-        var worker = Path.Combine(
-            _helperLocator.ReleaseRoot,
-            LinuxSandboxWorkerHost.WorkerRelativeDirectory);
-        if (Directory.Exists(worker))
-            return worker;
-        return moduleWorker;
-    }
+            LinuxSandboxWorkerHost.SandboxRelativeDirectory);
 
     private ImmutableArray<string> BuildReadOnlyRoots(
         string runtimeRoot,

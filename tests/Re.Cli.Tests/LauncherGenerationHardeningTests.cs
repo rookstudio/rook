@@ -366,6 +366,60 @@ public sealed class LauncherGenerationHardeningTests
         }
     }
 
+    [Fact]
+    public async Task RevisionProbeIgnoresRoutineHeartbeatTimestampsButDetectsStateChanges()
+    {
+        var directory = Directory.CreateTempSubdirectory("rook-revision-heartbeat-").FullName;
+        try
+        {
+            var storePath = Path.Combine(directory, "product.db");
+            var clock = new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero);
+            var store = new SqliteAppStore(storePath);
+            var probe = new SqliteStoreRevisionProbe(storePath);
+            var discordEntity = new EntityRef("discord.state", "default");
+            await store.SetAsync(discordEntity, new ProbeDiscordComponent(
+                1, new ProbeDiscordState(false, false, clock)));
+            var discordBaseline = probe.Read();
+
+            await store.SetAsync(discordEntity, new ProbeDiscordComponent(
+                1, new ProbeDiscordState(false, false, clock.AddSeconds(15))));
+            probe.Read().Should().Be(discordBaseline,
+                "a disabled presence loop updating only UpdatedAt is not a durable mutation");
+
+            await store.SetAsync(discordEntity, new ProbeDiscordComponent(
+                1, new ProbeDiscordState(true, true, clock.AddSeconds(30))));
+            var discordConnected = probe.Read();
+            discordConnected.Should().NotBe(discordBaseline,
+                "a real presence state change must still invalidate cursors");
+
+            var sessionEntity = new EntityRef("play.session", "session-1");
+            await store.SetAsync(sessionEntity, new ProbePlayComponent(
+                1, new ProbePlaySession("Running", clock)));
+            var playBaseline = probe.Read();
+
+            await store.SetAsync(sessionEntity, new ProbePlayComponent(
+                1, new ProbePlaySession("Running", clock.AddSeconds(30))));
+            probe.Read().Should().Be(playBaseline,
+                "a play-session heartbeat updating only LastHeartbeatAt is not a durable mutation");
+
+            await store.SetAsync(sessionEntity, new ProbePlayComponent(
+                1, new ProbePlaySession("Exited", clock.AddSeconds(31))));
+            probe.Read().Should().NotBe(playBaseline,
+                "a play-session state transition must still invalidate cursors");
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
 
     [Fact]
     public async Task TrustedGameStatusProviderStillListsAndInspectsGames()
@@ -1670,6 +1724,19 @@ public sealed class LauncherGenerationHardeningTests
             await Task.Delay(10).ConfigureAwait(false);
         }
     }
+
+    private sealed record ProbeDiscordComponent(int Version, ProbeDiscordState Data);
+
+    private sealed record ProbePlayComponent(int Version, ProbePlaySession Data);
+
+    private sealed record ProbeDiscordState(
+        bool Enabled,
+        bool Connected,
+        DateTimeOffset UpdatedAt);
+
+    private sealed record ProbePlaySession(
+        string State,
+        DateTimeOffset LastHeartbeatAt);
 
     private sealed class ProbeRow
     {

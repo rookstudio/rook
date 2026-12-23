@@ -230,14 +230,19 @@ internal sealed class LauncherRuntime : IAsyncDisposable
 internal sealed class ModuleRecoveryFailedException(string message) : Exception(message);
 
 /// <summary>Reads a bounded durable mutation revision from the shared SQLite product store.
-/// It hashes the component count and sum of per-row revisions excluding operation/ledger rows
-/// and the host-internal scheduled-window dedup record; inserts, updates, deletes and external
-/// CLI/module writers all change the value. The probe
-/// never writes; an absent store reads as revision zero, while SQLite/IO failures surface to the
-/// caller so the state hub emits a fail-closed external-write resync and reports the error.</summary>
+/// It hashes the component count and sum of per-row revisions excluding operation/ledger rows,
+/// the host-internal scheduled-window dedup record and heartbeat-only observation timestamps
+/// on the Discord presence state and active play session rows; inserts, meaningful updates,
+/// deletes and external CLI/module writers all change the value. The probe never writes; an
+/// absent store reads as revision zero, while SQLite/IO failures surface to the caller so the
+/// state hub emits a fail-closed external-write resync and reports the error.</summary>
 internal sealed class SqliteStoreRevisionProbe
 {
+    private const string PlaySessionKind = "play.session";
+    private const string DiscordStateKind = "discord.state";
     private readonly string _path;
+    private sealed record Observations(long Count, long Revisions, ulong Content);
+    private volatile Observations? _observations;
 
     internal SqliteStoreRevisionProbe(string path)
     {
@@ -259,38 +264,99 @@ internal sealed class SqliteStoreRevisionProbe
         }.ToString();
         using var connection = new SqliteConnection(connectionString);
         connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText =
-            """
-            SELECT COUNT(*), COALESCE(SUM(revision), 0)
-            FROM components
-            WHERE kind NOT IN (
-                're.application/operation',
-                're.application/operation-idempotency',
-                're.launcher/scheduled-operation-dedup')
-            """;
-        using var reader = command.ExecuteReader();
-        if (!reader.Read())
-            return 0;
-        var count = reader.GetInt64(0);
-        var sum = reader.GetInt64(1);
-        return Fnv1a(count, sum);
+        using var snapshot = connection.BeginTransaction(deferred: true);
+        long count;
+        long sum;
+        long observationCount;
+        long observationSum;
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = snapshot;
+            command.CommandText =
+                $"""
+                SELECT COUNT(*), COALESCE(SUM(revision), 0),
+                       COUNT(*) FILTER (WHERE kind IN ('{PlaySessionKind}', '{DiscordStateKind}')),
+                       COALESCE(SUM(revision) FILTER (WHERE kind IN ('{PlaySessionKind}', '{DiscordStateKind}')), 0)
+                FROM components
+                WHERE kind NOT IN (
+                    're.application/operation',
+                    're.application/operation-idempotency',
+                    're.launcher/scheduled-operation-dedup')
+                """;
+            using var reader = command.ExecuteReader();
+            if (!reader.Read())
+                return 0;
+            count = reader.GetInt64(0);
+            sum = reader.GetInt64(1);
+            observationCount = reader.GetInt64(2);
+            observationSum = reader.GetInt64(3);
+        }
+
+        var hash = Fnv1a(Fnv1a(14695981039346656037UL, count), sum - observationSum);
+        if (observationCount == 0)
+        {
+            _observations = null;
+            return unchecked((long)hash);
+        }
+        // Do not parse the entire play history on every poll. Both queries read one snapshot.
+        var observations = _observations;
+        if (observations is null || observations.Count != observationCount || observations.Revisions != observationSum)
+            _observations = observations = new(observationCount, observationSum, ReadObservations(connection, snapshot));
+        return unchecked((long)Fnv1a(hash, (long)observations.Content));
     }
 
-    private static long Fnv1a(long count, long sum)
+    private static ulong ReadObservations(SqliteConnection connection, SqliteTransaction snapshot)
     {
-        const ulong Offset = 14695981039346656037UL;
-        const ulong Prime = 1099511628211UL;
-        var hash = Offset;
-        foreach (var value in new[] { count, sum })
+        var hash = 14695981039346656037UL;
+        // Presence and play-time heartbeats rewrite their observation timestamp every 15-30s.
+        // Those rows still participate through their normalized content, so a real state change
+        // (connectivity, activity, session state) invalidates cursors while a timestamp-only
+        // heartbeat does not force a global resync.
+        using (var command = connection.CreateCommand())
         {
-            var bytes = BitConverter.GetBytes(value);
-            foreach (var item in bytes)
+            command.Transaction = snapshot;
+            command.CommandText =
+                $"""
+                SELECT kind, id, type,
+                    CASE kind
+                        WHEN '{PlaySessionKind}' THEN json_remove(json, '$.Data.LastHeartbeatAt')
+                        WHEN '{DiscordStateKind}' THEN json_remove(json, '$.Data.UpdatedAt')
+                        ELSE json
+                    END
+                FROM components
+                WHERE kind IN ('{PlaySessionKind}', '{DiscordStateKind}')
+                ORDER BY kind, id, type
+                """;
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
             {
-                hash ^= item;
-                hash *= Prime;
+                hash = Fnv1a(hash, reader.GetString(0));
+                hash = Fnv1a(hash, reader.GetString(1));
+                hash = Fnv1a(hash, reader.GetString(2));
+                hash = Fnv1a(hash, reader.GetString(3));
             }
         }
-        return unchecked((long)hash);
+        return hash;
+    }
+
+    private static ulong Fnv1a(ulong hash, long value)
+    {
+        for (int i = 0; i < sizeof(long); i++)
+        {
+            hash ^= unchecked((byte)value);
+            value >>= 8;
+            hash *= 1099511628211UL;
+        }
+        return hash;
+    }
+
+    private static ulong Fnv1a(ulong hash, string value)
+    {
+        foreach (var item in value)
+        {
+            hash ^= item;
+            hash *= 1099511628211UL;
+        }
+        return hash;
     }
 }

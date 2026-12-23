@@ -48,8 +48,10 @@ public sealed class ContentUpdateWorkflow(
     {
         var candidates = await CandidatesAsync(gameId, ct).ConfigureAwait(false);
         var policies = await ReadPoliciesAsync(ct).ConfigureAwait(false);
-        var checks = check ? await ReadCheckCacheAsync(ct).ConfigureAwait(false) : null;
+        Dictionary<string, ContentUpdateCacheEntry>? checks = null;
         var checksChanged = false;
+        if (check)
+            (checks, checksChanged) = await ReadCheckCacheAsync(ct).ConfigureAwait(false);
         var rows = new List<ContentUpdateStatus>(candidates.Count);
         foreach (var candidate in candidates)
         {
@@ -110,7 +112,7 @@ public sealed class ContentUpdateWorkflow(
     {
         var candidates = await CandidatesAsync(gameId, ct).ConfigureAwait(false);
         var policies = await ReadPoliciesAsync(ct).ConfigureAwait(false);
-        var checks = await ReadCheckCacheAsync(ct).ConfigureAwait(false);
+        var (checks, _) = await ReadCheckCacheAsync(ct).ConfigureAwait(false);
         var rows = new List<ContentUpdateStatus>(candidates.Count);
         foreach (var candidate in candidates)
         {
@@ -280,11 +282,11 @@ public sealed class ContentUpdateWorkflow(
 
         try
         {
-            var checks = await ReadCheckCacheAsync(ct).ConfigureAwait(false);
+            var (checks, pruned) = await ReadCheckCacheAsync(ct).ConfigureAwait(false);
             var (check, stored) = await CheckAsync(
                     candidate.Update, instanceId, checks, refresh: false, ct)
                 .ConfigureAwait(false);
-            if (stored)
+            if (stored || pruned)
                 await WriteCheckCacheAsync(checks, ct).ConfigureAwait(false);
             if (!check.Available)
                 return new ContentUpdateGate(true, false);
@@ -427,7 +429,7 @@ public sealed class ContentUpdateWorkflow(
             && cache.TryGetValue(key, out var cached)
             && cached is not null
             && cached.Check is not null
-            && now - cached.CheckedAtUtc < CheckCacheLifetime)
+            && IsFresh(now, cached))
         {
             return (cached.Check, false);
         }
@@ -443,47 +445,66 @@ public sealed class ContentUpdateWorkflow(
         string? instanceId,
         CancellationToken ct)
     {
-        var cache = await ReadCheckCacheAsync(ct).ConfigureAwait(false);
-        if (!cache.Remove(CheckKey(gameId, instanceId)))
+        var (cache, pruned) = await ReadCheckCacheAsync(ct).ConfigureAwait(false);
+        if (!cache.Remove(CheckKey(gameId, instanceId)) && !pruned)
             return;
         await WriteCheckCacheAsync(cache, ct).ConfigureAwait(false);
     }
 
-    private async Task<Dictionary<string, ContentUpdateCacheEntry>> ReadCheckCacheAsync(
-        CancellationToken ct)
+    private async Task<(Dictionary<string, ContentUpdateCacheEntry> Entries, bool Pruned)>
+        ReadCheckCacheAsync(CancellationToken ct)
     {
         var setting = await _settings.ReadAsync(ContentUpdateSettingKeys.CheckCache, ct)
             .ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(setting))
-            return new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal);
+            return (new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal), false);
         try
         {
             var parsed = JsonSerializer.Deserialize<Dictionary<string, ContentUpdateCacheEntry>>(
                 setting);
-            return parsed is null
-                ? new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal)
-                : parsed
-                    .Where(entry => entry.Value is { Check: not null })
-                    .ToDictionary(
-                        entry => entry.Key,
-                        entry => entry.Value,
-                        StringComparer.Ordinal);
+            if (parsed is null)
+                return (new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal), false);
+            var now = _time.GetUtcNow();
+            var fresh = new Dictionary<string, ContentUpdateCacheEntry>(
+                parsed.Count, StringComparer.Ordinal);
+            var pruned = false;
+            foreach (var entry in parsed)
+            {
+                if (entry.Value is { Check: not null } value && IsFresh(now, value))
+                    fresh[entry.Key] = value;
+                else
+                    pruned = true;
+            }
+            return (fresh, pruned);
         }
         catch (JsonException)
         {
             // A cache is reconstructible evidence. A malformed cache is discarded, never a policy
             // refusal, and the next adapter check repopulates it.
-            return new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal);
+            return (new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal), false);
         }
     }
 
     private Task WriteCheckCacheAsync(
         Dictionary<string, ContentUpdateCacheEntry> cache,
-        CancellationToken ct) =>
-        _settings.WriteAsync(
+        CancellationToken ct)
+    {
+        var now = _time.GetUtcNow();
+        var fresh = new Dictionary<string, ContentUpdateCacheEntry>(
+            cache.Count, StringComparer.Ordinal);
+        foreach (var entry in cache)
+        {
+            if (entry.Value is { Check: not null } value && IsFresh(now, value))
+                fresh[entry.Key] = value;
+        }
+        return _settings.WriteAsync(
             ContentUpdateSettingKeys.CheckCache,
-            JsonSerializer.Serialize(cache),
+            JsonSerializer.Serialize(fresh),
             ct);
+    }
+
+    private static bool IsFresh(DateTimeOffset now, ContentUpdateCacheEntry entry) =>
+        now - entry.CheckedAtUtc < CheckCacheLifetime;
 
     private async Task<Dictionary<string, ContentUpdatePolicy>> ReadPoliciesAsync(
         CancellationToken ct)

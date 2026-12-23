@@ -9,6 +9,7 @@ using Re.GameKit;
 using Re.Module.Sdk;
 using Re.Modules;
 using Re.Modules.Management;
+using Re.Platform.Local;
 using Re.Product;
 
 namespace Re.Cli.Tests;
@@ -1232,6 +1233,61 @@ public sealed class ModuleManagementTests
         {
             TestDirectory.Delete(root);
         }
+    }
+
+    [Fact]
+    public async Task LoadingARegistryPrunesExpiredCacheButKeepsFreshDocumentsAndPackages()
+    {
+        using var layout = new Layout();
+        var services = new ModuleServices();
+        services.Provide(new ProductPaths(
+            Path.Combine(layout.Base, "data"),
+            Path.Combine(layout.Base, "config"),
+            Path.Combine(layout.Base, "cache")));
+        var registryCache = ModuleRegistryLoader.CacheRootFor(services);
+        var packages = Path.Combine(registryCache, "packages");
+        Directory.CreateDirectory(packages);
+        var now = DateTime.UtcNow;
+        var expiredDocument = Path.Combine(registryCache, "expired.json");
+        var freshDocument = Path.Combine(registryCache, "fresh.json");
+        File.WriteAllText(expiredDocument, "{}");
+        File.WriteAllText(freshDocument, "{}");
+        File.SetLastWriteTimeUtc(expiredDocument, now.AddDays(-60));
+        File.SetLastWriteTimeUtc(freshDocument, now);
+        var packagePaths = Enumerable.Range(0, ModuleCachePruner.DefaultKeepPackages + 2)
+            .Select(index => Path.Combine(packages, $"package-{index:D2}.pkg"))
+            .ToArray();
+        for (var index = 0; index < packagePaths.Length; index++)
+        {
+            File.WriteAllText(packagePaths[index], "package");
+            File.SetLastWriteTimeUtc(packagePaths[index], now.AddDays(-40 - index));
+        }
+
+        var registryPath = Path.Combine(layout.Base, "registry.json");
+        File.WriteAllText(
+            registryPath,
+            JsonSerializer.Serialize(new ModuleRegistryDocument(
+                Name: "Test registry",
+                IssuedAt: DateTimeOffset.UtcNow,
+                ExpiresAt: DateTimeOffset.UtcNow.AddDays(30))));
+        var loader = new ModuleRegistryLoader(
+            new ModuleDeployment(
+                layout.Root,
+                new ModuleTrustPolicy(ModuleTrustMode.Permissive)),
+            services);
+
+        var loaded = await loader.LoadAsync(registryPath, refresh: true, CancellationToken.None);
+
+        loaded.Error.Should().BeNull();
+        loaded.Registry.Should().NotBeNull();
+        File.Exists(expiredDocument).Should().BeFalse("expired cache documents are pruned");
+        File.Exists(freshDocument).Should().BeTrue("fresh cache documents are retained");
+        packagePaths.Take(ModuleCachePruner.DefaultKeepPackages)
+            .Should().OnlyContain(path => File.Exists(path),
+                "the newest package archives stay for offline reinstall");
+        packagePaths.Skip(ModuleCachePruner.DefaultKeepPackages)
+            .Should().OnlyContain(path => !File.Exists(path),
+                "aged packages beyond the newest retained set are pruned");
     }
 
     private static void CreateTarGz(

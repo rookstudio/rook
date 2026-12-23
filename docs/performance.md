@@ -47,7 +47,7 @@ status    ~581 ms  (game cards and stats; command median)
 | Assembly load + `Register` | `LauncherModuleLoader` | 18 assemblies, ~100–190 ms | Recipes, DRG, Thunderstore, Proton dominate (cold JIT + I/O) |
 | Plugin resolution/activation | `Re.Host.PluginHost` | ~45 plugins | Commands are declarations on active plugins |
 | CLI catalog | `Re.Cli.ReCliApplication` | ~250 static commands | Route/descriptor validation + group synthesis (~17 ms) |
-| Recipes pack catalog | `Re.Module.Recipes.PackCatalog` | 2.4 MB / 333 packs / 27,600 paths | Parsed and validated from signed embedded resources every startup (~80 ms cold JIT) |
+| Recipes pack catalog | `Re.Module.Recipes.PackCatalog` | 2.4 MB / 334 packs / 27,600 paths | Parsed and validated from signed embedded resources every startup (~80 ms cold JIT); raw document buffers are bounded to the parallel parse workers, lookups use binary search over sorted packs, and `PackRegistration` objects are materialized lazily |
 | Loader integrity | `LoaderInstaller.Inspect` | 22–26 files per installed pack | Full SHA-256 by design |
 | Steam launch config | `SteamLaunchConfigurationProbe` | 54.6 KB `config.vdf`, userdata docs | Memoized per process by path/length/mtime |
 | Play stats | `PlayStatsService` | one SQLite read per page | `status` batches via `ListGamesAsync` |
@@ -61,8 +61,10 @@ Read-only commands still open SQLite read-write (repair/quarantine paths), but d
 process-session dir, adopt the ledger, flush a module snapshot or take the daily DB snapshot. The
 daily restore point is created before the first mutation; pure reads leave it untouched. `chmod`
 runs only when a mode is wrong. Only rebuildable caches are deleted: obsolete recipes pack-cache
-files for the current module build and module-snapshot GC (unreferenced objects, metadata/fingerprint
-sidecars and orphan module cache directories).
+files for the current module build, expired registry documents and aged package archives after a
+successful verified registry load, expired content-update check entries on the next mutating read,
+and module-snapshot GC (unreferenced objects, metadata/fingerprint sidecars and orphan module cache
+directories).
 
 ## Decisions
 
@@ -71,7 +73,7 @@ sidecars and orphan module cache directories).
 - **Batch reads at the surface.** `status` reads play stats once and projects cards; a broken ledger drops stats, never a card.
 - **Skip work with no consumer.** Doctor skips store walk without a capacity target; catalog packs without a local install skip loader inspection; untracked deployment files are not hashed on shallow scans.
 - **Lazy declared-root composition.** Roots come from `contributes.games[].roots` and `contributes.commandRoots`; the first positional root admits only participating modules + dependency closure. Platform roots (`status`, `module`, `doctor`, `overview`, …), home, `--help`, completion and unknown roots compose the full set. `contributes` is bound by signature v6. Account providers declare only needed roots (Microsoft: `library`, `minecraft`, `sunrise`, `party`; Ely.by: `library`, `minecraft`, `party`; Hytale/SS14 components: their game + `library`; DRG `drg-codec` participates in `drg`; `drg-mint` adds no root). Sharing/netplay declare `share`/`party`; adapters and Minecraft launch-path account providers declare `party`. A `library` command aggregates game modules, recipes, account providers, steam and proton while skipping unrelated modules.
-- **No persisted recipes pack cache.** `PackCatalog` parses/validates signed embedded resources against the signed index and vocabulary every startup; legacy cache files are deleted. A persisted raw cache still needs full revalidation and measured ~20 ms slower due to escaped JSON copy.
+- **No persisted recipes pack cache.** `PackCatalog` parses/validates signed embedded resources against the signed index and vocabulary every startup; legacy cache files are deleted. A persisted raw cache still needs full revalidation and measured ~20 ms slower due to escaped JSON copy. Embedded pack bytes are read per parallel parse worker instead of all at once, and registration views are lazy; the catalog still materializes every `GamePack` body at startup.
 
 ## Rejected or deferred
 

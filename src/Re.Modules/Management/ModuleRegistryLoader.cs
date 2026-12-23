@@ -74,6 +74,10 @@ internal sealed class ModuleRegistryLoader
     private const long MaximumPackageBytes = 256L * 1024 * 1024;
     private const int MaximumRedirects = 5;
     private static readonly TimeSpan FreshCache = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan CacheMaintenanceInterval = TimeSpan.FromHours(1);
+
+    private DateTime _lastCacheMaintenanceUtc;
+    private bool _cacheMaintenanceAttempted;
 
     // Module services expose one HttpClient that trusted modules may configure during
     // registration. Registry transport must not borrow it: a module may add default headers, and
@@ -123,7 +127,12 @@ internal sealed class ModuleRegistryLoader
 
         var kind = PeekKind(read.Json);
         if (string.Equals(kind, ModuleRegistryIndex.Kind, StringComparison.Ordinal))
-            return await LoadIndexAsync(source, read, refresh, ct).ConfigureAwait(false);
+        {
+            var indexLoad = await LoadIndexAsync(source, read, refresh, ct).ConfigureAwait(false);
+            if (indexLoad.Registry is not null)
+                MaintainCache();
+            return indexLoad;
+        }
 
         var registry = LoadRegistryJson(read.Json, source, out var registryError);
         if (registry is null)
@@ -132,6 +141,7 @@ internal sealed class ModuleRegistryLoader
         // Only a document that passed the caller's signature/parse verification may replace the
         // last known-good cache; a rejected fetch leaves the offline fallback intact.
         read.Commit?.Invoke();
+        MaintainCache();
         var warning = read.FromCache && read.Error is not null
             ? $"{read.Error} Using the cached registry."
             : UnsignedWarning(registry);
@@ -715,11 +725,25 @@ internal sealed class ModuleRegistryLoader
         }
     }
 
-    private static bool CacheIsFresh(string cacheFile)
+    private bool CacheIsFresh(string cacheFile)
     {
         if (!File.Exists(cacheFile))
             return false;
         return DateTime.UtcNow - File.GetLastWriteTimeUtc(cacheFile) < FreshCache;
+    }
+
+    /// <summary>Keeps the rebuildable registry cache bounded after a verified load: documents
+    /// older than the retention age are removed while fresh documents and the newest package
+    /// archives remain. Best-effort and throttled so a read never fails or scans repeatedly.</summary>
+    private void MaintainCache()
+    {
+        var now = DateTime.UtcNow;
+        if (_cacheMaintenanceAttempted
+            && now - _lastCacheMaintenanceUtc < CacheMaintenanceInterval)
+            return;
+        _cacheMaintenanceAttempted = true;
+        _lastCacheMaintenanceUtc = now;
+        ModuleCachePruner.PruneBestEffort(CacheRoot());
     }
 
     private string CacheRoot() => CacheRootFor(services);

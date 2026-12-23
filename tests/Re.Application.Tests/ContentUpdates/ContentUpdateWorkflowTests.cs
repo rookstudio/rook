@@ -93,6 +93,88 @@ public sealed class UpdateWorkflowTests
     }
 
     [Fact]
+    public async Task ExpiredCheckCacheEntriesAreDroppedOnReadAndNotPersisted()
+    {
+        var now = new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+        var game = new FakeUpdate("eco:test");
+        var settings = new FakeSettings
+        {
+            [ContentUpdateSettingKeys.CheckCache] = JsonSerializer.Serialize(
+                new Dictionary<string, object>
+                {
+                    ["eco:test\0"] = CacheEntry(now.AddMinutes(-1), "eco:test", available: true),
+                    ["eco:stale\0"] = CacheEntry(now.AddMinutes(-10), "eco:stale", available: true),
+                }),
+        };
+        var workflow = new ContentUpdateWorkflow(Registry(game), settings, new FixedTime(now));
+
+        var cached = await workflow.ListCachedAsync();
+
+        cached.Should().ContainSingle();
+        cached[0].Available.Should().BeTrue("a fresh cached check is still evidence");
+        settings.WriteCalls.Should().Be(0, "the cached query stays read-only");
+
+        var listed = await workflow.ListAsync(check: true);
+
+        listed.Should().ContainSingle();
+        listed[0].Available.Should().BeTrue();
+        game.Checks.Should().Be(0, "the fresh entry is reused without calling the adapter");
+        using var stored = JsonDocument.Parse(
+            await settings.ReadAsync(ContentUpdateSettingKeys.CheckCache));
+        stored.RootElement.EnumerateObject().Select(property => property.Name)
+            .Should().ContainSingle().Which.Should().Be("eco:test\0");
+    }
+
+    [Fact]
+    public async Task ExpiredCheckCacheEntryIsNotTrustedAndTheAdapterRunsAgain()
+    {
+        var now = new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+        var game = new FakeUpdate("eco:test");
+        var settings = new FakeSettings
+        {
+            [ContentUpdateSettingKeys.CheckCache] = JsonSerializer.Serialize(
+                new Dictionary<string, object>
+                {
+                    ["eco:test\0"] = CacheEntry(now.AddMinutes(-6), "eco:test", available: true),
+                }),
+        };
+        var workflow = new ContentUpdateWorkflow(Registry(game), settings, new FixedTime(now));
+
+        var cached = await workflow.ListCachedAsync();
+
+        cached.Should().ContainSingle();
+        cached[0].Available.Should().BeFalse("an expired check is no longer trusted evidence");
+
+        var listed = await workflow.ListAsync(check: true);
+
+        listed.Should().ContainSingle();
+        game.Checks.Should().Be(1, "the expired entry forces a fresh adapter check");
+        using var stored = JsonDocument.Parse(
+            await settings.ReadAsync(ContentUpdateSettingKeys.CheckCache));
+        DateTimeOffset.Parse(
+                stored.RootElement.GetProperty("eco:test\0")
+                    .GetProperty("CheckedAtUtc")
+                    .GetString()!)
+            .Should().Be(now);
+    }
+
+    private static object CacheEntry(DateTimeOffset checkedAt, string gameId, bool available) =>
+        new
+        {
+            CheckedAtUtc = checkedAt,
+            Check = new
+            {
+                GameId = gameId,
+                InstanceId = "main",
+                CurrentVersion = "old",
+                AvailableVersion = available ? "new" : "old",
+                Available = available,
+                Summary = available ? "update available" : "current",
+                Changes = Array.Empty<string>(),
+            },
+        };
+
+    [Fact]
     public async Task ExternalStoresAreNotSchedulable()
     {
         var game = new FakeUpdate("eco:external") { Managed = false };
@@ -293,6 +375,8 @@ public sealed class UpdateWorkflowTests
             [ContentUpdateSettingKeys.MaxConcurrency] = "1",
         };
 
+        public int WriteCalls { get; private set; }
+
         public string this[string key]
         {
             set => _values[key] = value;
@@ -304,6 +388,7 @@ public sealed class UpdateWorkflowTests
         public Task WriteAsync(string key, string value, CancellationToken ct = default)
         {
             _values[key] = value;
+            WriteCalls++;
             return Task.CompletedTask;
         }
     }

@@ -14,7 +14,29 @@ internal sealed record ModuleCachePruneResult(
 /// archives for offline reinstall. Downloads and verification never depend on cache history.</summary>
 internal static class ModuleCachePruner
 {
+    /// <summary>The default age after which rebuildable cache entries expire.</summary>
+    public static readonly TimeSpan DefaultMaxAge = TimeSpan.FromDays(30);
+
+    /// <summary>The default number of newest package archives retained for offline reinstall.</summary>
+    public const int DefaultKeepPackages = 20;
+
     private static readonly TimeSpan TemporaryGrace = TimeSpan.FromHours(1);
+
+    /// <summary>Runs the default prune policy without ever surfacing a cache failure to the
+    /// caller. The cache is rebuildable, so an inaccessible directory or racing writer is ignored.</summary>
+    public static void PruneBestEffort(string root)
+    {
+        try
+        {
+            Prune(root, DefaultMaxAge, DefaultKeepPackages, dryRun: false);
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException
+            or NotSupportedException)
+        {
+        }
+    }
 
     /// <summary>Removes registry documents and package archives older than <paramref name="maxAge"/>,
     /// except the newest <paramref name="keepPackages"/> package archives. Temporary downloads are

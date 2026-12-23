@@ -800,19 +800,25 @@ type Re.Module.Sdk.NetplayJoinResult
   property System.String Error
   property System.String Next
 type Re.Module.Sdk.SandboxCredentialGrant
-  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Boolean, System.String, System.String, System.String)
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Boolean, System.String, System.String, System.String, System.String)
+  field System.Int32 MaxPlaceholderLength = 128
+  field System.Int32 MaxSettingNameLength = 128
   method Re.Module.Sdk.SandboxCredentialGrant <Clone>$()
   method System.Boolean Equals(Re.Module.Sdk.SandboxCredentialGrant)
   method System.Boolean Equals(System.Object)
+  method System.Boolean IsSecretSettingName(System.String)
+  method System.Boolean IsValidPlaceholder(System.String)
+  method System.Boolean IsValidSettingName(System.String)
   method System.Boolean op_Equality(Re.Module.Sdk.SandboxCredentialGrant, Re.Module.Sdk.SandboxCredentialGrant)
   method System.Boolean op_Inequality(Re.Module.Sdk.SandboxCredentialGrant, Re.Module.Sdk.SandboxCredentialGrant)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.String)
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.String, ref System.String)
   property System.Boolean Optional
   property System.Collections.Generic.IReadOnlyList<System.String> Origins
   property System.String Header
   property System.String Name
+  property System.String Placeholder
   property System.String Prefix
   property System.String Setting
   property System.String Usage
@@ -2626,6 +2632,18 @@ type Re.Product.FetchView
   property System.Collections.Generic.IReadOnlyList<Re.Product.FetchSection> Sections
   property System.String Heading
   property System.String Next
+type Re.Product.GameBranding
+  ctor()
+  method Re.Product.GameBranding <Clone>$()
+  method System.Boolean Equals(Re.Product.GameBranding)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.GameBranding, Re.Product.GameBranding)
+  method System.Boolean op_Inequality(Re.Product.GameBranding, Re.Product.GameBranding)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property Re.Vocab.Core.ImageRef Backdrop
+  property Re.Vocab.Core.ImageRef Logo
+  property System.String Lettering
 type Re.Product.GameCapabilities
   ctor()
   method Re.Product.GameCapabilities <Clone>$()
@@ -2666,6 +2684,10 @@ type Re.Product.GameIdAliases
   method System.Boolean Matches(System.String, System.String)
   method System.String Qualify(System.String)
   method System.String Short(System.String)
+type Re.Product.GameLettering
+  field System.String Block = block
+  field System.String Ink = ink
+  field System.String Speed = speed
 type Re.Product.GameRepairRequest
   ctor(System.String, System.String, System.Boolean, System.Boolean)
   method Re.Product.GameRepairRequest <Clone>$()
@@ -2710,6 +2732,7 @@ type Re.Product.GameStatus
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ReadinessStep>, ref System.String)
+  property Re.Product.GameBranding Branding
   property Re.Product.GameCapabilities Capabilities
   property Re.Product.GameExternalIdentity ExternalIdentity
   property Re.Product.GameSubjectRef SelectedSubject
@@ -3175,6 +3198,8 @@ type Re.Product.IGameVerify
 type Re.Product.IGameVersions
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.GameVersionInfo>> ListAsync(System.String, System.Threading.CancellationToken)
   property System.String GameId
+type Re.Product.IInstalledFileInventory
+  method Re.Product.InstalledFileState State(System.String)
 type Re.Product.IInstanceOperations
 type Re.Product.IJavaOperations
 type Re.Product.ILaunchExtension
@@ -3184,6 +3209,16 @@ type Re.Product.ILaunchExtension
 type Re.Product.ILaunchSessionOutputs
   method System.Threading.Tasks.Task<Re.Product.LaunchSessionOutput> LatestAsync(System.String, System.String, System.Threading.CancellationToken)
 type Re.Product.IModOperations
+type Re.Product.IModuleSurfaceProvider
+  method System.Threading.Tasks.Task<Re.Product.ModuleSurface> EditAsync(Re.Product.SurfaceEdit, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ModuleSurface> ReadAsync(System.Threading.CancellationToken)
+type Re.Product.IModuleSurfaceRegistry
+  event System.EventHandler Changed
+  method System.Boolean Unregister(Re.Product.IModuleSurfaceProvider)
+  method System.Collections.Generic.IReadOnlyList<Re.Product.ModuleSurfaceRegistration> Snapshot()
+  method System.IDisposable Register(Re.Product.IModuleSurfaceProvider, System.String)
+  method System.Int32 RemoveOwner(System.String)
+  property System.Int64 Revision
 type Re.Product.IPackAdmission
   method System.String RevocationReason(System.String, System.String, System.String)
   method System.String VerifyDocument(System.Byte[], System.String)
@@ -3239,7 +3274,20 @@ type Re.Product.IStoreIntegration
   property System.String Kind
   property System.String Root
 type Re.Product.IStoreOperations
+type Re.Product.ISurfacePackageInstaller
+  method System.Threading.Tasks.Task InstallAsync(System.String, System.String, System.Action<System.String>, System.Threading.CancellationToken)
+type Re.Product.ISurfacePackageRemover
+  method System.Threading.Tasks.Task RemoveAsync(System.String, System.String, System.Action<System.String>, System.Threading.CancellationToken)
 type Re.Product.IVersionOperations
+type Re.Product.InstalledFileInventory
+  ctor(System.Collections.Generic.IEnumerable<System.String>, System.Collections.Generic.IEnumerable<System.String>)
+  method Re.Product.InstalledFileState State(System.String)
+type Re.Product.InstalledFileState
+  field Re.Product.InstalledFileState Active = 2
+  field Re.Product.InstalledFileState Inactive = 1
+  field Re.Product.InstalledFileState Missing = 0
+  field Re.Product.InstalledFileState Unknown = 3
+  field System.Int32 value__
 type Re.Product.LaunchExtensionContext
   ctor(Re.Product.LaunchExtensionTarget, Re.Abi.EntityRef, Re.Vocab.Core.LaunchRequest, System.String)
   method Re.Product.LaunchExtensionContext <Clone>$()
@@ -4095,6 +4143,45 @@ type Re.Product.LauncherWindowView
   property System.Boolean Fullscreen
   property System.Int32 Height
   property System.Int32 Width
+type Re.Product.ModuleSurface
+  ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceSection>)
+  method Re.Product.ModuleSurface <Clone>$()
+  method System.Boolean Equals(Re.Product.ModuleSurface)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ModuleSurface, Re.Product.ModuleSurface)
+  method System.Boolean op_Inequality(Re.Product.ModuleSurface, Re.Product.ModuleSurface)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceSection>)
+  property Re.Product.SurfaceCatalog Catalog
+  property System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceMount> Mounts
+  property System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceSection> Sections
+  property System.Int32 Version
+  property System.String Id
+  property System.String Title
+type Re.Product.ModuleSurfaceRegistration
+  ctor(Re.Product.IModuleSurfaceProvider, System.String)
+  method Re.Product.ModuleSurfaceRegistration <Clone>$()
+  method System.Boolean Equals(Re.Product.ModuleSurfaceRegistration)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ModuleSurfaceRegistration, Re.Product.ModuleSurfaceRegistration)
+  method System.Boolean op_Inequality(Re.Product.ModuleSurfaceRegistration, Re.Product.ModuleSurfaceRegistration)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.IModuleSurfaceProvider, ref System.String)
+  property Re.Product.IModuleSurfaceProvider Provider
+  property System.Boolean CanOrganizeCatalog
+  property System.String Owner
+type Re.Product.ModuleSurfaceRegistry
+  ctor()
+  event System.EventHandler Changed
+  method System.Boolean Unregister(Re.Product.IModuleSurfaceProvider)
+  method System.Collections.Generic.IReadOnlyList<Re.Product.ModuleSurfaceRegistration> Snapshot()
+  method System.IDisposable Register(Re.Product.IModuleSurfaceProvider, System.String)
+  method System.Int32 RemoveOwner(System.String)
+  method System.Void MarkOrganizer(System.String)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ProviderConflict<Re.Product.IModuleSurfaceProvider>> Conflicts
+  property System.Int64 Revision
 type Re.Product.NullPluginAttachment
   field Re.Product.NullPluginAttachment Instance
   method System.Void Dispose()
@@ -5019,3 +5106,173 @@ type Re.Product.StoreLaunchResult
   property System.String Error
   property System.String ErrorCode
   property System.String Output
+type Re.Product.SurfaceCatalog
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceGame>, System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceCollection>)
+  method Re.Product.SurfaceCatalog <Clone>$()
+  method System.Boolean Equals(Re.Product.SurfaceCatalog)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.SurfaceCatalog, Re.Product.SurfaceCatalog)
+  method System.Boolean op_Inequality(Re.Product.SurfaceCatalog, Re.Product.SurfaceCatalog)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceGame>, ref System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceCollection>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceCollection> Collections
+  property System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceGame> Games
+type Re.Product.SurfaceCollection
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.SurfaceCollection <Clone>$()
+  method System.Boolean Equals(Re.Product.SurfaceCollection)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.SurfaceCollection, Re.Product.SurfaceCollection)
+  method System.Boolean op_Inequality(Re.Product.SurfaceCollection, Re.Product.SurfaceCollection)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Members
+  property System.String Name
+type Re.Product.SurfaceEdit
+  ctor(System.String, System.String)
+  method Re.Product.SurfaceEdit <Clone>$()
+  method System.Boolean Equals(Re.Product.SurfaceEdit)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.SurfaceEdit, Re.Product.SurfaceEdit)
+  method System.Boolean op_Inequality(Re.Product.SurfaceEdit, Re.Product.SurfaceEdit)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceCollection> Collections
+  property System.Collections.Generic.IReadOnlyList<System.String> Favorites
+  property System.Nullable<System.Boolean> Value
+  property System.String Collection
+  property System.String ItemId
+  property System.String Kind
+  property System.String NewName
+  property System.String SurfaceId
+type Re.Product.SurfaceEditException
+  ctor(System.String, System.String)
+  property System.String Code
+type Re.Product.SurfaceEditKinds
+  field System.String CreateCollection = create-collection
+  field System.String DeleteCollection = delete-collection
+  field System.String Import = import
+  field System.String RenameCollection = rename-collection
+  field System.String SetFavorite = set-favorite
+  field System.String SetMember = set-member
+  method System.Boolean IsKnown(System.String)
+type Re.Product.SurfaceErrorCodes
+  field System.String SurfaceAmbiguous = surface.ambiguous
+  field System.String SurfaceEditRejected = surface.edit-rejected
+  field System.String SurfaceEditUnsupported = surface.edit-unsupported
+  field System.String SurfaceInvalid = surface.invalid
+  field System.String SurfaceNotEditable = surface.not-editable
+  field System.String SurfaceNotFound = surface.not-found
+  field System.String SurfaceOwnerMismatch = surface.owner-mismatch
+  field System.String SurfaceUnavailable = surface.unavailable
+  field System.String SurfaceVersionUnsupported = surface.version-unsupported
+type Re.Product.SurfaceGame
+  ctor(System.String, System.String, System.String, System.Boolean, System.Boolean)
+  method Re.Product.SurfaceGame <Clone>$()
+  method System.Boolean Equals(Re.Product.SurfaceGame)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.SurfaceGame, Re.Product.SurfaceGame)
+  method System.Boolean op_Inequality(Re.Product.SurfaceGame, Re.Product.SurfaceGame)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean)
+  property Re.Product.GameBranding Branding
+  property Re.Vocab.Core.ImageRef Image
+  property System.Boolean Favorite
+  property System.Boolean Hidden
+  property System.Collections.Generic.IReadOnlyList<System.String> Aliases
+  property System.String GameId
+  property System.String Id
+  property System.String Title
+type Re.Product.SurfaceGlyph
+  ctor(System.String)
+  method Re.Product.SurfaceGlyph <Clone>$()
+  method System.Boolean Equals(Re.Product.SurfaceGlyph)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.SurfaceGlyph, Re.Product.SurfaceGlyph)
+  method System.Boolean op_Inequality(Re.Product.SurfaceGlyph, Re.Product.SurfaceGlyph)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String)
+  property System.Int32 DetailRotation
+  property System.Int32 Lift
+  property System.Int32 Rotation
+  property System.String Detail
+  property System.String Name
+  property System.String Outline
+type Re.Product.SurfaceItem
+  ctor(System.String, System.String, System.String, System.String)
+  method Re.Product.SurfaceItem <Clone>$()
+  method System.Boolean Equals(Re.Product.SurfaceItem)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.SurfaceItem, Re.Product.SurfaceItem)
+  method System.Boolean op_Inequality(Re.Product.SurfaceItem, Re.Product.SurfaceItem)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String)
+  property Re.Product.SurfacePackage Package
+  property System.String GameId
+  property System.String Id
+  property System.String RelatedItemId
+  property System.String Subtitle
+  property System.String Title
+type Re.Product.SurfaceMount
+  ctor(System.String, System.String)
+  method Re.Product.SurfaceMount <Clone>$()
+  method System.Boolean Equals(Re.Product.SurfaceMount)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.SurfaceMount, Re.Product.SurfaceMount)
+  method System.Boolean op_Inequality(Re.Product.SurfaceMount, Re.Product.SurfaceMount)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property Re.Product.SurfaceGlyph Glyph
+  property System.Boolean HiddenByDefault
+  property System.Int32 Order
+  property System.String Id
+  property System.String SectionId
+  property System.String Slot
+  property System.String Title
+type Re.Product.SurfacePackage
+  ctor(System.String, System.String, System.String, System.String, System.Int64, System.String, System.Boolean, System.Boolean)
+  method Re.Product.SurfacePackage <Clone>$()
+  method System.Boolean Equals(Re.Product.SurfacePackage)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.SurfacePackage, Re.Product.SurfacePackage)
+  method System.Boolean op_Inequality(Re.Product.SurfacePackage, Re.Product.SurfacePackage)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int64, ref System.String, ref System.Boolean, ref System.Boolean)
+  property System.Boolean CanRemove
+  property System.Boolean Compatible
+  property System.Boolean Installed
+  property System.Int64 Bytes
+  property System.String Architecture
+  property System.String Channel
+  property System.String Provider
+  property System.String ReleaseTag
+  property System.String Revision
+  property System.String Target
+  property System.String UpdateFrom
+  property System.String Version
+type Re.Product.SurfaceSection
+  ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceItem>)
+  method Re.Product.SurfaceSection <Clone>$()
+  method System.Boolean Equals(Re.Product.SurfaceSection)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.SurfaceSection, Re.Product.SurfaceSection)
+  method System.Boolean op_Inequality(Re.Product.SurfaceSection, Re.Product.SurfaceSection)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceItem>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceItem> Items
+  property System.String Id
+  property System.String Title
+type Re.Product.SurfaceSlots
+  field System.String AppBar = app-bar
+  field System.String Game = game
+  field System.String Group = group
+  field System.String Sidebar = sidebar

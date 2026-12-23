@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 33,
+      "version": 39,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "444109bb51f482f3876ca14253de83490a0a2722481efed4fee0d790c0fb2698",
+      "sha256": "94824f27b60b663cb62256fab2380cf9bdfb9b9305eb4cd2420182796d79d984",
       "lastDecision": {
-        "date": "2026-12-21",
-        "reason": "Add HTTP credential binding fields to sandbox credential grants",
+        "date": "2026-12-23",
+        "reason": "Add installed-file inventory and guest launch/tool credential bindings",
         "adr": "",
-        "version": 33
+        "version": 39
       }
     }
   }

@@ -178,6 +178,11 @@ type Re.Product.Api.ApiRedaction
   method Re.Product.ContentConflict Redact(Re.Product.ContentConflict)
   method Re.Product.ContentFileConflict Redact(Re.Product.ContentFileConflict)
   method Re.Product.ContentPackCheck Redact(Re.Product.ContentPackCheck)
+  method Re.Product.ModuleSurface Redact(Re.Product.ModuleSurface)
+  method Re.Product.SurfaceCatalog Redact(Re.Product.SurfaceCatalog)
+  method Re.Product.SurfaceGame Redact(Re.Product.SurfaceGame)
+  method Re.Product.SurfaceItem Redact(Re.Product.SurfaceItem)
+  method Re.Product.SurfaceSection Redact(Re.Product.SurfaceSection)
   method System.Boolean IsSecretKey(System.String)
   method System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Redact(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
   method System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> RedactDiagnostics(System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
@@ -242,6 +247,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.DeploymentPurgeCommand> DeploymentPurgeCommand
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.DeploymentPurgePlanQuery> DeploymentPurgePlanQuery
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.DeploymentQuery> DeploymentQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.DesktopViewOffer> DesktopViewOffer
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.DomainChangedEvent> DomainChangedEvent
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.Effect> Effect
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.EffectKind> EffectKind
@@ -336,6 +342,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.StateCursor> StateCursor
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.StateEvent> StateEvent
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.StateQuery> StateQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.SurfaceInstallRequest> SurfaceInstallRequest
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.TargetSelectCommand> TargetSelectCommand
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.TargetsQuery> TargetsQuery
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentConflict> ContentConflict
@@ -362,6 +369,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentUpdatePolicy> ContentUpdatePolicy
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentUpdateResult> ContentUpdateResult
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentUpdateStatus> ContentUpdateStatus
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameBranding> GameBranding
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameCapabilities> GameCapabilities
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameExternalIdentity> GameExternalIdentity
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameSubjectRef> GameSubjectRef
@@ -380,7 +388,17 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherInstanceView> LauncherInstanceView
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherPlayGameStatsView> LauncherPlayGameStatsView
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LocalIdentity> LocalIdentity
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ModuleSurface> ModuleSurface
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.PlayInstanceStats> PlayInstanceStats
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceCatalog> SurfaceCatalog
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceCollection> SurfaceCollection
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceEdit> SurfaceEdit
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceGame> SurfaceGame
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceGlyph> SurfaceGlyph
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceItem> SurfaceItem
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceMount> SurfaceMount
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfacePackage> SurfacePackage
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceSection> SurfaceSection
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Vocab.Core.ImageCrop> ImageCrop
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Vocab.Core.ImageRef> ImageRef
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Vocab.Core.ImageRole> ImageRole
@@ -425,7 +443,13 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.GameTargetCheckpoint>> IReadOnlyListGameTargetCheckpoint
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountProvider>> IReadOnlyListLauncherAccountProvider
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView>> IReadOnlyListLauncherInstanceView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ModuleSurface>> IReadOnlyListModuleSurface
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.PlayInstanceStats>> IReadOnlyListPlayInstanceStats
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceCollection>> IReadOnlyListSurfaceCollection
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceGame>> IReadOnlyListSurfaceGame
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceItem>> IReadOnlyListSurfaceItem
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceMount>> IReadOnlyListSurfaceMount
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceSection>> IReadOnlyListSurfaceSection
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<System.String>> IReadOnlyListString
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.DateTimeOffset> DateTimeOffset
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Double> Double
@@ -441,7 +465,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.UInt16> UInt16
 type Re.Product.Api.ApplicationApiVersion
   field System.Int32 Major = 2
-  field System.Int32 Minor = 4
+  field System.Int32 Minor = 8
   field System.String Contract = re.application
 type Re.Product.Api.ApplicationInstallTriggerSnapshot
   ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.DateTimeOffset, System.Boolean)
@@ -857,6 +881,21 @@ type Re.Product.Api.DeploymentQuery
   property System.String GameId
   property System.String InstanceId
   property System.String Method
+type Re.Product.Api.DesktopViewOffer
+  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.String)
+  method Re.Product.Api.DesktopViewOffer <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.DesktopViewOffer)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.DesktopViewOffer, Re.Product.Api.DesktopViewOffer)
+  method System.Boolean op_Inequality(Re.Product.Api.DesktopViewOffer, Re.Product.Api.DesktopViewOffer)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.String)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Files
+  property System.String Assembly
+  property System.String Entry
+  property System.String Signer
+  property System.String SurfaceId
 type Re.Product.Api.DomainChangedEvent
   ctor(System.Int64, System.DateTimeOffset, System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
   method Re.Product.Api.DomainChangedEvent <Clone>$()
@@ -925,6 +964,7 @@ type Re.Product.Api.GameCard
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.String, ref Re.Product.LauncherGameInstallEvidence, ref Re.Product.GameCapabilities, ref Re.Vocab.Core.ImageRef, ref System.String, ref System.String, ref Re.Product.LauncherIdentityView, ref Re.Product.GameSubjectRef, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.GameReadinessStep>, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref Re.Product.LauncherPlayGameStatsView, ref System.String, ref System.String, ref System.String, ref Re.Product.GameExternalIdentity, ref Re.Product.Api.NextAction, ref Re.Product.Api.ApiDiagnostic)
   property Re.Product.Api.ApiDiagnostic UnavailableReason
   property Re.Product.Api.NextAction NextAction
+  property Re.Product.GameBranding Branding
   property Re.Product.GameCapabilities Capabilities
   property Re.Product.GameExternalIdentity ExternalIdentity
   property Re.Product.GameSubjectRef SelectedSubject
@@ -1072,6 +1112,11 @@ type Re.Product.Api.ISettingsApi
   method System.Threading.Tasks.Task<Re.Product.Api.SettingsSnapshot> GetSettingsAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LocalIdentity> GetLocalIdentityAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LocalIdentity> RenameLocalIdentityAsync(System.String, Re.Product.Api.ConsentGrant, System.Threading.CancellationToken)
+type Re.Product.Api.ISurfaceApi
+  method System.Threading.Tasks.Task<Re.Product.ModuleSurface> EditSurfaceAsync(Re.Product.SurfaceEdit, System.Threading.CancellationToken)
+type Re.Product.Api.ISurfaceInstallApi
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanSurfaceInstallAsync(Re.Product.Api.SurfaceInstallRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<System.Boolean>> InstallSurfacePackageAsync(Re.Product.Api.SurfaceInstallRequest, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
 type Re.Product.Api.InstanceDiagnosticEvidence
   ctor(System.String, System.Nullable<System.Int32>, System.String)
   method Re.Product.Api.InstanceDiagnosticEvidence <Clone>$()
@@ -1371,6 +1416,7 @@ type Re.Product.Api.ModuleInfo
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution>, ref Re.Product.Api.ModuleHealthState)
+  property Re.Product.Api.DesktopViewOffer DesktopView
   property Re.Product.Api.ModuleHealthState Health
   property System.Boolean Signed
   property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution> Games
@@ -1818,6 +1864,7 @@ type Re.Product.Api.OverviewQuery
   method System.Void Deconstruct(ref System.Boolean, ref System.Boolean)
   property System.Boolean IncludeAccounts
   property System.Boolean IncludeStats
+  property System.Boolean IncludeSurfaces
 type Re.Product.Api.OverviewSnapshot
   ctor(System.Collections.Generic.IReadOnlyList<Re.Product.Api.GameCard>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.AccountSummary>, System.String, System.String, System.Int64, System.DateTimeOffset, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
   method Re.Product.Api.OverviewSnapshot <Clone>$()
@@ -1831,6 +1878,7 @@ type Re.Product.Api.OverviewSnapshot
   property System.Collections.Generic.IReadOnlyList<Re.Product.Api.AccountSummary> Accounts
   property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
   property System.Collections.Generic.IReadOnlyList<Re.Product.Api.GameCard> Games
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ModuleSurface> Surfaces
   property System.DateTimeOffset ObservedAt
   property System.Int64 StateRevision
   property System.String CatalogGeneration
@@ -2098,6 +2146,20 @@ type Re.Product.Api.StateResyncReasons
   field System.String ExternalWrite = state.external-write
   field System.String HistoryTrimmed = history.trimmed
   field System.String StreamOverflow = stream.overflow
+type Re.Product.Api.SurfaceInstallRequest
+  ctor(System.String, System.String, System.String)
+  method Re.Product.Api.SurfaceInstallRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.SurfaceInstallRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.SurfaceInstallRequest, Re.Product.Api.SurfaceInstallRequest)
+  method System.Boolean op_Inequality(Re.Product.Api.SurfaceInstallRequest, Re.Product.Api.SurfaceInstallRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.Boolean Remove
+  property System.String ItemId
+  property System.String Revision
+  property System.String SurfaceId
 type Re.Product.Api.TargetSelectCommand
   ctor(System.String, System.String, Re.Product.Api.ConsentGrant)
   method Re.Product.Api.TargetSelectCommand <Clone>$()

@@ -8,7 +8,12 @@ using Re.Vocab.Core;
 namespace Re.Product.Api;
 
 /// <summary>Query for the single home-screen snapshot.</summary>
-public sealed record OverviewQuery(bool IncludeAccounts = true, bool IncludeStats = true);
+public sealed record OverviewQuery(bool IncludeAccounts = true, bool IncludeStats = true)
+{
+    /// <summary>When true, includes module-supplied presentation surfaces from the owning
+    /// providers. Defaults to false so existing callers keep the compact snapshot.</summary>
+    public bool IncludeSurfaces { get; init; }
+}
 
 /// <summary>Non-secret account metadata safe for every surface.</summary>
 public sealed record AccountSummary(
@@ -26,8 +31,8 @@ public sealed record AccountSummary(
 /// carries an argv command line.</summary>
 public sealed record GameReadinessStep(string Label, bool Done, NextAction? Action = null);
 
-/// <summary>One installed game as the typed application API reads it. Presentation fields
-/// Rendering and CLI-command fields are deliberately absent.</summary>
+/// <summary>One installed game as the typed application API reads it. Layout, drawing commands
+/// and CLI commands are deliberately absent.</summary>
 public sealed record GameCard(
     string GameId,
     string DisplayName,
@@ -53,6 +58,10 @@ public sealed record GameCard(
     NextAction? NextAction,
     ApiDiagnostic? UnavailableReason)
 {
+    /// <summary>The game's optional title and scene assets, separate from the card image.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GameBranding? Branding { get; init; }
+
     /// <summary>The catalog generation this card was read from.</summary>
     public string CatalogGeneration { get; init; } = string.Empty;
 
@@ -77,6 +86,26 @@ public sealed record OverviewSnapshot(
 {
     /// <summary>The daemon boot epoch this snapshot was read from.</summary>
     public string DaemonEpoch { get; init; } = string.Empty;
+
+    /// <summary>Authoritative module-supplied surfaces, in host-supplied order. Empty when the
+    /// query did not request surfaces or no provider contributed one.</summary>
+    public IReadOnlyList<ModuleSurface> Surfaces
+    {
+        get => _surfaces;
+        init => _surfaces = value ?? [];
+    }
+
+    private readonly IReadOnlyList<ModuleSurface> _surfaces = [];
+}
+
+/// <summary>Optional surface editing capability; a caller checks <c>api is ISurfaceApi</c>
+/// rather than assuming every application API implementation supports provider edits.</summary>
+public interface ISurfaceApi
+{
+    /// <summary>Routes one typed surface edit to the provider owning the surface and returns the
+    /// provider's authoritative updated surface. Unknown, ambiguous or unsupported edits fail
+    /// with a typed <see cref="ApiException"/> and leave no state changed.</summary>
+    Task<ModuleSurface> EditSurfaceAsync(SurfaceEdit edit, CancellationToken ct = default);
 }
 
 /// <summary>Read-only overview, single-game and doctor queries.</summary>

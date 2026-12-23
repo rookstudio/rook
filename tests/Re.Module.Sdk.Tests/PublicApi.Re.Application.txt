@@ -13,6 +13,7 @@ type Re.Application.Api.ApplicationApi
   method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanDeploymentPurgeAsync(Re.Product.Api.DeploymentPurgePlanQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanPackApplyAsync(Re.Product.Api.PackApplyPlanQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanPackRollbackAsync(Re.Product.Api.PackRollbackPlanQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanSurfaceInstallAsync(Re.Product.Api.SurfaceInstallRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanTargetSwitchAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.GameCard> GetGameAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.InstanceDiagnosticsReport> GetLastInstanceDiagnosticsAsync(System.String, System.String, System.Threading.CancellationToken)
@@ -46,6 +47,7 @@ type Re.Application.Api.ApplicationApi
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTarget>> SelectTargetAsync(Re.Product.Api.TargetSelectCommand, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTargetCheckpoint>> CreateCheckpointAsync(Re.Product.Api.CheckpointCreateCommand, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTargetCheckpointRestore>> RestoreCheckpointAsync(Re.Product.Api.CheckpointRestoreCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<System.Boolean>> InstallSurfacePackageAsync(Re.Product.Api.SurfaceInstallRequest, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationOutcome<T>> GetOperationOutcomeAsync<T>(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationSummary> GetOperationAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OverviewSnapshot> GetOverviewAsync(Re.Product.Api.OverviewQuery, System.Threading.CancellationToken)
@@ -72,6 +74,7 @@ type Re.Application.Api.ApplicationApi
   method System.Threading.Tasks.Task<Re.Product.LauncherContentDeploymentVerification> VerifyDeploymentAsync(Re.Product.Api.DeploymentQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LocalIdentity> GetLocalIdentityAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LocalIdentity> RenameLocalIdentityAsync(System.String, Re.Product.Api.ConsentGrant, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ModuleSurface> EditSurfaceAsync(Re.Product.SurfaceEdit, System.Threading.CancellationToken)
 type Re.Application.Api.ApplicationApiDependencies
   ctor()
   method Re.Application.Api.ApplicationApiDependencies <Clone>$()
@@ -96,6 +99,7 @@ type Re.Application.Api.ApplicationApiDependencies
   property Re.Product.ILocalIdentities LocalIdentities
   property Re.Product.IModuleCatalogSource Modules
   property Re.Product.IModuleMutationSource ModuleMutations
+  property Re.Product.IModuleSurfaceRegistry Surfaces
   property Re.Product.IModuleUnsandboxedGrantSource UnsandboxedGrants
   property Re.Product.IPlayStats Stats
   property Re.Product.ISettingsService Settings

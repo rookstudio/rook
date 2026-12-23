@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Re.Application;
+using Re.Product;
 
 namespace Re.Product.Api;
 
@@ -21,8 +22,14 @@ public static class ApplicationApiVersion
     /// inventory authorities; minor 3 adds the bounded application-install trigger snapshot query
     /// over the host's lazy cached presence detector; minor 4 adds the planned per-module,
     /// per-profile unsandboxed grant/revocation surface with exact plan id/hash and Write+Execute
-    /// consent. All additions are wire-compatible with earlier minor readers.</summary>
-    public const int Minor = 4;
+    /// consent; minor 5 adds optional game branding to overview and single-game reads; minor 6
+    /// adds optional module-supplied surfaces to overview snapshots and the optional
+    /// <see cref="ISurfaceApi"/> edit capability; minor 7 adds optional package offers and
+    /// <see cref="ISurfaceInstallApi"/> for reviewed installs; minor 8 adds side-by-side update
+    /// and explicit removal metadata with distinct removal plans and the daemon's negotiated
+    /// removal capability.
+    /// All additions are wire-compatible with earlier minor readers.</summary>
+    public const int Minor = 8;
 
     /// <summary>The stable contract id a daemon handshake carries.</summary>
     public const string Contract = "re.application";
@@ -439,6 +446,91 @@ public static class ApiRedaction
         };
     }
 
+    private static Re.Vocab.Core.ImageRef? RedactImage(Re.Vocab.Core.ImageRef? image) =>
+        image is null ? null : image with
+        {
+            Source = RedactText(image.Source),
+            Caption = image.Caption is null ? null : RedactText(image.Caption),
+            FallbackSeed = image.FallbackSeed is null ? null : RedactText(image.FallbackSeed),
+        };
+
+    private static GameBranding? RedactBranding(GameBranding? branding) =>
+        branding is null ? null : branding with
+        {
+            Logo = RedactImage(branding.Logo),
+            Backdrop = RedactImage(branding.Backdrop),
+            Lettering = branding.Lettering is null ? null : RedactText(branding.Lettering),
+        };
+
+    /// <summary>Redacts one module-supplied presentation surface while preserving canonical ids,
+    /// aliases and collection membership keys that clients match on.</summary>
+    public static ModuleSurface Redact(ModuleSurface surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        return surface with
+        {
+            Title = RedactText(surface.Title),
+            Sections = surface.Sections.Select(Redact).ToArray(),
+            Catalog = surface.Catalog is null ? null : Redact(surface.Catalog),
+        };
+    }
+
+    /// <summary>Redacts one surface section's display text and items.</summary>
+    public static SurfaceSection Redact(SurfaceSection section)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        return section with
+        {
+            Title = RedactText(section.Title),
+            Items = section.Items.Select(Redact).ToArray(),
+        };
+    }
+
+    /// <summary>Redacts one surface item's display text without touching its canonical ids.</summary>
+    public static SurfaceItem Redact(SurfaceItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item with
+        {
+            Title = RedactText(item.Title),
+            Subtitle = item.Subtitle is null ? null : RedactText(item.Subtitle),
+            Package = item.Package is null
+                ? null
+                : item.Package with
+                {
+                    Target = item.Package.Target is null
+                        ? null
+                        : RedactText(item.Package.Target),
+                    ReleaseTag = item.Package.ReleaseTag is null
+                        ? null
+                        : RedactText(item.Package.ReleaseTag),
+                    UpdateFrom = item.Package.UpdateFrom is null
+                        ? null
+                        : RedactText(item.Package.UpdateFrom),
+                },
+        };
+    }
+
+    /// <summary>Redacts a surface catalog's display text and artwork while preserving game ids,
+    /// aliases, collection names and member ids that edits route on.</summary>
+    public static SurfaceCatalog Redact(SurfaceCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        return catalog with { Games = catalog.Games.Select(Redact).ToArray() };
+    }
+
+    /// <summary>Redacts one surface catalog game's display text and branding.</summary>
+    public static SurfaceGame Redact(SurfaceGame game)
+    {
+        ArgumentNullException.ThrowIfNull(game);
+        return game with
+        {
+            Title = RedactText(game.Title),
+            Image = RedactImage(game.Image),
+            Branding = RedactBranding(game.Branding),
+        };
+    }
+
     /// <summary>Redacts one projected game card, including nested facts, identity, install
     /// evidence, instance metadata and play stats.</summary>
     public static GameCard Redact(GameCard card)
@@ -467,9 +559,8 @@ public static class ApiRedaction
                         : RedactText(subject.DisplayName),
                 }
                 : null,
-            Image = card.Image is { } image
-                ? image with { Source = RedactText(image.Source) }
-                : null,
+            Image = RedactImage(card.Image),
+            Branding = RedactBranding(card.Branding),
             ExternalIdentity = card.ExternalIdentity is { } external
                 ? external with { Value = RedactText(external.Value) }
                 : null,

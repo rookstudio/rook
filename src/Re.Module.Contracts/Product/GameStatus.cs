@@ -98,6 +98,33 @@ public interface IGameStatusRegistry
 /// </summary>
 public sealed record GameStatusConflict(string Id, string Winner, string Loser);
 
+/// <summary>Portable lettering hints for a game's display name. A surface can ignore any hint.</summary>
+public static class GameLettering
+{
+    /// <summary>Heavy upright letters with a raised edge.</summary>
+    public const string Block = "block";
+
+    /// <summary>Spaced serif letters against an ink seal.</summary>
+    public const string Ink = "ink";
+
+    /// <summary>Slanted letters with a contrasting trail.</summary>
+    public const string Speed = "speed";
+}
+
+/// <summary>Optional game-owned identity, independent of the card image. Surfaces choose their own
+/// layout and keep the display name for search, accessibility and missing artwork.</summary>
+public sealed record GameBranding
+{
+    /// <summary>A local, uncropped wordmark, preferably on a transparent background.</summary>
+    public ImageRef? Logo { get; init; }
+
+    /// <summary>Local wide artwork without lettering, when distinct from the cover.</summary>
+    public ImageRef? Backdrop { get; init; }
+
+    /// <summary>Optional <see cref="GameLettering"/> hint when no logo can be drawn.</summary>
+    public string? Lettering { get; init; }
+}
+
 /// <summary>One game as both the setup surface and the home screen read it. Flat fields are the
 /// plain-text truth; <see cref="Instances"/> and the install state are the same facts the GUI
 /// renders. A game that genuinely has no instance model returns an empty list and says so through
@@ -141,6 +168,9 @@ public sealed record GameStatus(
 
     /// <summary>The game's own local image, when it has one.</summary>
     public ImageRef? Image { get; init; }
+
+    /// <summary>Optional title and scene artwork for surfaces with more than one image slot.</summary>
+    public GameBranding? Branding { get; init; }
 
     /// <summary>The subject this game would act on by default, when it has one that is not an
     /// instance. A server-oriented game names its selected server here; an instance-oriented game

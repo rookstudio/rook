@@ -40,7 +40,20 @@ public sealed record ModuleInfo(
     IReadOnlyList<string> Settings,
     IReadOnlyList<string> Capabilities,
     IReadOnlyList<ModuleGameContribution> Games,
-    ModuleHealthState? Health = null);
+    ModuleHealthState? Health = null)
+{
+    /// <summary>Optional verified view for explicit Desktop review, never an execution grant.</summary>
+    public DesktopViewOffer? DesktopView { get; init; }
+}
+
+/// <summary>A signed companion entry and the complete set of managed desktop files covered
+/// by the review. File names are package-relative; values are lowercase SHA-256 digests.</summary>
+public sealed record DesktopViewOffer(
+    string SurfaceId,
+    string Entry,
+    string Assembly,
+    IReadOnlyDictionary<string, string> Files,
+    string Signer);
 
 /// <summary>Trust and catalog audit observation captured when the installed module inventory was
 /// projected. It is evidence, never a permission grant.</summary>

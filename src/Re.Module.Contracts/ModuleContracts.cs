@@ -268,14 +268,15 @@ public sealed class ModuleServices
     /// unowned; each per-module fork names its module.</summary>
     public ModuleOrigin? Origin { get; internal set; }
 
-    /// <summary>Seeds the game-adapter, launch-extension and store-integration registries every
-    /// composition gets, even when none of those providers is installed. The optional modules
-    /// register into them.</summary>
+    /// <summary>Seeds the game-adapter, launch-extension, store-integration and surface
+    /// registries every composition gets, even when none of those providers is installed. The
+    /// optional modules register into them.</summary>
     public ModuleServices()
     {
         _services[typeof(NetplayGameRegistry)] = new NetplayGameRegistry();
         _services[typeof(LaunchExtensionRegistry)] = new LaunchExtensionRegistry();
         _services[typeof(StoreIntegrationRegistry)] = new StoreIntegrationRegistry();
+        _services[typeof(IModuleSurfaceRegistry)] = new ModuleSurfaceRegistry();
     }
 
     /// <summary>Prevents modules from replacing services the host already seeded. New service

@@ -5,6 +5,7 @@ using Re.Abi;
 using Re.Application;
 using Re.Application.Api;
 using Re.Application.ContentUpdates;
+using Re.Modules;
 using Re.Product;
 using Re.Product.Api;
 
@@ -20,11 +21,13 @@ internal sealed class DaemonOperationScheduler
     internal const string OperationKind = "scheduled.content-update";
     internal static readonly TimeSpan DefaultInitialDelay = TimeSpan.FromMinutes(1);
     internal static readonly TimeSpan DefaultPollInterval = TimeSpan.FromHours(6);
+    internal static readonly TimeSpan DefaultOfficialAddonRefreshInterval = TimeSpan.FromHours(6);
 
     private readonly HostGeneration _generation;
     private readonly ApplicationCore _core;
     private readonly TimeProvider _time;
     private readonly Func<(TimeSpan InitialDelay, TimeSpan PollInterval)> _timing;
+    private readonly Func<TimeSpan?> _officialAddonRefreshInterval;
     private readonly object _gate = new();
     private readonly SemaphoreSlim _scheduleGate = new(1, 1);
     private CancellationTokenSource? _cts;
@@ -58,11 +61,43 @@ internal sealed class DaemonOperationScheduler
         ApplicationCore core,
         TimeProvider time,
         Func<(TimeSpan InitialDelay, TimeSpan PollInterval)> timing)
+        : this(
+            generation,
+            core,
+            time,
+            timing,
+            static () => DefaultOfficialAddonRefreshInterval)
+    {
+    }
+
+    internal DaemonOperationScheduler(
+        HostGeneration generation,
+        ApplicationCore core,
+        TimeProvider time,
+        Func<(TimeSpan InitialDelay, TimeSpan PollInterval)> timing,
+        TimeSpan? officialAddonRefreshInterval)
+        : this(
+            generation,
+            core,
+            time,
+            timing,
+            () => officialAddonRefreshInterval)
+    {
+    }
+
+    internal DaemonOperationScheduler(
+        HostGeneration generation,
+        ApplicationCore core,
+        TimeProvider time,
+        Func<(TimeSpan InitialDelay, TimeSpan PollInterval)> timing,
+        Func<TimeSpan?> officialAddonRefreshInterval)
     {
         _generation = generation ?? throw new ArgumentNullException(nameof(generation));
         _core = core ?? throw new ArgumentNullException(nameof(core));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _timing = timing ?? throw new ArgumentNullException(nameof(timing));
+        _officialAddonRefreshInterval = officialAddonRefreshInterval
+            ?? throw new ArgumentNullException(nameof(officialAddonRefreshInterval));
     }
 
     internal void Start(CancellationToken ct)
@@ -122,7 +157,26 @@ internal sealed class DaemonOperationScheduler
         return (initial, poll);
     }
 
+    private TimeSpan? RefreshInterval()
+    {
+        var interval = _officialAddonRefreshInterval();
+        return interval is { } value && value > TimeSpan.Zero ? value : null;
+    }
+
     private async Task LoopAsync(CancellationToken ct)
+    {
+        var content = ContentLoopAsync(ct);
+        var refresh = OfficialAddonRefreshLoopAsync(ct);
+        try
+        {
+            await Task.WhenAll(content, refresh).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task ContentLoopAsync(CancellationToken ct)
     {
         try
         {
@@ -149,6 +203,89 @@ internal sealed class DaemonOperationScheduler
         {
         }
     }
+
+    private async Task OfficialAddonRefreshLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            var interval = RefreshInterval();
+            if (interval is not { } configured || FindOfficialAddonRefresh() is null)
+                return;
+            var initialDelay = Timing().InitialDelay;
+            await Task.Delay(
+                initialDelay > configured ? initialDelay : configured,
+                _time,
+                ct).ConfigureAwait(false);
+            while (!ct.IsCancellationRequested)
+            {
+                await RefreshOfficialAddonsOnceAsync(ct).ConfigureAwait(false);
+                interval = RefreshInterval();
+                if (interval is not { } next)
+                    return;
+                await Task.Delay(next, _time, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            LogOfficialAddonRefreshFailure(exception.Message);
+        }
+    }
+
+    private IOfficialAddonRefresh? FindOfficialAddonRefresh()
+    {
+        if (_generation.IsRetired)
+            return null;
+        try
+        {
+            return _generation.Services.Find<IOfficialAddonRefresh>();
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Runs one official add-on inventory refresh pass. The pass never reads the
+    /// generation's startup authority or cached inventory: a missing or expired cache is exactly
+    /// the state a refresh must recover from, and the callable service owns signature, host,
+    /// freshness and watermark verification before promoting the cache. It skips cleanly when the
+    /// composition provides no service. Non-cancellation failures are logged and never abort the
+    /// surrounding scheduler; cancellation of <paramref name="ct"/> propagates.</summary>
+    internal async Task<bool> RefreshOfficialAddonsOnceAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var refresh = FindOfficialAddonRefresh();
+        if (refresh is null)
+            return false;
+        try
+        {
+            var result = await refresh.RefreshAsync(ct).ConfigureAwait(false);
+            if (!result.Success)
+            {
+                LogOfficialAddonRefreshFailure(
+                    string.IsNullOrWhiteSpace(result.Error)
+                        ? "refresh failed without an error detail."
+                        : result.Error);
+            }
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            LogOfficialAddonRefreshFailure(exception.Message);
+            return true;
+        }
+    }
+
+    private static void LogOfficialAddonRefreshFailure(string message) =>
+        Console.Error.WriteLine(
+            $"daemon: official add-on refresh: {ApiRedaction.RedactText(message)}");
 
     /// <summary>Evaluates the current generation's durable update policies once and returns the
     /// number of new ledger operations started.</summary>

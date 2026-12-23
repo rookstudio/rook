@@ -362,6 +362,78 @@ public sealed class LinuxSandboxWorkerHostTests
     }
 
     [Fact]
+    public void GuestModuleAdmissionMountsAdditionalStoreRoots()
+    {
+        using var fixture = new SandboxFixture();
+        fixture.PrepareModuleWorkerRelease();
+        var snapshot = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "module-snapshot")).FullName;
+        var primary = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-primary")).FullName;
+        var additional = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-additional")).FullName;
+        var state = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "module-state")).FullName;
+        var cache = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "module-cache")).FullName;
+        Assert.True(
+            Re.Module.Sdk.ModuleSandboxGrants.TryParse("""
+                {
+                  "schemaVersion": 1,
+                  "state": [{ "name": "data", "maxBytes": 1048576 }],
+                  "cache": [{ "name": "scratch", "maxBytes": 1048576 }],
+                  "roots": [{ "name": "kernel-store", "role": "content-store", "access": "write" }]
+                }
+                """,
+                out var grants,
+                out var grantError),
+            grantError);
+        var guest = new SandboxGuestModule(
+            "fixture",
+            snapshot,
+            "Fixture.dll",
+            "Fixture.Entry",
+            grants!,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["kernel-store"] = primary,
+            },
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["data"] = state,
+                ["scratch"] = cache,
+            },
+            ImmutableArray.Create(state, cache))
+        {
+            ResolvedAdditionalRoots = new Dictionary<string, IReadOnlyList<string>>(
+                StringComparer.Ordinal)
+            {
+                ["kernel-store"] = [additional],
+            },
+        };
+        var host = new LinuxSandboxWorkerHost(
+            fixture.HelperReleaseRoot,
+            SandboxTestSupport.AvailableSnapshot,
+            new FakeChannelExecutor(_ => throw new InvalidOperationException(
+                "admission must not invoke the executor")));
+        var admitted = host.Admit(new SandboxModuleDispatchRequest(
+            "fixture",
+            SandboxGuestOperations.Register)
+        {
+            Guest = guest,
+        });
+
+        Assert.True(admitted.IsAllowed, Describe(admitted.Refusals));
+        var admission = Assert.IsType<SandboxWorkerAdmission>(admitted.Admission);
+        Assert.Contains(primary, admission.Plan.WritableRoots);
+        Assert.Contains(additional, admission.Plan.WritableRoots);
+        Assert.DoesNotContain(primary, admission.Plan.ReadOnlyRoots);
+        Assert.DoesNotContain(additional, admission.Plan.ReadOnlyRoots);
+        Assert.Contains(primary, admission.LaunchRequest.WritableRoots);
+        Assert.Contains(additional, admission.LaunchRequest.WritableRoots);
+    }
+
+    [Fact]
     public async Task HostCallsFlowFromAdmissionThroughBridgeToExecutorOverload()
     {
         using var fixture = new SandboxFixture();

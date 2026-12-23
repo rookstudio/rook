@@ -281,8 +281,14 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         }
 
         var httpCredentials = GuestHttpCredentialBindings.Resolve(grants, declaredSet, _configuration);
+        var launchCredentials = GuestLaunchCredentialBindings.Resolve(
+            grants,
+            declaredSet,
+            _configuration);
 
         var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal);
+        var resolvedAdditionalRoots = new Dictionary<string, IReadOnlyList<string>>(
+            StringComparer.Ordinal);
         foreach (var grant in grants.Roots)
         {
             if (!string.Equals(grant.Access, "read", StringComparison.Ordinal)
@@ -291,8 +297,16 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                 continue;
             }
             var resolved = ResolveRoot(grant.Name, declaredSet, configuration);
-            if (resolved is not null)
-                resolvedRoots[grant.Name] = resolved;
+            if (resolved is null)
+                continue;
+            resolvedRoots[grant.Name] = resolved;
+            if (string.Equals(grant.Name, "kernel-store", StringComparison.Ordinal)
+                && _services.Find<KernelWorkspace>() is { } workspace)
+            {
+                var additional = ResolveAdditionalStoreRoots(resolved, workspace);
+                if (additional.Count > 0)
+                    resolvedAdditionalRoots[grant.Name] = additional;
+            }
         }
 
         var stateRoot = Path.GetFullPath(
@@ -313,7 +327,8 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             moduleDirectory,
             grants,
             resolvedRoots,
-            resolvedWritableRoots);
+            resolvedWritableRoots,
+            resolvedAdditionalRoots);
 
         var launch = new SandboxGuestModule(
             manifest.Id,
@@ -323,7 +338,10 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             grants,
             resolvedRoots,
             resolvedWritableRoots,
-            ImmutableArray.Create(stateRoot, cacheRoot));
+            ImmutableArray.Create(stateRoot, cacheRoot))
+        {
+            ResolvedAdditionalRoots = resolvedAdditionalRoots,
+        };
 
         var specialFolders = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var folder in Enum.GetValues<Environment.SpecialFolder>())
@@ -435,7 +453,9 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             snapshotDirectory: moduleDirectory,
             declaredCapabilities: (manifest.Capabilities ?? [])
                 .ToHashSet(StringComparer.Ordinal),
-            httpCredentials: httpCredentials);
+            httpCredentials: httpCredentials,
+            launchCredentials: launchCredentials,
+            resolvedAdditionalRoots: resolvedAdditionalRoots);
         return new GuestModuleSession(
             manifest,
             bootstrap,
@@ -519,6 +539,51 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         if (_services.Find<IReconciliationWorkflow>() is not null)
             services.Add("reconciliation-workflow");
         return services;
+    }
+
+    private static IReadOnlyList<string> ResolveAdditionalStoreRoots(
+        string primary,
+        KernelWorkspace workspace)
+    {
+        if (!LinuxSandboxPlanner.TryValidateRoot(
+                primary,
+                out var normalizedPrimary,
+                out var primaryDetail))
+        {
+            throw new GuestModuleFailure(
+                "sandbox.grant-denied",
+                $"kernel-store root is unavailable: {primaryDetail}");
+        }
+
+        IReadOnlyList<string> storeRoots;
+        try
+        {
+            storeRoots = workspace.StoreRoots;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new GuestModuleFailure(
+                "sandbox.grant-denied",
+                "kernel-store additional roots are invalid: " + exception.Message);
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal) { normalizedPrimary };
+        var additional = new List<string>();
+        foreach (var root in storeRoots)
+        {
+            if (string.IsNullOrWhiteSpace(root))
+                continue;
+            if (!LinuxSandboxPlanner.TryValidateRoot(root, out var normalized, out var detail))
+            {
+                throw new GuestModuleFailure(
+                    "sandbox.grant-denied",
+                    $"kernel-store additional root '{root}' is invalid: {detail}");
+            }
+            if (seen.Add(normalized))
+                additional.Add(normalized);
+        }
+        return additional;
     }
 
     private string? ResolveRoot(

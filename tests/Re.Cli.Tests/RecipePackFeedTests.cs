@@ -12,9 +12,11 @@ using Re.Product;
 
 namespace Re.Cli.Tests;
 
-/// <summary>The signed pack-feed installer is failure-atomic: the exact index bytes are verified
-/// before parsing, every pack digest and revocation is checked before the swap, and any failure
-/// leaves the previous feed live with no staging or backup tree behind.</summary>
+/// <summary>The signed pack-feed installer is failure-atomic and writes the same immutable
+/// generation store the recipes module reads: <c>recipe-packs/generations/&lt;index-sha256&gt;</c>
+/// selected by <c>recipe-packs/feed.json</c>. The exact index bytes are verified before parsing,
+/// every pack digest and revocation is checked before the pointer moves, and any failure leaves
+/// the active generation live with no staging tree behind.</summary>
 public sealed class RecipePackFeedTests
 {
     [Fact]
@@ -25,6 +27,7 @@ public sealed class RecipePackFeedTests
         var source = Path.Combine(root.Path, "source");
         var feed = WriteFeed(source, key, [Pack("alpha", "1.0.0", "alpha.json", "alpha")]);
         var data = Path.Combine(root.Path, "data");
+        var id = GenerationId(feed.IndexBytes);
 
         var result = await RecipePackFeedInstaller.InstallAsync(
             source,
@@ -36,10 +39,7 @@ public sealed class RecipePackFeedTests
         var installed = Path.Combine(data, RecipePackFeedInstaller.FeedDirectoryName);
         result.Directory.Should().Be(installed);
         result.Packs.Should().ContainSingle().Which.Id.Should().Be("alpha");
-        File.ReadAllBytes(Path.Combine(installed, "index.json")).Should().Equal(feed.IndexBytes);
-        File.ReadAllBytes(Path.Combine(installed, "index.sig")).Should().Equal(feed.SignatureBytes);
-        File.ReadAllBytes(Path.Combine(installed, "alpha.json"))
-            .Should().Equal(Encoding.UTF8.GetBytes("alpha"));
+        AssertInstalledGeneration(data, id, feed, source: "source", previous: null);
         NoFeedWorkDirectories(data);
     }
 
@@ -78,6 +78,7 @@ public sealed class RecipePackFeedTests
         var handler = new FeedHandler(responses);
         using var http = new HttpClient(handler);
         var data = Path.Combine(root.Path, "data");
+        var id = GenerationId(feed.IndexBytes);
 
         await RecipePackFeedInstaller.InstallAsync(
             baseUrl,
@@ -86,8 +87,13 @@ public sealed class RecipePackFeedTests
             http,
             CancellationToken.None);
 
-        File.ReadAllBytes(Path.Combine(data, "recipe-packs", "alpha.json"))
+        var generation = Path.Combine(
+            data, RecipePackFeedInstaller.FeedDirectoryName,
+            RecipePackFeedInstaller.GenerationsDirectoryName, id);
+        File.ReadAllBytes(Path.Combine(generation, "index.json")).Should().Equal(feed.IndexBytes);
+        File.ReadAllBytes(Path.Combine(generation, "alpha.json"))
             .Should().Equal(Encoding.UTF8.GetBytes("alpha"));
+        ReadState(data).Active.Should().Be(id);
         handler.Requests.Should().Contain(new Uri($"{baseUrl}/index.json"));
         handler.Requests.Should().Contain(new Uri($"{baseUrl}/index.sig"));
         handler.Requests.Should().OnlyContain(uri => uri.Host == "feeds.test");
@@ -102,16 +108,75 @@ public sealed class RecipePackFeedTests
         var source = Path.Combine(root.Path, "source");
         var feed = WriteFeed(source, key, [Pack("alpha", "1.0.0", "alpha.json", "alpha")]);
         var data = Path.Combine(root.Path, "data");
-        SeedOldFeed(data);
+        var oldId = SeedOldFeed(data);
+        var id = GenerationId(feed.IndexBytes);
 
         await RecipePackFeedInstaller.InstallAsync(
             source, data, new TestAdmission(key), new HttpClient(new FeedHandler()),
             CancellationToken.None);
 
-        var live = Path.Combine(data, "recipe-packs");
-        File.ReadAllBytes(Path.Combine(live, "index.json")).Should().Equal(feed.IndexBytes);
-        File.Exists(Path.Combine(live, "old.json")).Should().BeFalse();
+        AssertInstalledGeneration(data, id, feed, source: "source", previous: oldId);
+        AssertOldGenerationStillPresent(data, oldId);
         NoFeedWorkDirectories(data);
+    }
+
+    [Fact]
+    public async Task Second_install_records_the_previous_generation_and_keeps_it()
+    {
+        using var root = new TempRoot();
+        using var key = NewKey();
+        var firstSource = Path.Combine(root.Path, "feed-v9");
+        var secondSource = Path.Combine(root.Path, "feed-v10");
+        var first = WriteFeed(firstSource, key, [Pack("alpha", "1.0.0", "alpha.json", "alpha-one")]);
+        var second = WriteFeed(secondSource, key, [Pack("alpha", "1.0.0", "alpha.json", "alpha-two")]);
+        var data = Path.Combine(root.Path, "data");
+        var firstId = GenerationId(first.IndexBytes);
+        var secondId = GenerationId(second.IndexBytes);
+        using var http = new HttpClient(new FeedHandler());
+
+        await RecipePackFeedInstaller.InstallAsync(
+            firstSource, data, new TestAdmission(key), http, CancellationToken.None);
+        await RecipePackFeedInstaller.InstallAsync(
+            secondSource, data, new TestAdmission(key), http, CancellationToken.None);
+
+        AssertInstalledGeneration(data, secondId, second, source: "feed-v10", previous: firstId);
+        var firstGeneration = Path.Combine(
+            data, RecipePackFeedInstaller.FeedDirectoryName,
+            RecipePackFeedInstaller.GenerationsDirectoryName, firstId);
+        File.ReadAllBytes(Path.Combine(firstGeneration, "index.json"))
+            .Should().Equal(first.IndexBytes);
+        File.ReadAllBytes(Path.Combine(firstGeneration, "index.sig"))
+            .Should().Equal(first.SignatureBytes);
+        Directory.EnumerateDirectories(
+                Path.Combine(data, RecipePackFeedInstaller.FeedDirectoryName, "generations"))
+            .Should().HaveCount(2);
+        NoFeedWorkDirectories(data);
+    }
+
+    [Fact]
+    public async Task Legacy_flat_feed_is_not_adopted_by_install()
+    {
+        using var root = new TempRoot();
+        using var key = NewKey();
+        var source = Path.Combine(root.Path, "feed-v9");
+        var feed = WriteFeed(source, key, [Pack("alpha", "1.0.0", "alpha.json", "alpha")]);
+        var data = Path.Combine(root.Path, "data");
+        var legacy = Path.Combine(data, RecipePackFeedInstaller.FeedDirectoryName);
+        Directory.CreateDirectory(legacy);
+        File.WriteAllText(Path.Combine(legacy, "index.json"), "{\"legacy\":true}");
+        File.WriteAllText(Path.Combine(legacy, "index.sig"), "legacy");
+        File.WriteAllText(Path.Combine(legacy, "old.json"), "old");
+        var id = GenerationId(feed.IndexBytes);
+
+        await RecipePackFeedInstaller.InstallAsync(
+            source, data, new TestAdmission(key), new HttpClient(new FeedHandler()),
+            CancellationToken.None);
+
+        AssertInstalledGeneration(
+            data, id, feed, source: "feed-v9", previous: null, noFlatRoot: false);
+        Directory.EnumerateDirectories(
+                Path.Combine(data, RecipePackFeedInstaller.FeedDirectoryName, "generations"))
+            .Should().ContainSingle();
     }
 
     [Fact]
@@ -123,7 +188,7 @@ public sealed class RecipePackFeedTests
         WriteFeed(source, key, [Pack("alpha", "1.0.0", "alpha.json", "alpha")]);
         File.AppendAllText(Path.Combine(source, "index.json"), " ");
         var data = Path.Combine(root.Path, "data");
-        SeedOldFeed(data);
+        var oldId = SeedOldFeed(data);
 
         var refusal = await Assert.ThrowsAsync<RecipePackFeedException>(() =>
             RecipePackFeedInstaller.InstallAsync(
@@ -131,7 +196,7 @@ public sealed class RecipePackFeedTests
                 CancellationToken.None));
 
         refusal.Code.Should().Be("pack-feed.signature-invalid");
-        AssertOldFeed(data);
+        AssertOldFeed(data, oldId);
     }
 
     [Fact]
@@ -143,7 +208,7 @@ public sealed class RecipePackFeedTests
         WriteFeed(source, key, [Pack("alpha", "1.0.0", "alpha.json", "alpha")]);
         File.WriteAllText(Path.Combine(source, "alpha.json"), "tampered");
         var data = Path.Combine(root.Path, "data");
-        SeedOldFeed(data);
+        var oldId = SeedOldFeed(data);
 
         var refusal = await Assert.ThrowsAsync<RecipePackFeedException>(() =>
             RecipePackFeedInstaller.InstallAsync(
@@ -151,7 +216,7 @@ public sealed class RecipePackFeedTests
                 CancellationToken.None));
 
         refusal.Code.Should().Be("pack-feed.digest-mismatch");
-        AssertOldFeed(data);
+        AssertOldFeed(data, oldId);
     }
 
     [Fact]
@@ -169,7 +234,7 @@ public sealed class RecipePackFeedTests
             {"schema":1,"packs":[{"id":"alpha","version":"1.0.0","sha256":"{{digest}}","file":"../escape.json"}]}
             """);
         var data = Path.Combine(root.Path, "data");
-        SeedOldFeed(data);
+        var oldId = SeedOldFeed(data);
 
         var refusal = await Assert.ThrowsAsync<RecipePackFeedException>(() =>
             RecipePackFeedInstaller.InstallAsync(
@@ -177,7 +242,7 @@ public sealed class RecipePackFeedTests
                 CancellationToken.None));
 
         refusal.Code.Should().Be("pack-feed.index-invalid");
-        AssertOldFeed(data);
+        AssertOldFeed(data, oldId);
         File.Exists(Path.Combine(root.Path, "escape.json")).Should().BeFalse();
     }
 
@@ -190,7 +255,7 @@ public sealed class RecipePackFeedTests
         WriteFeed(source, key, [Pack("alpha", "1.0.0", "alpha.json", "alpha")]);
         File.WriteAllText(Path.Combine(source, "unlisted.json"), "{}");
         var data = Path.Combine(root.Path, "data");
-        SeedOldFeed(data);
+        var oldId = SeedOldFeed(data);
 
         var refusal = await Assert.ThrowsAsync<RecipePackFeedException>(() =>
             RecipePackFeedInstaller.InstallAsync(
@@ -198,7 +263,7 @@ public sealed class RecipePackFeedTests
                 CancellationToken.None));
 
         refusal.Code.Should().Be("pack-feed.extra-file");
-        AssertOldFeed(data);
+        AssertOldFeed(data, oldId);
     }
 
     [Fact]
@@ -219,7 +284,7 @@ public sealed class RecipePackFeedTests
               {"id":"beta","version":"1.0.0","sha256":"{{two}}","file":"SAME.json"}]}
             """);
         var data = Path.Combine(root.Path, "data");
-        SeedOldFeed(data);
+        var oldId = SeedOldFeed(data);
 
         var refusal = await Assert.ThrowsAsync<RecipePackFeedException>(() =>
             RecipePackFeedInstaller.InstallAsync(
@@ -227,7 +292,7 @@ public sealed class RecipePackFeedTests
                 CancellationToken.None));
 
         refusal.Code.Should().Be("pack-feed.index-invalid");
-        AssertOldFeed(data);
+        AssertOldFeed(data, oldId);
     }
 
     [Fact]
@@ -259,12 +324,44 @@ public sealed class RecipePackFeedTests
     }
 
     [Fact]
+    public async Task Existing_generation_with_tampered_bytes_is_refused_without_moving_the_pointer()
+    {
+        using var root = new TempRoot();
+        using var key = NewKey();
+        var source = Path.Combine(root.Path, "source");
+        var feed = WriteFeed(source, key, [Pack("alpha", "1.0.0", "alpha.json", "alpha")]);
+        var data = Path.Combine(root.Path, "data");
+        var oldId = SeedOldFeed(data);
+        var id = GenerationId(feed.IndexBytes);
+        var generation = Path.Combine(
+            data, RecipePackFeedInstaller.FeedDirectoryName,
+            RecipePackFeedInstaller.GenerationsDirectoryName, id);
+        Directory.CreateDirectory(generation);
+        File.WriteAllBytes(Path.Combine(generation, "index.json"), feed.IndexBytes);
+        File.WriteAllBytes(Path.Combine(generation, "index.sig"), feed.SignatureBytes);
+        File.WriteAllText(Path.Combine(generation, "alpha.json"), "tampered");
+
+        var refusal = await Assert.ThrowsAsync<RecipePackFeedException>(() =>
+            RecipePackFeedInstaller.InstallAsync(
+                source, data, new TestAdmission(key), new HttpClient(new FeedHandler()),
+                CancellationToken.None));
+
+        refusal.Code.Should().Be("pack-feed.generation-invalid");
+        var state = ReadState(data);
+        state.Active.Should().Be(oldId);
+        state.Previous.Should().BeNull();
+        state.Source.Should().Be("seed");
+        AssertOldGenerationStillPresent(data, oldId);
+        NoFeedWorkDirectories(data);
+    }
+
+    [Fact]
     public async Task Redirect_loop_is_refused_and_keeps_the_previous_feed()
     {
         using var root = new TempRoot();
         using var key = NewKey();
         var data = Path.Combine(root.Path, "data");
-        SeedOldFeed(data);
+        var oldId = SeedOldFeed(data);
         var handler = new LoopHandler();
         using var http = new HttpClient(handler);
 
@@ -278,7 +375,7 @@ public sealed class RecipePackFeedTests
 
         refusal.Code.Should().Be("pack-feed.fetch-failed");
         handler.Requests.Should().Be(4);
-        AssertOldFeed(data);
+        AssertOldFeed(data, oldId);
     }
 
     [Fact]
@@ -287,7 +384,7 @@ public sealed class RecipePackFeedTests
         using var root = new TempRoot();
         using var key = NewKey();
         var data = Path.Combine(root.Path, "data");
-        SeedOldFeed(data);
+        var oldId = SeedOldFeed(data);
         var handler = new FeedHandler { Offline = true };
         using var http = new HttpClient(handler);
 
@@ -300,7 +397,7 @@ public sealed class RecipePackFeedTests
                 CancellationToken.None));
 
         refusal.Code.Should().Be("pack-feed.fetch-failed");
-        AssertOldFeed(data);
+        AssertOldFeed(data, oldId);
     }
 
     [Fact]
@@ -311,7 +408,7 @@ public sealed class RecipePackFeedTests
         var source = Path.Combine(root.Path, "source");
         WriteFeed(source, key, [Pack("alpha", "1.0.0", "alpha.json", "alpha")]);
         var data = Path.Combine(root.Path, "data");
-        SeedOldFeed(data);
+        var oldId = SeedOldFeed(data);
 
         var refusal = await Assert.ThrowsAsync<RecipePackFeedException>(() =>
             RecipePackFeedInstaller.InstallAsync(
@@ -322,7 +419,7 @@ public sealed class RecipePackFeedTests
                 CancellationToken.None));
 
         refusal.Code.Should().Be("pack-feed.revoked");
-        AssertOldFeed(data);
+        AssertOldFeed(data, oldId);
     }
 
     [Fact]
@@ -350,9 +447,8 @@ public sealed class RecipePackFeedTests
 
         var installed = await harness.RunAsync(["feed", "install", "--from", source, "--yes"]);
         installed.Exit.Should().Be(0);
-        var live = Path.Combine(paths.Data, "recipe-packs");
-        File.ReadAllBytes(Path.Combine(live, "index.json")).Should().Equal(feed.IndexBytes);
-        File.Exists(Path.Combine(live, "alpha.json")).Should().BeTrue();
+        var id = GenerationId(feed.IndexBytes);
+        AssertInstalledGeneration(paths.Data, id, feed, source: "source", previous: null);
     }
 
     [Fact]
@@ -382,8 +478,13 @@ public sealed class RecipePackFeedTests
             ["feed", "install", "--from", baseUrl, "--yes"]);
 
         captured.Exit.Should().Be(0);
-        File.ReadAllBytes(Path.Combine(paths.Data, "recipe-packs", "index.json"))
+        var id = GenerationId(feed.IndexBytes);
+        var generation = Path.Combine(
+            paths.Data, RecipePackFeedInstaller.FeedDirectoryName,
+            RecipePackFeedInstaller.GenerationsDirectoryName, id);
+        File.ReadAllBytes(Path.Combine(generation, "index.json"))
             .Should().Equal(feed.IndexBytes);
+        ReadState(paths.Data).Active.Should().Be(id);
         handler.Requests.Should().Contain(new Uri($"{baseUrl}/index.json"));
     }
 
@@ -447,6 +548,9 @@ public sealed class RecipePackFeedTests
     private static PackSpec Pack(string id, string version, string file, string content) =>
         new(id, version, file, Encoding.UTF8.GetBytes(content));
 
+    private static string GenerationId(byte[] indexBytes) =>
+        Convert.ToHexStringLower(SHA256.HashData(indexBytes));
+
     private static Feed WriteFeed(string directory, ECDsa key, params PackSpec[] packs)
     {
         Directory.CreateDirectory(directory);
@@ -488,28 +592,122 @@ public sealed class RecipePackFeedTests
             Encoding.UTF8.GetBytes(Convert.ToBase64String(signature)));
     }
 
-    private static void SeedOldFeed(string data)
+    private static string SeedOldFeed(string data)
     {
-        var feed = Path.Combine(data, "recipe-packs");
-        Directory.CreateDirectory(feed);
-        File.WriteAllText(Path.Combine(feed, "index.json"), "{\"old\":true}");
-        File.WriteAllText(Path.Combine(feed, "old.json"), "old");
+        var id = new string('a', 64);
+        var root = Path.Combine(data, RecipePackFeedInstaller.FeedDirectoryName);
+        var generation = Path.Combine(root, "generations", id);
+        Directory.CreateDirectory(generation);
+        File.WriteAllText(Path.Combine(generation, "index.json"), "{\"old\":true}");
+        File.WriteAllText(Path.Combine(generation, "index.sig"), "old-sig");
+        File.WriteAllText(Path.Combine(generation, "old.json"), "old");
+        File.WriteAllText(
+            Path.Combine(root, "feed.json"),
+            JsonSerializer.Serialize(new
+            {
+                schema = 1,
+                active = id,
+                previous = (string?)null,
+                updatedUtc = "2026-01-01T00:00:00.0000000+00:00",
+                source = "seed",
+            }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        return id;
     }
 
-    private static void AssertOldFeed(string data)
+    private static void AssertInstalledGeneration(
+        string data,
+        string id,
+        Feed feed,
+        string source,
+        string? previous,
+        bool noFlatRoot = true)
     {
-        var feed = Path.Combine(data, "recipe-packs");
-        File.ReadAllText(Path.Combine(feed, "index.json")).Should().Be("{\"old\":true}");
+        var root = Path.Combine(data, RecipePackFeedInstaller.FeedDirectoryName);
+        if (noFlatRoot)
+        {
+            File.Exists(Path.Combine(root, "index.json")).Should().BeFalse(
+                "the feed store has no flat root index");
+            File.Exists(Path.Combine(root, "index.sig")).Should().BeFalse(
+                "the feed store has no flat root signature");
+        }
+        var state = ReadState(data);
+        state.Keys.Should().BeEquivalentTo(
+            ["schema", "active", "previous", "updatedUtc", "source"]);
+        state.Schema.Should().Be(1);
+        state.Active.Should().Be(id);
+        state.Previous.Should().Be(previous);
+        state.Source.Should().Be(source);
+        DateTimeOffset.TryParse(state.UpdatedUtc, out _).Should().BeTrue();
+        var generation = Path.Combine(root, "generations", id);
+        File.ReadAllBytes(Path.Combine(generation, "index.json")).Should().Equal(feed.IndexBytes);
+        File.ReadAllBytes(Path.Combine(generation, "index.sig")).Should().Equal(feed.SignatureBytes);
+    }
+
+    private static void AssertOldGenerationStillPresent(string data, string oldId)
+    {
+        var generation = Path.Combine(
+            data, RecipePackFeedInstaller.FeedDirectoryName, "generations", oldId);
+        File.ReadAllText(Path.Combine(generation, "index.json")).Should().Be("{\"old\":true}");
+        File.ReadAllText(Path.Combine(generation, "old.json")).Should().Be("old");
+    }
+
+    private static void AssertOldFeed(string data, string oldId)
+    {
+        var state = ReadState(data);
+        state.Active.Should().Be(oldId);
+        state.Previous.Should().BeNull();
+        state.Source.Should().Be("seed");
+        state.UpdatedUtc.Should().Be("2026-01-01T00:00:00.0000000+00:00");
+        AssertOldGenerationStillPresent(data, oldId);
+        Directory.EnumerateDirectories(
+                Path.Combine(data, RecipePackFeedInstaller.FeedDirectoryName, "generations"))
+            .Select(Path.GetFileName)
+            .Should().Equal(oldId);
         NoFeedWorkDirectories(data);
     }
 
-    private static void NoFeedWorkDirectories(string data) =>
+    private static StateView ReadState(string data)
+    {
+        var path = Path.Combine(
+            data, RecipePackFeedInstaller.FeedDirectoryName, "feed.json");
+        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        var root = document.RootElement;
+        return new StateView(
+            root.GetProperty("schema").GetInt32(),
+            root.GetProperty("active").GetString(),
+            root.GetProperty("previous").ValueKind == JsonValueKind.Null
+                ? null
+                : root.GetProperty("previous").GetString(),
+            root.GetProperty("updatedUtc").GetString(),
+            root.GetProperty("source").GetString(),
+            root.EnumerateObject().Select(property => property.Name).ToArray());
+    }
+
+    private static void NoFeedWorkDirectories(string data)
+    {
         Directory.EnumerateDirectories(data, ".recipe-packs-*", SearchOption.TopDirectoryOnly)
             .Should().BeEmpty();
+        var generations = Path.Combine(
+            data, RecipePackFeedInstaller.FeedDirectoryName, "generations");
+        if (Directory.Exists(generations))
+        {
+            Directory.EnumerateFileSystemEntries(generations, ".*")
+                .Where(path => path.EndsWith(".tmp", StringComparison.Ordinal))
+                .Should().BeEmpty();
+        }
+    }
 
     private sealed record PackSpec(string Id, string Version, string File, byte[] Bytes);
 
     private sealed record Feed(byte[] IndexBytes, byte[] SignatureBytes);
+
+    private sealed record StateView(
+        int Schema,
+        string? Active,
+        string? Previous,
+        string? UpdatedUtc,
+        string? Source,
+        IReadOnlyList<string> Keys);
 
     private sealed class TestAdmission(ECDsa key, string? revocationError = null) : IPackAdmission
     {

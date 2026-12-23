@@ -107,6 +107,85 @@ public sealed class SandboxGrantConsentTests
     }
 
     [Fact]
+    public void AdditionalRootsAppearInApprovalQuestionAndChangeFingerprint()
+    {
+        var root = Directory.CreateTempSubdirectory("rook-grant-consent-").FullName;
+        try
+        {
+            var paths = ProductPaths.FromProfileRoot(root);
+            var grants = Parse("""
+                {"schemaVersion":1,"roots":[
+                  {"name":"kernel-store","role":"content-store","access":"write"}
+                ]}
+                """);
+            var primary = Path.Combine(root, "store-primary");
+            var first = Path.Combine(root, "store-first");
+            var second = Path.Combine(root, "store-second");
+            Directory.CreateDirectory(primary);
+            Directory.CreateDirectory(first);
+            Directory.CreateDirectory(second);
+            var roots = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["kernel-store"] = primary,
+            };
+            var writable = new Dictionary<string, string>(StringComparer.Ordinal);
+            var additional = new Dictionary<string, IReadOnlyList<string>>(
+                StringComparer.Ordinal)
+            {
+                ["kernel-store"] = [first],
+            };
+            var snapshot = Path.Combine(root, "snapshots", "abc");
+
+            var initialFingerprint = PromptSandboxGrantConsent.Fingerprint(
+                Manifest, snapshot, grants, roots, writable, additional);
+            var changedFingerprint = PromptSandboxGrantConsent.Fingerprint(
+                Manifest,
+                snapshot,
+                grants,
+                roots,
+                writable,
+                new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+                {
+                    ["kernel-store"] = [second],
+                });
+            var removedFingerprint = PromptSandboxGrantConsent.Fingerprint(
+                Manifest, snapshot, grants, roots, writable);
+            initialFingerprint.Should().NotBe(changedFingerprint);
+            initialFingerprint.Should().NotBe(removedFingerprint);
+
+            var prompt = new RecordingPrompt(interactive: true, answer: true);
+            new PromptSandboxGrantConsent(paths, prompt)
+                .EnsureApproved(Manifest, snapshot, grants, roots, writable, additional);
+            prompt.Questions.Should().ContainSingle();
+            prompt.Questions[0].Should().Contain($"kernel-store -> {Path.GetFullPath(first)}");
+
+            var quiet = new RecordingPrompt(interactive: false, answer: false);
+            new PromptSandboxGrantConsent(paths, quiet)
+                .EnsureApproved(Manifest, snapshot, grants, roots, writable, additional);
+            quiet.Questions.Should().BeEmpty();
+
+            var changed = new RecordingPrompt(interactive: true, answer: true);
+            new PromptSandboxGrantConsent(paths, changed)
+                .EnsureApproved(
+                    Manifest,
+                    snapshot,
+                    grants,
+                    roots,
+                    writable,
+                    new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+                    {
+                        ["kernel-store"] = [second],
+                    });
+            changed.Questions.Should().ContainSingle();
+            changed.Questions[0].Should().Contain($"kernel-store -> {Path.GetFullPath(second)}");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void NonInteractiveHostFailsClosedWithoutApproval()
     {
         var root = Directory.CreateTempSubdirectory("rook-grant-consent-").FullName;

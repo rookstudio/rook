@@ -185,9 +185,12 @@ internal sealed partial class ModuleManagementOperations
         CancellationToken ct)
     {
         var installed = InstalledUserModules();
+        var installedVersions = InstalledVersions();
         var rows = new List<ModuleRegistryUpdateRow>();
         var roots = new List<ModuleRegistryDependency>();
-        var provided = InstalledVersions();
+        var provided = new Dictionary<string, string>(
+            installedVersions,
+            StringComparer.Ordinal);
         foreach (var (id, state) in installed.OrderBy(
                      pair => pair.Key,
                      StringComparer.Ordinal))
@@ -255,7 +258,15 @@ internal sealed partial class ModuleManagementOperations
         if (roots.Count == 0)
             return RegistryUpdateResult(load, input, requested: null, rows, feed);
 
-        var resolution = load.Registry!.ResolveAll(roots, provided, out var error);
+        var requests = new List<(string Id, string Range, string RequiredBy)>(roots.Count);
+        foreach (var root in roots)
+            requests.Add((root.Id, root.Range, "the requested update"));
+        var resolution = ResolveUpdateResolution(
+            load.Registry!,
+            requests,
+            provided,
+            installedVersions,
+            out var error);
         if (resolution is null)
         {
             foreach (var root in roots)
@@ -273,7 +284,7 @@ internal sealed partial class ModuleManagementOperations
             return RegistryUpdateResult(load, input, requested: null, rows, feed);
         }
 
-        if (TryFindDowngrade(resolution, InstalledVersions(), out var downgrade))
+        if (TryFindDowngrade(resolution, installedVersions, out var downgrade))
         {
             foreach (var root in roots)
             {
@@ -285,6 +296,23 @@ internal sealed partial class ModuleManagementOperations
                     null,
                     null,
                     downgrade));
+            }
+
+            return RegistryUpdateResult(load, input, requested: null, rows, feed);
+        }
+
+        if (ValidateReverseDependents(installedVersions, resolution) is { } dependentError)
+        {
+            foreach (var root in roots)
+            {
+                rows.Add(new ModuleRegistryUpdateRow(
+                    root.Id,
+                    installed.TryGetValue(root.Id, out var state) ? state.Version : string.Empty,
+                    null,
+                    "failed",
+                    null,
+                    null,
+                    dependentError));
             }
 
             return RegistryUpdateResult(load, input, requested: null, rows, feed);
@@ -396,6 +424,8 @@ internal sealed partial class ModuleManagementOperations
         foreach (var entry in registry.Document.Modules ?? [])
         {
             if (!string.Equals(entry.Id, id, StringComparison.Ordinal)
+                || entry.MinHostApi > ModuleContract.Version
+                || !ModulePlatforms.Supports(entry.Platforms)
                 || !ModuleVersion.TryParse(entry.Version, out var version, out _))
                 continue;
             if (highest is null || version.CompareTo(highest.Value) > 0)
@@ -418,13 +448,20 @@ internal sealed partial class ModuleManagementOperations
         ModuleRegistryUpdateInput input,
         CancellationToken ct)
     {
-        var before = InstalledVersions();
+        var current = InstalledVersions();
+        var before = new Dictionary<string, string>(current, StringComparer.Ordinal);
         before.Remove(id);
-        var resolution = load.Registry!.Resolve(
-            id,
-            input.Range,
-            ParseOptionalIds(input.With),
+        var requests = new List<(string Id, string Range, string RequiredBy)>
+        {
+            (id, input.Range ?? "*", "the requested update"),
+        };
+        foreach (var optionalId in ParseOptionalIds(input.With))
+            requests.Add((optionalId, "*", "the requested optional module"));
+        var resolution = ResolveUpdateResolution(
+            load.Registry!,
+            requests,
             before,
+            current,
             out var error);
         if (resolution is null)
         {
@@ -476,7 +513,22 @@ internal sealed partial class ModuleManagementOperations
             }
         }
 
-        var install = await ApplyRegistryInstallAsync(
+        var installResolution = rootCurrent
+            ? new ModuleRegistryResolution(
+                resolution.Source,
+                resolution.Packages
+                    .Where(selection => !string.Equals(selection.Id, id, StringComparison.Ordinal))
+                    .ToArray(),
+                resolution.Stale)
+            : resolution;
+        if (ValidateReverseDependents(current, installResolution) is { } dependentError)
+        {
+            rows.Add(new ModuleRegistryUpdateRow(
+                id, fromVersion, offer.Version, "failed", null, null, dependentError));
+            return null;
+        }
+
+        var install = await ApplyRegistryResolutionAsync(
             loader,
             load,
             feed,
@@ -487,8 +539,8 @@ internal sealed partial class ModuleManagementOperations
                 input.With,
                 Replace: false,
                 Refresh: false),
-            ct,
-            includeRequested: !rootCurrent).ConfigureAwait(false);
+            installResolution,
+            ct).ConfigureAwait(false);
         if (!install.Succeeded)
         {
             rows.Add(new ModuleRegistryUpdateRow(
@@ -530,6 +582,228 @@ internal sealed partial class ModuleManagementOperations
         }
 
         return installView;
+    }
+
+    private const int MaximumUpdateResolutionPasses = 8;
+
+    /// <summary>Resolves update roots while enforcing the dependency ranges of installed modules
+    /// that the current resolution leaves in place. Passing the old ranges of modules that will
+    /// be replaced would pin the plan to stale versions, so the constraint set is recomputed
+    /// until the changed owner set converges.</summary>
+    private ModuleRegistryResolution? ResolveUpdateResolution(
+        ModuleRegistry registry,
+        IReadOnlyList<(string Id, string Range, string RequiredBy)> roots,
+        IReadOnlyDictionary<string, string> provided,
+        IReadOnlyDictionary<string, string> installed,
+        out string? error)
+    {
+        error = null;
+        var resolution = registry.ResolveRequests(roots, provided, out error);
+        if (resolution is null)
+            return null;
+
+        HashSet<string>? previousChanged = null;
+        for (var pass = 0; pass < MaximumUpdateResolutionPasses; pass++)
+        {
+            var changed = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var selection in resolution.Packages)
+            {
+                if (!installed.TryGetValue(selection.Id, out var current)
+                    || !string.Equals(current, selection.Version, StringComparison.Ordinal))
+                {
+                    changed.Add(selection.Id);
+                }
+            }
+
+            if (previousChanged is not null && changed.SetEquals(previousChanged))
+                return resolution;
+            previousChanged = changed;
+
+            var constraints = InstalledDependencyConstraints(installed, changed);
+            var relevant = constraints
+                .Where(constraint => changed.Contains(constraint.Id))
+                .ToArray();
+            if (relevant.Length == 0)
+                return resolution;
+
+            var requests = new List<(string Id, string Range, string RequiredBy)>(
+                roots.Count + relevant.Length);
+            requests.AddRange(roots);
+            foreach (var constraint in relevant)
+                requests.Add((constraint.Id, constraint.Range, constraint.RequiredBy));
+
+            var next = registry.ResolveRequests(requests, provided, out var nextError);
+            if (next is null)
+            {
+                error = nextError;
+                return null;
+            }
+
+            resolution = next;
+        }
+
+        error = "Module registry dependency constraints did not converge within "
+            + $"{MaximumUpdateResolutionPasses} bounded update passes.";
+        return null;
+    }
+
+    /// <summary>Dependency ranges promised by installed modules whose version is not being
+    /// replaced. Receipts carry the signed registry ranges; manifests cover local and bundled
+    /// modules. Wildcard ordering hints are ignored because they constrain no version.</summary>
+    private IReadOnlyList<(string Id, string Range, string RequiredBy)> InstalledDependencyConstraints(
+        IReadOnlyDictionary<string, string> installed,
+        IReadOnlySet<string> excludedOwners)
+    {
+        var constraints = new List<(string Id, string Range, string RequiredBy)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string owner, string id, string? range)
+        {
+            if (excludedOwners.Contains(owner)
+                || !installed.ContainsKey(owner)
+                || string.IsNullOrWhiteSpace(id))
+            {
+                return;
+            }
+
+            var text = string.IsNullOrWhiteSpace(range) ? "*" : range.Trim();
+            if (text == "*"
+                || !ModuleVersionRange.TryParse(text, out _, out _)
+                || !seen.Add(id + "\n" + text))
+            {
+                return;
+            }
+
+            constraints.Add((id, text, $"'{owner}'"));
+        }
+
+        var root = RootPath();
+        foreach (var receipt in ModuleReceiptStore.ReadAll(root, out _))
+        {
+            foreach (var dependency in receipt.Dependencies)
+                Add(receipt.Id, dependency.Id, dependency.Range);
+        }
+
+        foreach (var loadRoot in deployment.LoadRoots)
+        {
+            if (string.IsNullOrWhiteSpace(loadRoot) || !Directory.Exists(loadRoot))
+                continue;
+            foreach (var directory in Directory
+                         .EnumerateDirectories(loadRoot)
+                         .Order(StringComparer.Ordinal))
+            {
+                var name = Path.GetFileName(directory);
+                if (name.Length == 0 || name.StartsWith('.'))
+                    continue;
+                if (!ModuleManifestReader.TryRead(directory, out var manifest, out _))
+                    continue;
+                foreach (var requirement in manifest.Requirements())
+                {
+                    if (!requirement.Optional)
+                        Add(manifest.Id, requirement.Id, requirement.Range);
+                }
+            }
+        }
+
+        return constraints;
+    }
+
+    /// <summary>Refuses a resolution that would change a module outside its own new package set
+    /// while breaking a range an unchanged installed module still promises. This runs before any
+    /// staging or transaction so a refused plan leaves every directory and receipt untouched.</summary>
+    private string? ValidateReverseDependents(
+        IReadOnlyDictionary<string, string> installed,
+        ModuleRegistryResolution resolution)
+    {
+        var prospective = new Dictionary<string, string>(installed, StringComparer.Ordinal);
+        var changed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var selection in resolution.Packages)
+        {
+            prospective[selection.Id] = selection.Version;
+            if (!installed.TryGetValue(selection.Id, out var current)
+                || !string.Equals(current, selection.Version, StringComparison.Ordinal))
+            {
+                changed.Add(selection.Id);
+            }
+        }
+
+        if (changed.Count == 0)
+            return null;
+
+        static bool Satisfies(
+            ModuleVersionRange range,
+            string version)
+        {
+            return ModuleVersion.TryParse(version, out var parsed, out _)
+                && range.Contains(parsed);
+        }
+
+        var root = RootPath();
+        foreach (var receipt in ModuleReceiptStore.ReadAll(root, out _))
+        {
+            if (!installed.ContainsKey(receipt.Id) || changed.Contains(receipt.Id))
+                continue;
+            foreach (var dependency in receipt.Dependencies)
+            {
+                if (!changed.Contains(dependency.Id)
+                    || !prospective.TryGetValue(dependency.Id, out var next)
+                    || !ModuleVersionRange.TryParse(
+                        dependency.Range,
+                        out var range,
+                        out _)
+                    || range is null
+                    || range.ToString() == "*"
+                    || Satisfies(range, next))
+                {
+                    continue;
+                }
+
+                return $"Refusing to change '{dependency.Id}' to {next}: receipt for "
+                    + $"'{receipt.Id}' requires '{dependency.Id}' {dependency.Range}.";
+            }
+        }
+
+        foreach (var loadRoot in deployment.LoadRoots)
+        {
+            if (string.IsNullOrWhiteSpace(loadRoot) || !Directory.Exists(loadRoot))
+                continue;
+            foreach (var directory in Directory
+                         .EnumerateDirectories(loadRoot)
+                         .Order(StringComparer.Ordinal))
+            {
+                var name = Path.GetFileName(directory);
+                if (name.Length == 0 || name.StartsWith('.'))
+                    continue;
+                if (!ModuleManifestReader.TryRead(directory, out var manifest, out _))
+                    continue;
+                if (!installed.ContainsKey(manifest.Id) || changed.Contains(manifest.Id))
+                    continue;
+                foreach (var requirement in manifest.Requirements())
+                {
+                    if (requirement.Optional
+                        || !changed.Contains(requirement.Id)
+                        || !prospective.TryGetValue(requirement.Id, out var next))
+                    {
+                        continue;
+                    }
+
+                    var rangeText = string.IsNullOrWhiteSpace(requirement.Range)
+                        ? "*"
+                        : requirement.Range.Trim();
+                    if (rangeText == "*"
+                        || !ModuleVersionRange.TryParse(rangeText, out var range, out _)
+                        || range is null
+                        || Satisfies(range, next))
+                    {
+                        continue;
+                    }
+
+                    return $"Refusing to change '{requirement.Id}' to {next}: module "
+                        + $"'{manifest.Id}' requires '{requirement.Id}' {rangeText}.";
+                }
+            }
+        }
+
+        return null;
     }
 
 }

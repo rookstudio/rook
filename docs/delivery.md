@@ -147,9 +147,11 @@ bounded local detector may use them as discovery suggestions only, never as exec
 rl module registry install ID
   ├─ load + verify index/child registry (signature, schema, expiry + offline grace)
   ├─ resolve ID + required dependencies; optional ids only when named with --with
-  ├─ prefer an installed version that satisfies every range
-  ├─ otherwise select the highest offered version in range
-  ├─ reject a cycle or a range no single installed version can satisfy
+  ├─ resolve constraints with deterministic bounded backtracking (10,000 candidate steps);
+  │  installed/provided versions and signed offers are candidates
+  ├─ filter offers whose minHostApi exceeds this host per candidate (registry warning)
+  ├─ for updates, add unchanged installed dependency ranges and validate reverse dependents
+  ├─ reject a cycle or a range no single version satisfies
   ├─ for every selection: download over https, verify the archive digest
   ├─ stage the whole resolution under <modules>/.staging/<id>
   ├─ validate once through the production module loader and the revocation feed
@@ -185,9 +187,15 @@ install carries no archive, so restore names and refuses it.
 
 - One version per module id is installed. A diamond is accepted only when one selected version
   satisfies every range.
-- An installed version that already satisfies the range is not re-downloaded.
-- An installed dependency outside the range is upgraded to a compatible offer, or the resolution
-  fails when none exists.
+- Resolution is deterministic bounded backtracking over signed offers and installed/provided
+  versions; it fails if no single version satisfies every range.
+- An installed version that satisfies every range is preferred and not re-downloaded.
+- An installed dependency outside the range may be upgraded to a compatible offer only when the
+  whole graph resolves; updates also enforce the dependency ranges of unchanged installed
+  receipts/manifests in bounded passes and refuse a plan that breaks a reverse dependent.
+- Signed offers requiring a newer `minHostApi` remain structurally valid but are hidden per
+  candidate with a registry warning instead of invalidating the registry; a range met only by
+  such offers fails with the newer-host-API diagnostic.
 - A resolution that would move an installed id to an older version fails unless `--replace`
   explicitly permits the downgrade. Updates never silently downgrade a root or a dependency.
 - Bundled modules (`library`, `library.local`, `sharing` and Linux-only `proton`) cannot be replaced by a registry package. A dependency

@@ -253,6 +253,14 @@ type Re.GameKit.ConfinedFileSet
   method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>, System.Nullable<System.IO.UnixFileMode>)
   method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>, System.Nullable<System.IO.UnixFileMode>, System.Boolean)
   property System.String Root
+type Re.GameKit.ConfinedFileSystem
+  method System.Boolean DeleteDirectory(System.String, System.String, System.Boolean)
+  method System.Boolean DeleteFileOrLink(System.String, System.String)
+  method System.Void CreateDirectory(System.String, System.String)
+  method System.Void CreateDirectoryLink(System.String, System.String, System.String)
+  method System.Void CreateFileLink(System.String, System.String, System.String)
+  method System.Void MoveDirectory(System.String, System.String, System.String, System.String, System.Boolean)
+  method System.Void MoveFile(System.String, System.String, System.String, System.String, System.Boolean)
 type Re.GameKit.ContentArchiveInstaller
   ctor(System.String, Re.GameKit.ContentDeploymentEngine, System.String)
   method System.Threading.Tasks.Task<Re.Product.ContentArchiveInstallPlan> PlanAsync(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentArchiveMapping>, Re.Product.ContentInstallChoices, System.Threading.CancellationToken)
@@ -520,7 +528,8 @@ type Re.GameKit.ContentFomodPlan
   property System.String ModuleName
   property System.String PlanHash
 type Re.GameKit.ContentFomodPlanner
-  method Re.GameKit.ContentFomodPlan Plan(System.Byte[], System.String, Re.Product.ContentInstallChoices)
+  method Re.GameKit.ContentFomodPlan Plan(System.Byte[], System.String, Re.Product.ContentInstallChoices, Re.Product.IInstalledFileInventory)
+  method System.Threading.Tasks.Task<Re.GameKit.ContentFomodPlan> PlanAsync(System.String, System.String, Re.Product.ContentInstallChoices, Re.Product.IInstalledFileInventory, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.GameKit.ContentFomodPlan> PlanAsync(System.String, System.String, Re.Product.ContentInstallChoices, System.Threading.CancellationToken)
 type Re.GameKit.ContentFomodPlugin
   ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile>, System.Collections.Generic.IReadOnlyList<System.String>)

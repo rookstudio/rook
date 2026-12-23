@@ -209,8 +209,8 @@ public sealed class SandboxGrantsTests
             + "\"origins\":[{\"name\":\"api\",\"host\":\"example.com\"}],"
             + "\"credentials\":["
             + "{\"name\":\"c1\",\"origins\":[\"api\"],\"usage\":\"http\",\"header\":\"Authorization\",\"setting\":\"RL_FIXTURE_TOKEN\"},"
-            + "{\"name\":\"c2\",\"origins\":[\"api\"],\"usage\":\"launch\"},"
-            + "{\"name\":\"c3\",\"origins\":[\"api\"],\"usage\":\"tool\"}],"
+            + "{\"name\":\"c2\",\"origins\":[\"api\"],\"usage\":\"launch\",\"setting\":\"RL_LAUNCH_TOKEN\",\"placeholder\":\"${launch_token}\"},"
+            + "{\"name\":\"c3\",\"origins\":[\"api\"],\"usage\":\"tool\",\"setting\":\"RL_TOOL_TOKEN\",\"placeholder\":\"${tool_token}\"}],"
             + "\"launchables\":["
             + "{\"name\":\"l1\",\"target\":\"game\"},"
             + "{\"name\":\"l2\",\"target\":\"tool\"},"
@@ -442,23 +442,65 @@ public sealed class SandboxGrantsTests
     [Theory]
     [InlineData("launch")]
     [InlineData("tool")]
-    public void NonHttpCredentialsForbidBindingFields(string usage)
+    public void NonHttpCredentialsRequireSecretSettingAndBoundedPlaceholder(string usage)
     {
         const string origins = "\"origins\":[{\"name\":\"api\",\"host\":\"example.com\"}],";
         foreach (var field in new[]
         {
             "\"header\":\"Authorization\"",
             "\"prefix\":\"Bearer \"",
-            "\"setting\":\"RL_API_TOKEN\"",
         })
         {
             Reject(Doc(origins
-                + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"{usage}\",{field}}}]"))
+                + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"{usage}\",{field},\"setting\":\"RL_API_TOKEN\",\"placeholder\":\"${{token}}\"}}]"))
                 .Should().Contain("allowed only for usage 'http'");
         }
-        Parse(Doc(origins
-            + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"{usage}\"}}]"))
-            .Credentials.Should().ContainSingle();
+
+        Reject(Doc(origins
+            + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"{usage}\",\"placeholder\":\"${{token}}\"}}]"))
+            .Should().Contain("missing required field 'setting'");
+        Reject(Doc(origins
+            + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"{usage}\",\"setting\":\"RL_API_TOKEN\"}}]"))
+            .Should().Contain("missing required field 'placeholder'");
+        Reject(Doc(origins
+            + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"{usage}\",\"setting\":\"RL_API_URL\",\"placeholder\":\"${{token}}\"}}]"))
+            .Should().Contain("secret-looking");
+        foreach (var placeholder in new[]
+        {
+            "",
+            "bad token",
+            "bad\ttoken",
+            "${token}\u0001",
+            new string('p', 129),
+        })
+        {
+            Reject(Doc(origins
+                + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"{usage}\",\"setting\":\"RL_API_TOKEN\",\"placeholder\":{JsonSerializer.Serialize(placeholder)}}}]"))
+                .Should().Contain("placeholder");
+        }
+
+        var grants = Parse(Doc(origins
+            + $"\"credentials\":[{{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"{usage}\",\"setting\":\"RL_API_TOKEN\",\"placeholder\":\"${{token}}\"}}]"));
+        var credential = grants.Credentials.Should().ContainSingle().Subject;
+        credential.Usage.Should().Be(usage);
+        credential.Setting.Should().Be("RL_API_TOKEN");
+        credential.Placeholder.Should().Be("${token}");
+        credential.Header.Should().BeNull();
+        credential.Prefix.Should().BeNull();
+    }
+
+    [Fact]
+    public void CredentialPlaceholdersMustBeDistinctAndHttpRefusesPlaceholder()
+    {
+        const string origins = "\"origins\":[{\"name\":\"api\",\"host\":\"example.com\"}],";
+        Reject(Doc(origins
+            + "\"credentials\":["
+            + "{\"name\":\"c1\",\"origins\":[\"api\"],\"usage\":\"launch\",\"setting\":\"RL_LAUNCH_TOKEN\",\"placeholder\":\"${shared}\"},"
+            + "{\"name\":\"c2\",\"origins\":[\"api\"],\"usage\":\"tool\",\"setting\":\"RL_TOOL_TOKEN\",\"placeholder\":\"${shared}\"}]"))
+            .Should().Contain("repeats placeholder");
+        Reject(Doc(origins
+            + "\"credentials\":[{\"name\":\"c\",\"origins\":[\"api\"],\"usage\":\"http\",\"header\":\"Authorization\",\"setting\":\"RL_API_TOKEN\",\"placeholder\":\"${token}\"}]"))
+            .Should().Contain("placeholder");
     }
 
     [Fact]

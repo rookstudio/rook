@@ -44,11 +44,12 @@ internal sealed record RecipeFeedCommandSource(
 [Command("re.product/feed.install", Summary = "Install a signed game-pack feed", Execution = CommandExecution.LongRunning,
     Description =
         "Verifies the detached index signature with this launcher's pack admission, checks every "
-        + "pack digest and revocation, then replaces <data>/recipe-packs atomically. The source is "
-        + "an https directory URL or a local directory containing index.json, index.sig and the "
-        + "pack documents named by the signed index. Without --yes the feed is fetched and verified "
-        + "but nothing is written; --yes installs it. A failure keeps the previous feed, and the "
-        + "game-pack runtime reads the new feed after a restart.",
+        + "pack digest and revocation, then stores the feed as an immutable generation under "
+        + "<data>/recipe-packs/generations and selects it in feed.json. The source is an https "
+        + "directory URL or a local directory containing index.json, index.sig and the pack "
+        + "documents named by the signed index. Without --yes the feed is fetched and verified "
+        + "but nothing is written; --yes installs it. A failure keeps the previous generation, "
+        + "and the game-pack runtime reads the selected generation after a restart.",
     Examples = new[]
     {
         "rl feed install --from https://example.invalid/recipe-packs/",

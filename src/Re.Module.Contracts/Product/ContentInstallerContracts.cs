@@ -91,6 +91,74 @@ public sealed record ContentArchiveInstallResult(
     ContentDeploymentResult? Deployment,
     IReadOnlyList<string> Warnings);
 
+/// <summary>The observed state of one installed file for installer dependency evaluation.</summary>
+public enum InstalledFileState
+{
+    /// <summary>No installed copy was observed.</summary>
+    Missing = 0,
+
+    /// <summary>A copy is installed in the profile but is not active in the game tree.</summary>
+    Inactive = 1,
+
+    /// <summary>A copy is active in the game tree or enabled profile.</summary>
+    Active = 2,
+
+    /// <summary>The inventory could not observe the path because its source was unavailable.</summary>
+    Unknown = 3,
+}
+
+/// <summary>Read-only installed-file inventory port used when evaluating installer file
+/// dependencies. Paths are normalized forward-slash paths relative to the game/profile root. A
+/// caller that has no observed inventory passes null; an absent inventory is explicit and is never
+/// treated as an empty one.</summary>
+public interface IInstalledFileInventory
+{
+    /// <summary>Reports the observed state of the exact relative path without guessing.</summary>
+    InstalledFileState State(string relativePath);
+}
+
+/// <summary>An immutable inventory over explicit active and inactive game-relative paths.</summary>
+public sealed class InstalledFileInventory : IInstalledFileInventory
+{
+    private readonly HashSet<string> _active;
+    private readonly HashSet<string> _inactive;
+
+    /// <summary>Builds an inventory from active paths and optional installed-but-inactive paths.</summary>
+    public InstalledFileInventory(
+        IEnumerable<string> active,
+        IEnumerable<string>? inactive = null)
+    {
+        ArgumentNullException.ThrowIfNull(active);
+        _active = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in active)
+        {
+            if (!string.IsNullOrWhiteSpace(path))
+                _active.Add(Normalize(path));
+        }
+        _inactive = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in inactive ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(path))
+                _inactive.Add(Normalize(path));
+        }
+        _inactive.ExceptWith(_active);
+    }
+
+    /// <inheritdoc />
+    public InstalledFileState State(string relativePath)
+    {
+        ArgumentNullException.ThrowIfNull(relativePath);
+        var path = Normalize(relativePath);
+        if (_active.Contains(path))
+            return InstalledFileState.Active;
+        return _inactive.Contains(path)
+            ? InstalledFileState.Inactive
+            : InstalledFileState.Missing;
+    }
+
+    private static string Normalize(string path) => path.Replace('\\', '/');
+}
+
 /// <summary>Optional installer capability on a game contribution. An implementation owns archive
 /// interpretation and manual mapping; the deployment engine owns target ownership and effects.</summary>
 public interface IContentInstaller

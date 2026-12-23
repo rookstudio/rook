@@ -119,22 +119,8 @@ internal static class GuestHttpCredentialBindings
         return resolved;
     }
 
-    internal static bool IsSecretSettingName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-            return false;
-        var upper = name.ToUpperInvariant();
-        if (upper.EndsWith("_PUBLIC_KEY", StringComparison.Ordinal))
-            return false;
-        return upper.EndsWith("_TOKEN", StringComparison.Ordinal)
-            || upper.EndsWith("_SECRET", StringComparison.Ordinal)
-            || upper.EndsWith("_PASSWORD", StringComparison.Ordinal)
-            || upper.EndsWith("_PASSWD", StringComparison.Ordinal)
-            || upper.EndsWith("_API_KEY", StringComparison.Ordinal)
-            || upper.EndsWith("_KEY", StringComparison.Ordinal)
-            || upper.Contains("_TOKEN_", StringComparison.Ordinal)
-            || upper.Contains("_SECRET_", StringComparison.Ordinal);
-    }
+    internal static bool IsSecretSettingName(string name) =>
+        SandboxCredentialGrant.IsSecretSettingName(name);
 
     private static bool OriginsOverlap(
         IReadOnlySet<string> left,
@@ -216,15 +202,6 @@ internal static class GuestHttpCredentialBindings
         return true;
     }
 
-    private static bool IsValidSettingName(string name)
-    {
-        if (name.Length is < 1 or > 128)
-            return false;
-        foreach (var character in name)
-        {
-            if (char.IsWhiteSpace(character) || char.IsControl(character))
-                return false;
-        }
-        return true;
-    }
+    private static bool IsValidSettingName(string name) =>
+        SandboxCredentialGrant.IsValidSettingName(name);
 }

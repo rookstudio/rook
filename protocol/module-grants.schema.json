@@ -223,7 +223,11 @@
         },
         "setting": {
           "$ref": "#/$defs/credentialSetting",
-          "description": "Host deployment setting that supplies the HTTP credential value. Required exactly for usage http and refused for launch/tool."
+          "description": "Secret-looking host deployment setting from the module manifest's declared settings. Required for every usage."
+        },
+        "placeholder": {
+          "$ref": "#/$defs/credentialPlaceholder",
+          "description": "Bounded process-boundary placeholder substituted only by the host. Required exactly for usage launch/tool and refused for usage http."
         },
         "optional": {
           "type": "boolean",
@@ -246,9 +250,18 @@
             "required": [
               "header",
               "setting"
-            ]
+            ],
+            "not": {
+              "required": [
+                "placeholder"
+              ]
+            }
           },
           "else": {
+            "required": [
+              "setting",
+              "placeholder"
+            ],
             "not": {
               "anyOf": [
                 {
@@ -259,11 +272,6 @@
                 {
                   "required": [
                     "prefix"
-                  ]
-                },
-                {
-                  "required": [
-                    "setting"
                   ]
                 }
               ]
@@ -307,7 +315,14 @@
       "minLength": 1,
       "maxLength": 128,
       "pattern": "^[^\\s\\u0000-\\u001F\\u007F]+$",
-      "description": "Host deployment setting name from the module manifest's declared settings."
+      "description": "Secret-looking host deployment setting name from the module manifest's declared settings; public-key settings are not secret."
+    },
+    "credentialPlaceholder": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\s\\u0000-\\u001F\\u007F]+$",
+      "description": "Bounded nonempty launch or tool placeholder without whitespace or control characters; duplicated placeholders across credentials are refused by the reader."
     },
     "launchableList": {
       "type": "array",

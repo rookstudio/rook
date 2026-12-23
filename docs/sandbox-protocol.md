@@ -45,8 +45,12 @@ intended closed contract rather than public SDK types.
   and declared origin set; the host injects `prefix + value` per request and per redirect hop only
   for matching granted origins, never exposes the value to the guest, refuses a guest-supplied
   header with the same name case-insensitively, and fails closed on missing required/invalid/
-  ambiguous/overlapping bindings (`optional: true` skips missing). `usage: launch` and `usage: tool`
-  credentials remain unsupported (no injection path; required ones refused, optional ones skipped).
+  ambiguous/overlapping bindings (`optional: true` skips missing). `usage: launch` and
+  `usage: tool` grants bind a declared secret-looking host setting and distinct bounded placeholder:
+  launch injects `LaunchSecretMaterial` into approved launch workflows (merged with account launch
+  material), and tool substitutes placeholders in `process-session.start` arguments/environment
+  with a censor map and post-substitution bound validation; values stay host-side and
+  `launchable.process-start` does not inject credentials.
   Guest HTTP is streamed through bounded `http.request`/`http.read`/`http.close` calls with a
   2 GiB cumulative response cap and a per-chunk idle timeout; request bodies are capped at 24 KiB.
 - Guest path and process authority is host-derived per dispatch from the host command declaration
@@ -55,9 +59,10 @@ intended closed contract rather than public SDK types.
   includes `ParamEffect.Write` or `ParamEffect.Delete`, and never widen to a parent, child or
   prefix. A `ParamEffect.Process` flag/option must be present and non-empty before launch,
   external-handoff or process-session calls are allowed; each process/external-handoff capability is
-  consumed once per dispatch. Selected-file CLI paths must be fully qualified (relative CLI paths
-  are not covered even when a module normalizes them inside the guest). The guest cannot
-  manufacture, widen or reuse this consent.
+  consumed once per dispatch. The CLI resolves relative `ParamControl.File`/`Directory` values to
+  absolute paths against host cwd before dispatch; daemon-originated relative invocations still
+  lack client-cwd consent and are not covered. The guest cannot manufacture, widen or reuse this
+  consent.
 - Generic host seams: launch requests carry optional bounded `Arguments` through the host launch
   workflow; `IExternalHandoff` validates a declared `store-app` or `external-uri` launchable from
   `sandbox.grants.json` and consumes one-shot dispatch consent; `ISelectedFileAccess` stages or
@@ -89,7 +94,10 @@ intended closed contract rather than public SDK types.
   through the native helper in command mode under the same namespaces, private mount root,
   Landlock, seccomp, cgroup and rlimit confinement, with a restricted command allowlist (no
   network sockets, no `kill(2)`, no namespaces/mount, no W^X; local AF_UNIX socketpairs are
-  permitted for the runtime, and writable roots may execute in command mode).
+  permitted for the runtime, and writable roots may execute in command mode). Declared
+  `usage: tool` credentials substitute placeholders in session arguments/environment host-side,
+  censor resolved values and validate post-substitution bounds; `launchable.process-start` does
+  not inject credentials.
   Host `LaunchWorkflow` remains the only approved game launch path; approved game processes are
   trusted as the user.
 - Account session material never crosses the guest host-call seam: the guest receives capability
@@ -103,22 +111,25 @@ intended closed contract rather than public SDK types.
   material calls and raw `LaunchSecretMaterial` arguments remain refused. Import staging, Java home
   inspection and the atomic guest store are host-owned/host-proxied as described in
   [security.md](security.md).
-- Known limits: no in-flight storage/filesystem quota (post-dispatch budget checks only; concurrent
-  overrun possible), restricted command-mode syscall allowlist may fail some JVM/tool features,
-  `usage: launch` and `usage: tool` credential grants remain unsupported (no injection path;
-  required ones refused, optional ones skipped), account launch material requires a selected/
-  authorized account and manifest-declared capability and returns only explicitly non-secret
-  visible facts, unsupported guest contributions (`accountProvider`, `storeIntegration`,
+- Known limits: no OS filesystem/cgroup quota (state/cache byte budgets are checked before
+  dispatch, periodically during dispatch every 30 s by default, at host-call boundaries including
+  `process-session.wait`, and after dispatch/failure; overrun cancels the in-flight dispatch with
+  `sandbox.storage-limit`, but concurrent writes between checks can overrun), restricted
+  command-mode syscall allowlist may fail some JVM/tool features, account launch material requires
+  a selected/authorized account and manifest-declared capability and returns only explicitly
+  non-secret visible facts, unsupported guest contributions (`accountProvider`, `storeIntegration`,
   `daemonHandler`) are recorded and unavailable, launch extensions are forwarded, large share
   payloads and documents use host-owned chunked blob staging, guest share apply receives
   host-derived one-shot dispatch consent only for declared source prefixes and launchables needed
-  by the approved apply, selected-file CLI paths must be fully qualified, persistent guest setup
+  by the approved apply, CLI resolves relative selected-file parameters to absolute paths while
+  daemon-originated relative invocations remain uncovered by consent, persistent guest setup
   roots need explicit module settings (RimWorld `RL_RIMWORLD_DIR`, `RL_RIMWORLD_CONFIG`; Terraria
-  `RL_TERRARIA_DATA`; Minecraft `RL_PRISM_INSTANCES`; Hytale `RL_HYTALE_ROOT`, `RL_HYTALE_GAME_DIR`,
-  `RL_HYTALE_USER_DATA`; HoYo family `RL_GENSHIN_DIR`, `RL_HONKAI_DIR`, `RL_HSR_DIR`, `RL_ZZZ_DIR`,
-  `RL_HOYOPLAY_DIR`; Steam handoff `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT`), and legacy CLR generic
-  extension points are in-process only. Pre-release state is clean-slate: old in-process SQLite
-  state and pre-release guest state are not migrated or imported.
+  `RL_TERRARIA_DATA`; Minecraft `RL_PRISM_INSTANCES` plus additional content-store roots via
+  `RL_KERNEL_STORE_ROOTS` under an approved `kernel-store` grant; Hytale `RL_HYTALE_ROOT`,
+  `RL_HYTALE_GAME_DIR`, `RL_HYTALE_USER_DATA`; HoYo family `RL_GENSHIN_DIR`, `RL_HONKAI_DIR`,
+  `RL_HSR_DIR`, `RL_ZZZ_DIR`, `RL_HOYOPLAY_DIR`; Steam handoff `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT`),
+  and legacy CLR generic extension points are in-process only. Pre-release state is clean-slate:
+  old in-process SQLite state and pre-release guest state are not migrated or imported.
 
 ## Author experience
 

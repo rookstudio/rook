@@ -27,7 +27,7 @@ public sealed class ConfinedFileSet : IDisposable
             ? StringComparer.OrdinalIgnoreCase
             : StringComparer.Ordinal;
 
-    private static bool UsesUnixDescriptors =>
+    internal static bool UsesUnixDescriptors =>
         OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
 
     private readonly string _root;
@@ -295,7 +295,7 @@ public sealed class ConfinedFileSet : IDisposable
         _deletes.Clear();
     }
 
-    private string Target(string relative)
+    internal static string NormalizeRelative(string relative)
     {
         if (!PathSafety.TryRelative(relative, out var normalized)
             || !string.Equals(normalized, relative, StringComparison.Ordinal)
@@ -304,6 +304,12 @@ public sealed class ConfinedFileSet : IDisposable
             throw new PathSafetyException(
                 $"'{relative}' is not a normalized relative path for a confined write.");
         }
+        return normalized;
+    }
+
+    private string Target(string relative)
+    {
+        var normalized = NormalizeRelative(relative);
         var target = Path.GetFullPath(Path.Combine(_root, normalized));
         if (!string.Equals(target, _root, PathComparison)
             && !target.StartsWith(
@@ -343,7 +349,7 @@ public sealed class ConfinedFileSet : IDisposable
             throw new InvalidOperationException("A confined file set commits once.");
     }
 
-    private static void RefuseLinkedParent(string root, string relative)
+    internal static void RefuseLinkedParent(string root, string relative)
     {
         var current = root;
         var segments = relative.Split('/');
@@ -362,7 +368,7 @@ public sealed class ConfinedFileSet : IDisposable
         }
     }
 
-    private static void RefuseLinkedTarget(string target)
+    internal static void RefuseLinkedTarget(string target)
     {
         if (new DirectoryInfo(target).LinkTarget is not null
             || (Directory.Exists(target)
@@ -780,7 +786,7 @@ public sealed class ConfinedFileSet : IDisposable
     private static PathSafetyException TooDeep(string relative) =>
         new($"Symbolic link '{relative}' has a cycle or is nested too deeply.");
 
-    private static bool IsLinked(string path)
+    internal static bool IsLinked(string path)
     {
         var info = Directory.Exists(path)
             ? (FileSystemInfo)new DirectoryInfo(path)
@@ -896,21 +902,23 @@ public sealed class ConfinedFileSet : IDisposable
         return text;
     }
 
-    private void CreateDirectoryTarget(string relative)
+    private void CreateDirectoryTarget(string relative) => CreateDirectoryAt(_root, relative);
+
+    internal static void CreateDirectoryAt(string root, string relative)
     {
-        var target = Path.Combine(_root, relative);
+        var target = Path.Combine(root, relative);
         if (UsesUnixDescriptors)
         {
-            var handle = OpenParent(_root, target);
+            var handle = OpenParent(root, target);
             _ = Native.close(handle);
             return;
         }
         if (OperatingSystem.IsWindows())
         {
-            WindowsConfinedFile.CreateDirectory(_root, relative);
+            WindowsConfinedFile.CreateDirectory(root, relative);
             return;
         }
-        RefuseLinkedParent(_root, relative);
+        RefuseLinkedParent(root, relative);
         RefuseLinkedTarget(target);
         Directory.CreateDirectory(target);
         DurableFileSystem.FlushDirectory(Path.GetDirectoryName(target));
@@ -1241,17 +1249,17 @@ public sealed class ConfinedFileSet : IDisposable
         }
     }
 
-    private static string TemporaryName() =>
+    internal static string TemporaryName() =>
         ".re-" + Guid.NewGuid().ToString("n") + ".tmp";
 
-    private static (string Directory, string Name) Split(string target)
+    internal static (string Directory, string Name) Split(string target)
     {
         var directory = Path.GetDirectoryName(target)
             ?? throw new PathSafetyException($"'{target}' has no parent directory.");
         return (directory, Path.GetFileName(target));
     }
 
-    private static int OpenParent(string root, string directory, bool create = true)
+    internal static int OpenParent(string root, string directory, bool create = true)
     {
         var full = Path.GetFullPath(directory);
         var trustedRoot = Path.GetFullPath(root);
@@ -1338,7 +1346,7 @@ public sealed class ConfinedFileSet : IDisposable
 
     private sealed record ResolvedLink(string[] Path, int Height);
 
-    private static class Native
+    internal static class Native
     {
         internal const int OReadOnly = 0;
         internal const int OWriteOnly = 1;
@@ -1352,6 +1360,15 @@ public sealed class ConfinedFileSet : IDisposable
         internal const int Mode0755 = 0x1ED;
         internal const int ENoEnt = 2;
         internal const int EExist = 17;
+        internal const int EXDev = 18;
+        internal const int ENotDir = 20;
+        internal const int EIsDir = 21;
+        internal const int EInval = 22;
+        internal const int EPerm = 1;
+        internal static readonly int ENotEmp = OperatingSystem.IsMacOS() ? 66 : 39;
+        internal static readonly int ELoop = OperatingSystem.IsMacOS() ? 62 : 40;
+        internal static readonly int AtRemoveDir = OperatingSystem.IsMacOS() ? 0x80 : 0x200;
+        internal static readonly int DirentNameOffset = OperatingSystem.IsMacOS() ? 21 : 19;
 
         [DllImport("libc", SetLastError = true)]
         internal static extern int open(string path, int flags);
@@ -1364,6 +1381,14 @@ public sealed class ConfinedFileSet : IDisposable
 
         [DllImport("libc", SetLastError = true)]
         internal static extern int renameat(int olddirfd, string oldpath, int newdirfd, string newpath);
+
+        [DllImport("libc", SetLastError = true)]
+        internal static extern int renameat2(
+            int olddirfd,
+            string oldpath,
+            int newdirfd,
+            string newpath,
+            uint flags);
 
         [DllImport("libc", SetLastError = true)]
         internal static extern int linkat(
@@ -1386,11 +1411,722 @@ public sealed class ConfinedFileSet : IDisposable
         internal static extern int fsync(int fd);
 
         [DllImport("libc", SetLastError = true)]
+        internal static extern int dup(int fd);
+
+        [DllImport("libc", SetLastError = true)]
+        internal static extern IntPtr fdopendir(int fd);
+
+        [DllImport("libc", SetLastError = true)]
+        internal static extern IntPtr readdir(IntPtr directory);
+
+        [DllImport("libc", SetLastError = true)]
+        internal static extern int closedir(IntPtr directory);
+
+        [DllImport("libc", SetLastError = true)]
         internal static extern int close(int fd);
 
         internal static IOException Error(string message, int? error = null) =>
             new(message, new System.ComponentModel.Win32Exception(
                 error ?? Marshal.GetLastPInvokeError()));
+    }
+}
+
+/// <summary>Anchored one-shot directory, link and move operations for callers that mutate a tree
+/// directly under a trusted root. Linux and macOS walk every parent below the root through
+/// no-follow directory descriptors; Windows walks relative to the root handle with
+/// <c>FILE_OPEN_REPARSE_POINT</c>. The root itself is trusted and may sit behind a link; swapping
+/// a parent inside the root for a link therefore cannot redirect the operation outside it.</summary>
+public static class ConfinedFileSystem
+{
+    /// <summary>Creates <paramref name="relative"/> and any missing parents below
+    /// <paramref name="root"/> without following a link.</summary>
+    public static void CreateDirectory(string root, string relative)
+    {
+        var normalized = ConfinedFileSet.NormalizeRelative(relative);
+        ConfinedFileSet.CreateDirectoryAt(Path.GetFullPath(root), normalized);
+    }
+
+    /// <summary>Deletes a file or link at <paramref name="relative"/> without following the link.
+    /// A real directory is refused. Returns false when the entry does not exist.</summary>
+    public static bool DeleteFileOrLink(string root, string relative)
+    {
+        var normalized = ConfinedFileSet.NormalizeRelative(relative);
+        var fullRoot = Path.GetFullPath(root);
+        if (ConfinedFileSet.UsesUnixDescriptors)
+            return DeleteFileOrLinkUnix(fullRoot, normalized);
+        if (OperatingSystem.IsWindows())
+            return WindowsConfinedFile.DeleteFileOrLink(fullRoot, normalized);
+        return DeleteFileOrLinkPortable(fullRoot, normalized);
+    }
+
+    /// <summary>Deletes a directory at <paramref name="relative"/>. A link at the final component
+    /// is removed as a link, never traversed. Non-recursive deletion refuses a non-empty
+    /// directory. Returns false when the entry does not exist.</summary>
+    public static bool DeleteDirectory(string root, string relative, bool recursive = false)
+    {
+        var normalized = ConfinedFileSet.NormalizeRelative(relative);
+        var fullRoot = Path.GetFullPath(root);
+        if (ConfinedFileSet.UsesUnixDescriptors)
+            return DeleteDirectoryUnix(fullRoot, normalized, recursive);
+        if (OperatingSystem.IsWindows())
+            return WindowsConfinedFile.DeleteDirectory(fullRoot, normalized, recursive);
+        return DeleteDirectoryPortable(fullRoot, normalized, recursive);
+    }
+
+    /// <summary>Moves a file <paramref name="sourceRelative"/> below <paramref name="sourceRoot"/>
+    /// to <paramref name="destinationRelative"/> below <paramref name="destinationRoot"/>. Both
+    /// parents are walked without following a link. When <paramref name="replace"/> is false an
+    /// existing destination is refused.</summary>
+    public static void MoveFile(
+        string sourceRoot,
+        string sourceRelative,
+        string destinationRoot,
+        string destinationRelative,
+        bool replace = false)
+    {
+        var source = ConfinedFileSet.NormalizeRelative(sourceRelative);
+        var destination = ConfinedFileSet.NormalizeRelative(destinationRelative);
+        var sourceFullRoot = Path.GetFullPath(sourceRoot);
+        var destinationFullRoot = Path.GetFullPath(destinationRoot);
+        if (ConfinedFileSet.UsesUnixDescriptors)
+        {
+            MoveUnix(
+                sourceFullRoot, source, destinationFullRoot, destination,
+                directory: false, replace);
+            return;
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsConfinedFile.Move(
+                sourceFullRoot, source, destinationFullRoot, destination,
+                directory: false, replace);
+            return;
+        }
+        MovePortable(
+            sourceFullRoot, source, destinationFullRoot, destination,
+            directory: false, replace);
+    }
+
+    /// <summary>Moves a directory <paramref name="sourceRelative"/> below
+    /// <paramref name="sourceRoot"/> to <paramref name="destinationRelative"/> below
+    /// <paramref name="destinationRoot"/>. Both parents are walked without following a link.
+    /// When <paramref name="replace"/> is false an existing destination is refused.</summary>
+    public static void MoveDirectory(
+        string sourceRoot,
+        string sourceRelative,
+        string destinationRoot,
+        string destinationRelative,
+        bool replace = false)
+    {
+        var source = ConfinedFileSet.NormalizeRelative(sourceRelative);
+        var destination = ConfinedFileSet.NormalizeRelative(destinationRelative);
+        var sourceFullRoot = Path.GetFullPath(sourceRoot);
+        var destinationFullRoot = Path.GetFullPath(destinationRoot);
+        if (ConfinedFileSet.UsesUnixDescriptors)
+        {
+            MoveUnix(
+                sourceFullRoot, source, destinationFullRoot, destination,
+                directory: true, replace);
+            return;
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsConfinedFile.Move(
+                sourceFullRoot, source, destinationFullRoot, destination,
+                directory: true, replace);
+            return;
+        }
+        MovePortable(
+            sourceFullRoot, source, destinationFullRoot, destination,
+            directory: true, replace);
+    }
+
+    /// <summary>Creates a directory link at <paramref name="relative"/> pointing to
+    /// <paramref name="target"/>. Linux and macOS create a symbolic link with the target text as
+    /// given; Windows creates a junction (resolving a relative target against the link's parent).
+    /// An existing file or link is replaced atomically where the platform permits; a real
+    /// directory is refused.</summary>
+    public static void CreateDirectoryLink(string root, string relative, string target)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(target);
+        if (target.Contains('\0', StringComparison.Ordinal))
+            throw new ArgumentException("The link target contains a NUL character.", nameof(target));
+        var normalized = ConfinedFileSet.NormalizeRelative(relative);
+        var fullRoot = Path.GetFullPath(root);
+        if (ConfinedFileSet.UsesUnixDescriptors)
+        {
+            CreateLinkUnix(fullRoot, normalized, target);
+            return;
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsConfinedFile.CreateLink(fullRoot, normalized, target, directory: true);
+            return;
+        }
+        CreateLinkPortable(fullRoot, normalized, target, directory: true);
+    }
+
+    /// <summary>Creates a file link at <paramref name="relative"/> pointing to
+    /// <paramref name="target"/>. Linux and macOS create a symbolic link with the target text as
+    /// given; Windows creates a file symbolic link and preserves whether the target is relative.
+    /// An existing file or link is replaced where the platform permits; a real directory is
+    /// refused.</summary>
+    public static void CreateFileLink(string root, string relative, string target)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(target);
+        if (target.Contains('\0', StringComparison.Ordinal))
+            throw new ArgumentException("The link target contains a NUL character.", nameof(target));
+        var normalized = ConfinedFileSet.NormalizeRelative(relative);
+        var fullRoot = Path.GetFullPath(root);
+        if (ConfinedFileSet.UsesUnixDescriptors)
+        {
+            CreateLinkUnix(fullRoot, normalized, target);
+            return;
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsConfinedFile.CreateLink(fullRoot, normalized, target, directory: false);
+            return;
+        }
+        CreateLinkPortable(fullRoot, normalized, target, directory: false);
+    }
+
+    private static string FullPath(string root, string relative) =>
+        Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+
+    private static bool DeleteFileOrLinkUnix(string root, string relative)
+    {
+        var full = FullPath(root, relative);
+        var (directory, name) = ConfinedFileSet.Split(full);
+        var parent = ConfinedFileSet.OpenParent(root, directory, create: false);
+        if (parent < 0)
+            return false;
+        try
+        {
+            if (ConfinedFileSet.Native.unlinkat(parent, name, 0) == 0)
+            {
+                _ = ConfinedFileSet.Native.fsync(parent);
+                return true;
+            }
+            var error = Marshal.GetLastPInvokeError();
+            if (error == ConfinedFileSet.Native.ENoEnt)
+                return false;
+            if (error == ConfinedFileSet.Native.EIsDir || error == ConfinedFileSet.Native.EPerm)
+            {
+                throw new IOException(
+                    $"'{full}' is a directory.",
+                    new System.ComponentModel.Win32Exception(error));
+            }
+            throw ConfinedFileSet.Native.Error($"cannot delete '{full}'", error);
+        }
+        finally
+        {
+            _ = ConfinedFileSet.Native.close(parent);
+        }
+    }
+
+    private static bool DeleteDirectoryUnix(string root, string relative, bool recursive)
+    {
+        var full = FullPath(root, relative);
+        var (directory, name) = ConfinedFileSet.Split(full);
+        var parent = ConfinedFileSet.OpenParent(root, directory, create: false);
+        if (parent < 0)
+            return false;
+        try
+        {
+            var child = ConfinedFileSet.Native.openat(
+                parent,
+                name,
+                ConfinedFileSet.Native.ODirectory
+                    | ConfinedFileSet.Native.ONoFollow
+                    | ConfinedFileSet.Native.OCloseOnExec,
+                0);
+            if (child < 0)
+            {
+                var error = Marshal.GetLastPInvokeError();
+                if (error == ConfinedFileSet.Native.ENoEnt)
+                    return false;
+                if (error == ConfinedFileSet.Native.ELoop
+                    || error == ConfinedFileSet.Native.ENotDir)
+                {
+                    var probe = ConfinedFileSet.Native.openat(
+                        parent,
+                        name,
+                        ConfinedFileSet.Native.OReadOnly
+                            | ConfinedFileSet.Native.ONoFollow
+                            | ConfinedFileSet.Native.OCloseOnExec,
+                        0);
+                    if (probe >= 0)
+                    {
+                        _ = ConfinedFileSet.Native.close(probe);
+                        throw new IOException(
+                            $"'{full}' is not a directory.",
+                            new System.ComponentModel.Win32Exception(
+                                ConfinedFileSet.Native.ENotDir));
+                    }
+                    var probeError = Marshal.GetLastPInvokeError();
+                    if (probeError == ConfinedFileSet.Native.ENoEnt)
+                        return false;
+                    if (probeError != ConfinedFileSet.Native.ELoop)
+                        throw ConfinedFileSet.Native.Error($"cannot open '{full}'", probeError);
+                    if (ConfinedFileSet.Native.unlinkat(parent, name, 0) == 0)
+                    {
+                        _ = ConfinedFileSet.Native.fsync(parent);
+                        return true;
+                    }
+                    var linkError = Marshal.GetLastPInvokeError();
+                    if (linkError == ConfinedFileSet.Native.ENoEnt)
+                        return false;
+                    throw ConfinedFileSet.Native.Error($"cannot delete '{full}'", linkError);
+                }
+                throw ConfinedFileSet.Native.Error($"cannot open '{full}'", error);
+            }
+            try
+            {
+                if (recursive)
+                    RemoveDirectoryContents(child, full);
+                else if (HasDirectoryEntries(child))
+                    throw new IOException($"'{full}' is not empty.");
+            }
+            finally
+            {
+                _ = ConfinedFileSet.Native.close(child);
+            }
+            if (ConfinedFileSet.Native.unlinkat(
+                    parent,
+                    name,
+                    ConfinedFileSet.Native.AtRemoveDir) != 0)
+            {
+                var error = Marshal.GetLastPInvokeError();
+                if (error == ConfinedFileSet.Native.ENoEnt)
+                    return false;
+                throw ConfinedFileSet.Native.Error($"cannot delete '{full}'", error);
+            }
+            _ = ConfinedFileSet.Native.fsync(parent);
+            return true;
+        }
+        finally
+        {
+            _ = ConfinedFileSet.Native.close(parent);
+        }
+    }
+
+    private static bool DeleteFileOrLinkPortable(string root, string relative)
+    {
+        ConfinedFileSet.RefuseLinkedParent(root, relative);
+        var full = FullPath(root, relative);
+        if (ConfinedFileSet.IsLinked(full))
+        {
+            File.Delete(full);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(full));
+            return true;
+        }
+        if (Directory.Exists(full))
+            throw new IOException($"'{full}' is a directory.");
+        if (!File.Exists(full))
+            return false;
+        File.Delete(full);
+        DurableFileSystem.FlushDirectory(Path.GetDirectoryName(full));
+        return true;
+    }
+
+    private static bool DeleteDirectoryPortable(string root, string relative, bool recursive)
+    {
+        ConfinedFileSet.RefuseLinkedParent(root, relative);
+        var full = FullPath(root, relative);
+        if (ConfinedFileSet.IsLinked(full))
+        {
+            File.Delete(full);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(full));
+            return true;
+        }
+        if (!Directory.Exists(full))
+            return false;
+        if (!recursive && Directory.EnumerateFileSystemEntries(full).Any())
+            throw new IOException($"'{full}' is not empty.");
+        Directory.Delete(full, recursive);
+        DurableFileSystem.FlushDirectory(Path.GetDirectoryName(full));
+        return true;
+    }
+
+    private static void MoveUnix(
+        string sourceRoot,
+        string sourceRelative,
+        string destinationRoot,
+        string destinationRelative,
+        bool directory,
+        bool replace)
+    {
+        var sourceFull = FullPath(sourceRoot, sourceRelative);
+        var destinationFull = FullPath(destinationRoot, destinationRelative);
+        var (sourceDirectory, sourceName) = ConfinedFileSet.Split(sourceFull);
+        var (destinationDirectory, destinationName) = ConfinedFileSet.Split(destinationFull);
+        var sourceParent = ConfinedFileSet.OpenParent(
+            sourceRoot, sourceDirectory, create: false);
+        if (sourceParent < 0)
+        {
+            throw new FileNotFoundException(
+                $"Source '{sourceFull}' does not exist.", sourceFull);
+        }
+        try
+        {
+            var destinationParent = ConfinedFileSet.OpenParent(
+                destinationRoot, destinationDirectory, create: true);
+            try
+            {
+                if (RenameUnix(
+                        sourceParent,
+                        sourceName,
+                        destinationParent,
+                        destinationName,
+                        replace))
+                {
+                    _ = ConfinedFileSet.Native.fsync(sourceParent);
+                    _ = ConfinedFileSet.Native.fsync(destinationParent);
+                    return;
+                }
+                var error = Marshal.GetLastPInvokeError();
+                if (!directory && error == ConfinedFileSet.Native.EXDev)
+                {
+                    MoveFileCrossVolumeUnix(
+                        sourceParent,
+                        sourceName,
+                        sourceFull,
+                        destinationRoot,
+                        destinationRelative,
+                        replace);
+                    return;
+                }
+                if (error == ConfinedFileSet.Native.EExist)
+                {
+                    throw new IOException(
+                        $"'{destinationFull}' already exists.",
+                        new System.ComponentModel.Win32Exception(error));
+                }
+                throw ConfinedFileSet.Native.Error(
+                    $"cannot move '{sourceFull}' to '{destinationFull}'", error);
+            }
+            finally
+            {
+                _ = ConfinedFileSet.Native.close(destinationParent);
+            }
+        }
+        finally
+        {
+            _ = ConfinedFileSet.Native.close(sourceParent);
+        }
+    }
+
+    private static bool RenameUnix(
+        int sourceParent,
+        string sourceName,
+        int destinationParent,
+        string destinationName,
+        bool replace)
+    {
+        if (replace)
+            return ConfinedFileSet.Native.renameat(
+                sourceParent, sourceName, destinationParent, destinationName) == 0;
+        if (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                if (ConfinedFileSet.Native.renameat2(
+                        sourceParent,
+                        sourceName,
+                        destinationParent,
+                        destinationName,
+                        1) == 0)
+                {
+                    return true;
+                }
+                var error = Marshal.GetLastPInvokeError();
+                if (error is not (ConfinedFileSet.Native.EInval or 38))
+                    return false;
+            }
+            catch (Exception exception) when (exception is DllNotFoundException
+                or EntryPointNotFoundException
+                or MarshalDirectiveException)
+            {
+                // Fall through to the check-then-rename path on libc without renameat2.
+            }
+        }
+
+        var probe = ConfinedFileSet.Native.openat(
+            destinationParent,
+            destinationName,
+            ConfinedFileSet.Native.OReadOnly
+                | ConfinedFileSet.Native.ONoFollow
+                | ConfinedFileSet.Native.OCloseOnExec,
+            0);
+        if (probe >= 0)
+        {
+            _ = ConfinedFileSet.Native.close(probe);
+            Marshal.SetLastPInvokeError(ConfinedFileSet.Native.EExist);
+            return false;
+        }
+        var probeError = Marshal.GetLastPInvokeError();
+        if (probeError != ConfinedFileSet.Native.ENoEnt)
+        {
+            Marshal.SetLastPInvokeError(ConfinedFileSet.Native.EExist);
+            return false;
+        }
+        return ConfinedFileSet.Native.renameat(
+            sourceParent, sourceName, destinationParent, destinationName) == 0;
+    }
+
+    private static void MoveFileCrossVolumeUnix(
+        int sourceParent,
+        string sourceName,
+        string sourceFull,
+        string destinationRoot,
+        string destinationRelative,
+        bool replace)
+    {
+        var descriptor = ConfinedFileSet.Native.openat(
+            sourceParent,
+            sourceName,
+            ConfinedFileSet.Native.OReadOnly
+                | ConfinedFileSet.Native.ONoFollow
+                | ConfinedFileSet.Native.OCloseOnExec,
+            0);
+        if (descriptor < 0)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            if (error == ConfinedFileSet.Native.ELoop
+                || error == ConfinedFileSet.Native.ENotDir)
+                throw new IOException($"'{sourceFull}' is not a regular file.");
+            throw ConfinedFileSet.Native.Error($"cannot open '{sourceFull}'", error);
+        }
+        UnixFileMode? mode = null;
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                mode = File.GetUnixFileMode(sourceFull);
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException)
+            {
+                mode = null;
+            }
+        }
+        using (var stream = new FileStream(
+            new SafeFileHandle((IntPtr)descriptor, ownsHandle: true),
+            FileAccess.Read,
+            64 * 1024,
+            isAsync: false))
+        using (var set = new ConfinedFileSet(destinationRoot))
+        {
+            set.Write(destinationRelative, stream, mode, replace);
+            set.Commit();
+        }
+        if (ConfinedFileSet.Native.unlinkat(sourceParent, sourceName, 0) != 0)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            if (error != ConfinedFileSet.Native.ENoEnt)
+                throw ConfinedFileSet.Native.Error($"cannot remove moved source '{sourceFull}'", error);
+        }
+        _ = ConfinedFileSet.Native.fsync(sourceParent);
+    }
+
+    private static void MovePortable(
+        string sourceRoot,
+        string sourceRelative,
+        string destinationRoot,
+        string destinationRelative,
+        bool directory,
+        bool replace)
+    {
+        ConfinedFileSet.RefuseLinkedParent(sourceRoot, sourceRelative);
+        ConfinedFileSet.RefuseLinkedParent(destinationRoot, destinationRelative);
+        var sourceFull = FullPath(sourceRoot, sourceRelative);
+        var destinationFull = FullPath(destinationRoot, destinationRelative);
+        if (directory)
+        {
+            if (!Directory.Exists(sourceFull))
+                throw new DirectoryNotFoundException($"Source '{sourceFull}' does not exist.");
+            if (Directory.Exists(destinationFull) || ConfinedFileSet.IsLinked(destinationFull))
+                throw new IOException($"'{destinationFull}' already exists.");
+            Directory.CreateDirectory(Path.GetDirectoryName(destinationFull)!);
+            Directory.Move(sourceFull, destinationFull);
+        }
+        else
+        {
+            if (!File.Exists(sourceFull) && !ConfinedFileSet.IsLinked(sourceFull))
+                throw new FileNotFoundException($"Source '{sourceFull}' does not exist.", sourceFull);
+            if (!replace && (File.Exists(destinationFull)
+                || Directory.Exists(destinationFull)
+                || ConfinedFileSet.IsLinked(destinationFull)))
+            {
+                throw new IOException($"'{destinationFull}' already exists.");
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(destinationFull)!);
+            File.Move(sourceFull, destinationFull, overwrite: replace);
+        }
+        DurableFileSystem.FlushDirectory(Path.GetDirectoryName(sourceFull));
+        DurableFileSystem.FlushDirectory(Path.GetDirectoryName(destinationFull));
+    }
+
+    private static void CreateLinkUnix(string root, string relative, string target)
+    {
+        var full = FullPath(root, relative);
+        var (directory, name) = ConfinedFileSet.Split(full);
+        var parent = ConfinedFileSet.OpenParent(root, directory, create: true);
+        var temporary = ConfinedFileSet.TemporaryName();
+        var consumed = false;
+        try
+        {
+            if (ConfinedFileSet.Native.symlinkat(target, parent, temporary) != 0)
+                throw ConfinedFileSet.Native.Error($"cannot create symbolic link '{full}'");
+            if (ConfinedFileSet.Native.renameat(parent, temporary, parent, name) != 0)
+                throw ConfinedFileSet.Native.Error($"cannot replace '{full}'");
+            consumed = true;
+            _ = ConfinedFileSet.Native.fsync(parent);
+        }
+        finally
+        {
+            if (!consumed)
+                _ = ConfinedFileSet.Native.unlinkat(parent, temporary, 0);
+            _ = ConfinedFileSet.Native.close(parent);
+        }
+    }
+
+    private static void CreateLinkPortable(
+        string root,
+        string relative,
+        string target,
+        bool directory)
+    {
+        ConfinedFileSet.RefuseLinkedParent(root, relative);
+        var full = FullPath(root, relative);
+        var parent = Path.GetDirectoryName(full)!;
+        Directory.CreateDirectory(parent);
+        if (ConfinedFileSet.IsLinked(full) || File.Exists(full))
+        {
+            File.Delete(full);
+        }
+        else if (Directory.Exists(full))
+        {
+            throw new IOException($"'{full}' is a directory.");
+        }
+        if (directory)
+            Directory.CreateSymbolicLink(full, target);
+        else
+            File.CreateSymbolicLink(full, target);
+        DurableFileSystem.FlushDirectory(parent);
+    }
+
+    private static void RemoveDirectoryContents(int descriptor, string label)
+    {
+        var duplicate = ConfinedFileSet.Native.dup(descriptor);
+        if (duplicate < 0)
+            throw ConfinedFileSet.Native.Error($"cannot read '{label}'");
+        var stream = ConfinedFileSet.Native.fdopendir(duplicate);
+        if (stream == IntPtr.Zero)
+        {
+            _ = ConfinedFileSet.Native.close(duplicate);
+            throw ConfinedFileSet.Native.Error($"cannot read '{label}'");
+        }
+        try
+        {
+            while (true)
+            {
+                var entry = ConfinedFileSet.Native.readdir(stream);
+                if (entry == IntPtr.Zero)
+                    break;
+                var name = Marshal.PtrToStringUTF8(
+                    IntPtr.Add(entry, ConfinedFileSet.Native.DirentNameOffset));
+                if (string.IsNullOrEmpty(name) || name is "." or "..")
+                    continue;
+                if (ConfinedFileSet.Native.unlinkat(descriptor, name, 0) == 0)
+                    continue;
+                var error = Marshal.GetLastPInvokeError();
+                if (error == ConfinedFileSet.Native.ENoEnt)
+                    continue;
+                if (error != ConfinedFileSet.Native.EIsDir
+                    && error != ConfinedFileSet.Native.EPerm)
+                {
+                    throw ConfinedFileSet.Native.Error($"cannot delete '{label}/{name}'", error);
+                }
+                var child = ConfinedFileSet.Native.openat(
+                    descriptor,
+                    name,
+                    ConfinedFileSet.Native.ODirectory
+                        | ConfinedFileSet.Native.ONoFollow
+                        | ConfinedFileSet.Native.OCloseOnExec,
+                    0);
+                if (child < 0)
+                {
+                    var childError = Marshal.GetLastPInvokeError();
+                    if (childError == ConfinedFileSet.Native.ENoEnt)
+                        continue;
+                    if (childError == ConfinedFileSet.Native.ELoop
+                        || childError == ConfinedFileSet.Native.ENotDir)
+                    {
+                        if (ConfinedFileSet.Native.unlinkat(descriptor, name, 0) != 0
+                            && Marshal.GetLastPInvokeError() != ConfinedFileSet.Native.ENoEnt)
+                        {
+                            throw ConfinedFileSet.Native.Error(
+                                $"cannot delete '{label}/{name}'");
+                        }
+                        continue;
+                    }
+                    throw ConfinedFileSet.Native.Error(
+                        $"cannot open '{label}/{name}'", childError);
+                }
+                try
+                {
+                    RemoveDirectoryContents(child, label + "/" + name);
+                }
+                finally
+                {
+                    _ = ConfinedFileSet.Native.close(child);
+                }
+                if (ConfinedFileSet.Native.unlinkat(
+                        descriptor,
+                        name,
+                        ConfinedFileSet.Native.AtRemoveDir) != 0
+                    && Marshal.GetLastPInvokeError() != ConfinedFileSet.Native.ENoEnt)
+                {
+                    throw ConfinedFileSet.Native.Error($"cannot delete '{label}/{name}'");
+                }
+            }
+        }
+        finally
+        {
+            _ = ConfinedFileSet.Native.closedir(stream);
+        }
+    }
+
+    private static bool HasDirectoryEntries(int descriptor)
+    {
+        var duplicate = ConfinedFileSet.Native.dup(descriptor);
+        if (duplicate < 0)
+            throw ConfinedFileSet.Native.Error("cannot read directory");
+        var stream = ConfinedFileSet.Native.fdopendir(duplicate);
+        if (stream == IntPtr.Zero)
+        {
+            _ = ConfinedFileSet.Native.close(duplicate);
+            throw ConfinedFileSet.Native.Error("cannot read directory");
+        }
+        try
+        {
+            while (true)
+            {
+                var entry = ConfinedFileSet.Native.readdir(stream);
+                if (entry == IntPtr.Zero)
+                    return false;
+                var name = Marshal.PtrToStringUTF8(
+                    IntPtr.Add(entry, ConfinedFileSet.Native.DirentNameOffset));
+                if (!string.IsNullOrEmpty(name) && name is not "." and not "..")
+                    return true;
+            }
+        }
+        finally
+        {
+            _ = ConfinedFileSet.Native.closedir(stream);
+        }
     }
 }
 

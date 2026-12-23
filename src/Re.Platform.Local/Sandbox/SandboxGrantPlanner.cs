@@ -36,7 +36,9 @@ internal static class SandboxGrantPlanner
         IReadOnlyDictionary<string, string> resolvedRoots,
         SandboxGrantCeiling? ceiling = null,
         LinuxSandboxHostSnapshot? snapshot = null,
-        IReadOnlyDictionary<string, string>? resolvedWritableRoots = null)
+        IReadOnlyDictionary<string, string>? resolvedWritableRoots = null,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? resolvedAdditionalRoots = null,
+        IReadOnlySet<string>? declaredSettings = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(resolvedRoots);
@@ -57,7 +59,7 @@ internal static class SandboxGrantPlanner
         if (!request.ReadOnlyRoots.IsDefaultOrEmpty)
         {
             foreach (var root in request.ReadOnlyRoots)
-                seenRoots.Add(root);
+                seenRoots.Add(RootDedupKey(root));
         }
 
         var addedWritableRoots = new List<string>();
@@ -65,7 +67,7 @@ internal static class SandboxGrantPlanner
         if (!request.WritableRoots.IsDefaultOrEmpty)
         {
             foreach (var root in request.WritableRoots)
-                seenWritableRoots.Add(root);
+                seenWritableRoots.Add(RootDedupKey(root));
         }
 
         foreach (var grant in grants.State)
@@ -114,7 +116,7 @@ internal static class SandboxGrantPlanner
                     continue;
                 }
 
-                if (!resolvedRoots.TryGetValue(grant.Name, out var resolvedWritablePath))
+                if (!TryGetResolvedPaths(grant.Name, out var resolvedWritablePaths))
                 {
                     if (!grant.Optional)
                     {
@@ -124,8 +126,11 @@ internal static class SandboxGrantPlanner
                     continue;
                 }
 
-                if (seenWritableRoots.Add(resolvedWritablePath))
-                    addedWritableRoots.Add(resolvedWritablePath);
+                foreach (var resolvedWritablePath in resolvedWritablePaths)
+                {
+                    if (seenWritableRoots.Add(RootDedupKey(resolvedWritablePath)))
+                        addedWritableRoots.Add(resolvedWritablePath);
+                }
                 continue;
             }
 
@@ -139,7 +144,7 @@ internal static class SandboxGrantPlanner
                 continue;
             }
 
-            if (!resolvedRoots.TryGetValue(grant.Name, out var resolvedPath))
+            if (!TryGetResolvedPaths(grant.Name, out var resolvedPaths))
             {
                 if (!grant.Optional)
                 {
@@ -149,8 +154,11 @@ internal static class SandboxGrantPlanner
                 continue;
             }
 
-            if (seenRoots.Add(resolvedPath))
-                addedRoots.Add(resolvedPath);
+            foreach (var resolvedPath in resolvedPaths)
+            {
+                if (seenRoots.Add(RootDedupKey(resolvedPath)))
+                    addedRoots.Add(resolvedPath);
+            }
         }
 
         foreach (var grant in grants.Origins)
@@ -169,6 +177,7 @@ internal static class SandboxGrantPlanner
             _ = grant;
         }
 
+        var credentialPlaceholders = new HashSet<string>(StringComparer.Ordinal);
         foreach (var grant in grants.Credentials)
         {
             if (ceiling?.AllowedCredentialNames is { } names && !names.Contains(grant.Name))
@@ -186,6 +195,14 @@ internal static class SandboxGrantPlanner
                 continue;
             }
 
+            if (declaredSettings is not null
+                && (grant.Setting is null || !declaredSettings.Contains(grant.Setting)))
+            {
+                AddUnsupported(
+                    $"credential grant '{grant.Name}' references a host setting its manifest does not declare");
+                continue;
+            }
+
             if (string.Equals(grant.Usage, "http", StringComparison.Ordinal))
             {
                 // HTTP credential bindings add no OS path to the launch plan. The host resolves
@@ -194,9 +211,15 @@ internal static class SandboxGrantPlanner
                 continue;
             }
 
-            if (grant.Optional)
+            if (!credentialPlaceholders.Add(grant.Placeholder!))
+            {
+                AddUnsupported($"credential grant '{grant.Name}' repeats a launch placeholder");
                 continue;
-            AddUnsupported($"credential grant '{grant.Name}' is not supported by profile '{profile.Id}'");
+            }
+
+            // Launch and tool credential bindings add no OS path to the launch plan. The host
+            // resolves the declared setting once at session creation, withholds the value from
+            // guest configuration and substitutes it only at an approved process boundary.
         }
 
         foreach (var grant in grants.Launchables)
@@ -268,6 +291,27 @@ internal static class SandboxGrantPlanner
             ? LinuxSandboxPlanner.Plan(profile, updatedRequest)
             : LinuxSandboxPlanner.Plan(profile, updatedRequest, snapshot);
 
+        bool TryGetResolvedPaths(string name, out List<string> paths)
+        {
+            paths = [];
+            if (!resolvedRoots.TryGetValue(name, out var primary))
+                return false;
+            paths.Add(primary);
+            if (resolvedAdditionalRoots is not null
+                && resolvedAdditionalRoots.TryGetValue(name, out var additional)
+                && additional is not null)
+            {
+                foreach (var path in additional)
+                    paths.Add(path);
+            }
+            return true;
+        }
+
+        static string RootDedupKey(string? path) =>
+            LinuxSandboxPlanner.TryNormalizeAbsolute(path, out var normalized)
+                ? normalized
+                : path ?? string.Empty;
+
         void AddWritableGrant(string noun, string name)
         {
             if (!string.Equals(
@@ -331,16 +375,15 @@ internal static class SandboxGrantPlanner
 
         if (string.Equals(grant.Usage, "http", StringComparison.Ordinal))
         {
+            if (grant.Placeholder is not null)
+                return "with usage 'http' cannot declare a launch placeholder";
             if (string.IsNullOrWhiteSpace(grant.Header)
                 || grant.Header.Length > 128
                 || !IsCredentialHeaderToken(grant.Header))
             {
                 return "with usage 'http' must declare a valid header";
             }
-            if (string.IsNullOrWhiteSpace(grant.Setting)
-                || grant.Setting.Length > 128
-                || grant.Setting.Any(character => char.IsControl(character)
-                    || char.IsWhiteSpace(character)))
+            if (!SandboxCredentialGrant.IsValidSettingName(grant.Setting))
             {
                 return "with usage 'http' must declare a valid host setting";
             }
@@ -353,13 +396,19 @@ internal static class SandboxGrantPlanner
             return null;
         }
 
-        if (grant.Header is not null || grant.Prefix is not null || grant.Setting is not null)
+        if (grant.Header is not null || grant.Prefix is not null)
             return $"with usage '{grant.Usage}' cannot declare an HTTP credential binding";
         if (!string.Equals(grant.Usage, "launch", StringComparison.Ordinal)
             && !string.Equals(grant.Usage, "tool", StringComparison.Ordinal))
         {
             return $"has an unsupported usage '{grant.Usage}'";
         }
+        if (!SandboxCredentialGrant.IsValidSettingName(grant.Setting))
+            return $"with usage '{grant.Usage}' must declare a valid host setting";
+        if (!SandboxCredentialGrant.IsSecretSettingName(grant.Setting))
+            return $"with usage '{grant.Usage}' must bind a secret-looking host setting";
+        if (!SandboxCredentialGrant.IsValidPlaceholder(grant.Placeholder))
+            return $"with usage '{grant.Usage}' must declare a valid launch placeholder";
         return null;
     }
 

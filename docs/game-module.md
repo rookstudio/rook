@@ -102,7 +102,12 @@ Use the host-owned generic seams rather than game-specific host branches or ambi
   `module.json` `settings`, and optional printable-ASCII `prefix` (for example `"Bearer "`). The
   host resolves the value from `RL_*`/`RELIB_*` deployment configuration and injects it per
   request/redirect hop only for the matching granted origin; never read or send the secret in
-  module code. `usage: "launch"` and `usage: "tool"` credential grants are not yet supported.
+  module code. `usage: "launch"` and `usage: "tool"` grants also name a declared secret-looking
+  `setting` and distinct bounded `placeholder` (and known origins): launch grants inject
+  `LaunchSecretMaterial` through the approved launch workflow (merged with account material),
+  while tool grants substitute placeholders in `process-session.start` arguments/environment,
+  censor the resolved values and validate post-substitution bounds; values stay host-side and
+  `launchable.process-start` does not inject them.
 - `IExternalHandoff` performs declared `store-app` and `external-uri` handoffs
   (`ExternalHandoffRequest` / `ExternalHandoffResult`). The target must match the module's signed
   `sandbox.grants.json` `launchables`; URI handoffs refuse arguments and block `file`, `http(s)`,
@@ -114,8 +119,9 @@ Use the host-owned generic seams rather than game-specific host branches or ambi
   path under a module-writable root or exports one guest file (`ExportOutputAsync`) to an exact
   selected destination. Inputs/outputs map to `ParamControl.File` or `ParamControl.Directory`;
   output/write consent requires `ParamEffect.Write` or `ParamEffect.Delete` and matches exact
-  normalized paths only. Paths passed on the CLI must be fully qualified for guest consent; a
-  relative path is not covered even if the module normalizes it guest-side. Directory import
+  normalized paths only. The CLI resolves relative `ParamControl.File`/`ParamControl.Directory`
+  values to absolute paths against host cwd before dispatch; daemon-originated relative invocations
+  still lack client-cwd consent and are not covered. Directory import
   staging remains `IImportStaging`.
 - Supported guest contributions are game/status providers, doctor probes, content-sort, share,
   netplay, server-browser (including join), launch extensions, plugin attachments, vocabulary and

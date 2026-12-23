@@ -158,6 +158,15 @@ public sealed class ModuleRegistry
     /// <summary>The oldest registry schema this host still understands: exact schema 3.</summary>
     public const int MinimumSchemaVersion = 3;
 
+    /// <summary>The largest signed <c>minHostApi</c> declaration a registry entry may carry.
+    /// Offers above <see cref="ModuleContract.Version"/> are structurally valid but hidden from
+    /// resolution on this host instead of invalidating the whole registry.</summary>
+    private const int MaximumDeclaredHostApi = 10_000;
+
+    /// <summary>Bound on candidate trials so a pathological dependency graph fails
+    /// deterministically instead of searching exponentially.</summary>
+    private const int ResolutionSearchBound = 10_000;
+
     /// <summary>The verified document.</summary>
     public ModuleRegistryDocument Document { get; }
 
@@ -191,7 +200,8 @@ public sealed class ModuleRegistry
         Source = source;
         Stale = stale;
         Signed = signed;
-        Sources = sources ?? [new ModuleRegistrySource(document.Name, source, stale, null)];
+        Sources = sources
+            ?? [new ModuleRegistrySource(document.Name, source, stale, FutureHostApiWarning(document))];
         _sourceSigned = sourceSigned
             ?? new Dictionary<string, bool>(StringComparer.Ordinal) { [source] = signed };
     }
@@ -270,7 +280,7 @@ public sealed class ModuleRegistry
                 registry.Document.Name,
                 registry.Source,
                 registry.Stale,
-                null));
+                FutureHostApiWarning(registry.Document)));
             foreach (var entry in registry.Document.Modules ?? [])
             {
                 var key = entry.Id + "\n" + entry.Version;
@@ -627,131 +637,464 @@ public sealed class ModuleRegistry
         return ResolveRoots(requests, provided, out error);
     }
 
+    /// <summary>Resolves root requests with explicit provenance so callers can include
+    /// constraints owned by installed modules and keep their names in conflict diagnostics.</summary>
+    internal ModuleRegistryResolution? ResolveRequests(
+        IReadOnlyList<(string Id, string Range, string RequiredBy)> requests,
+        IReadOnlyDictionary<string, string>? provided,
+        out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        error = null;
+        var roots = new List<RootRequest>(requests.Count);
+        foreach (var request in requests)
+        {
+            if (!ModuleVersionRange.TryParse(request.Range, out var range, out var rangeError))
+            {
+                error = $"{request.RequiredBy} requires '{request.Id}' with an invalid range: "
+                    + rangeError;
+                return null;
+            }
+
+            roots.Add(new RootRequest(request.Id, range!, request.RequiredBy));
+        }
+
+        return ResolveRoots(roots, provided, out error);
+    }
+
     private ModuleRegistryResolution? ResolveRoots(
         IReadOnlyList<RootRequest> roots,
         IReadOnlyDictionary<string, string>? provided,
         out string? error)
     {
         error = null;
-        string? failure = null;
         provided ??= new Dictionary<string, string>(StringComparer.Ordinal);
 
-        var selected = new Dictionary<string, Selected>(StringComparer.Ordinal);
-        var visiting = new HashSet<string>(StringComparer.Ordinal);
-        var ordered = new List<ModuleRegistrySelection>();
+        var constraints = new Dictionary<string, List<Constraint>>(StringComparer.Ordinal);
+        var constraintOrder = new List<string>();
+        var selected = new Dictionary<string, Candidate>(StringComparer.Ordinal);
+        var offerCache = new Dictionary<string, IReadOnlyList<Candidate>>(StringComparer.Ordinal);
+        var candidateSetCache = new Dictionary<string, CandidateSet>(StringComparer.Ordinal);
+        var remainingSteps = ResolutionSearchBound;
+        var exhausted = false;
+        string? failure = null;
 
-        bool Visit(string moduleId, ModuleVersionRange range, string requiredBy)
+        IReadOnlyList<Candidate> OffersFor(string moduleId)
         {
-            // A version already selected by another branch is the one that will be installed, so
-            // it decides every later range. The installed version must not mask a conflict.
-            if (selected.TryGetValue(moduleId, out var already))
+            if (offerCache.TryGetValue(moduleId, out var cached))
+                return cached;
+            var offers = (Document.Modules ?? [])
+                .Where(entry => string.Equals(entry.Id, moduleId, StringComparison.Ordinal))
+                .Select(entry => ModuleVersion.TryParse(
+                    entry.Version,
+                    out var version,
+                    out _)
+                    ? new Candidate(moduleId, version, entry.Version, entry)
+                    : null)
+                .Where(candidate => candidate is not null)
+                .Select(candidate => candidate!)
+                .OrderByDescending(candidate => candidate.Version)
+                .ToArray();
+            offerCache[moduleId] = offers;
+            return offers;
+        }
+
+        CandidateSet SetFor(string moduleId)
+        {
+            if (candidateSetCache.TryGetValue(moduleId, out var cached))
+                return cached;
+            var rawOffers = OffersFor(moduleId);
+            var eligibleOffers = rawOffers
+                .Where(candidate => candidate.Entry is not null
+                    && ModulePlatforms.Supports(candidate.Entry.Platforms)
+                    && candidate.Entry.MinHostApi <= ModuleContract.Version)
+                .ToArray();
+            Candidate? providedCandidate = null;
+            string? providedText = null;
+            string? providedError = null;
+            if (provided.TryGetValue(moduleId, out var text))
             {
-                if (visiting.Contains(moduleId))
-                {
-                    failure = $"Module registry dependency cycle reaches '{moduleId}'.";
+                providedText = text;
+                if (!ModuleVersion.TryParse(text, out var version, out var versionError))
+                    providedError = versionError;
+                else
+                    providedCandidate = new Candidate(moduleId, version, text, Entry: null);
+            }
+
+            var set = new CandidateSet(
+                rawOffers,
+                eligibleOffers,
+                providedCandidate,
+                providedText,
+                providedError);
+            candidateSetCache[moduleId] = set;
+            return set;
+        }
+
+        static bool SatisfiesAll(ModuleVersion version, List<Constraint> list)
+        {
+            foreach (var constraint in list)
+            {
+                if (!constraint.Range.Contains(version))
                     return false;
+            }
+
+            return true;
+        }
+
+        static string DescribeEmptyDomain(
+            string moduleId,
+            CandidateSet set,
+            List<Constraint> rejectionConstraints)
+        {
+            var first = rejectionConstraints[0];
+            if (set.ProvidedError is not null)
+            {
+                return $"{first.RequiredBy} needs '{moduleId}', but the provided version "
+                    + $"'{set.ProvidedText ?? string.Empty}' is invalid: {set.ProvidedError}";
+            }
+
+            var rawMatching = set.RawOffers
+                .Where(candidate => SatisfiesAll(candidate.Version, rejectionConstraints))
+                .ToArray();
+            if (rawMatching.Length > 0)
+            {
+                var platformBlocked = rawMatching
+                    .Where(candidate => candidate.Entry is not null
+                        && !ModulePlatforms.Supports(candidate.Entry.Platforms))
+                    .ToArray();
+                var hostBlocked = rawMatching
+                    .Where(candidate => candidate.Entry is not null
+                        && ModulePlatforms.Supports(candidate.Entry.Platforms)
+                        && candidate.Entry.MinHostApi > ModuleContract.Version)
+                    .ToArray();
+                var parts = new List<string>();
+                if (platformBlocked.Length > 0)
+                {
+                    var platforms = string.Join(
+                        "; ",
+                        platformBlocked
+                            .Select(candidate => ModulePlatforms.Display(candidate.Entry!.Platforms))
+                            .Distinct(StringComparer.Ordinal));
+                    parts.Add(
+                        $"{first.RequiredBy} requires module '{moduleId}' matching "
+                        + $"'{first.Range}', but its signed offers target {platforms}; this host "
+                        + $"is {ModulePlatforms.Current}.");
                 }
 
-                if (!range.Contains(already.Version))
+                if (hostBlocked.Length > 0)
                 {
-                    failure = $"Module '{moduleId}' resolves to {already.Version}, which does not "
-                        + $"satisfy '{range}' required by {requiredBy}.";
+                    var hostApis = string.Join(
+                        ", ",
+                        hostBlocked
+                            .Select(candidate => candidate.Entry!.MinHostApi)
+                            .Distinct()
+                            .OrderBy(value => value));
+                    parts.Add(
+                        $"{first.RequiredBy} requires module '{moduleId}' matching "
+                        + $"'{first.Range}', but its signed offers require a newer host API "
+                        + $"({hostApis}); this host provides host API {ModuleContract.Version}.");
+                }
+
+                if (parts.Count > 0)
+                    return string.Join(" ", parts);
+            }
+
+            if (rejectionConstraints.Count > 1)
+            {
+                var candidates = new List<Candidate>();
+                if (set.Provided is not null)
+                    candidates.Add(set.Provided);
+                foreach (var offer in set.EligibleOffers)
+                {
+                    if (set.Provided is not null && offer.Version.Equals(set.Provided.Version))
+                        continue;
+                    candidates.Add(offer);
+                }
+
+                var conflict = candidates.FirstOrDefault(
+                    candidate => rejectionConstraints.Any(
+                        constraint => !constraint.Range.Contains(candidate.Version)));
+                if (conflict is not null)
+                {
+                    var violated = rejectionConstraints.First(
+                        constraint => !constraint.Range.Contains(conflict.Version));
+                    return $"Module '{moduleId}' resolves to {conflict.VersionText}, which does "
+                        + $"not satisfy '{violated.Range}' required by {violated.RequiredBy}.";
+                }
+            }
+
+            var message = $"{first.RequiredBy} requires module '{moduleId}' matching "
+                + $"'{first.Range}', but the signed registry has no such version";
+            if (set.Provided is not null
+                && !SatisfiesAll(set.Provided.Version, rejectionConstraints))
+            {
+                message += $" (installed {set.ProvidedText} does not satisfy it).";
+            }
+            else
+            {
+                message += ".";
+            }
+
+            return message;
+        }
+
+        void AddConstraint(string moduleId, Constraint constraint)
+        {
+            if (!constraints.TryGetValue(moduleId, out var list))
+            {
+                list = [];
+                constraints[moduleId] = list;
+                constraintOrder.Add(moduleId);
+            }
+
+            list.Add(constraint);
+        }
+
+        void UndoConstraint(string moduleId)
+        {
+            var list = constraints[moduleId];
+            list.RemoveAt(list.Count - 1);
+            if (list.Count == 0)
+            {
+                constraints.Remove(moduleId);
+                constraintOrder.Remove(moduleId);
+            }
+        }
+
+        bool HasCandidate(string moduleId, List<Constraint> moduleConstraints)
+        {
+            var set = SetFor(moduleId);
+            if (set.ProvidedError is not null)
+                return false;
+            if (set.Provided is not null
+                && SatisfiesAll(set.Provided.Version, moduleConstraints))
+                return true;
+            foreach (var offer in set.EligibleOffers)
+            {
+                if (set.Provided is not null && offer.Version.Equals(set.Provided.Version))
+                    continue;
+                if (SatisfiesAll(offer.Version, moduleConstraints))
+                    return true;
+            }
+
+            return false;
+        }
+
+        string? FindCycle()
+        {
+            var state = new Dictionary<string, int>(StringComparer.Ordinal);
+            string? cycle = null;
+
+            bool Visit(string moduleId)
+            {
+                if (!selected.TryGetValue(moduleId, out var candidate)
+                    || candidate.Entry is null)
+                {
+                    return true;
+                }
+
+                if (state.TryGetValue(moduleId, out var existing))
+                {
+                    if (existing == 1)
+                    {
+                        cycle = $"Module registry dependency cycle reaches '{moduleId}'.";
+                        return false;
+                    }
+
+                    return existing == 2;
+                }
+
+                state[moduleId] = 1;
+                foreach (var dependency in candidate.Entry.Dependencies ?? [])
+                {
+                    if (!Visit(dependency.Id))
+                        return false;
+                }
+
+                state[moduleId] = 2;
+                return true;
+            }
+
+            foreach (var moduleId in selected.Keys.Order(StringComparer.Ordinal))
+            {
+                if (!Visit(moduleId))
+                    return cycle;
+            }
+
+            return null;
+        }
+
+        bool Search()
+        {
+            if (exhausted)
+                return false;
+            string? next = null;
+            foreach (var moduleId in constraintOrder)
+            {
+                if (!selected.ContainsKey(moduleId))
+                {
+                    next = moduleId;
+                    break;
+                }
+            }
+
+            if (next is null)
+            {
+                var cycle = FindCycle();
+                if (cycle is not null)
+                {
+                    failure = cycle;
                     return false;
                 }
 
                 return true;
             }
 
-            // An installed version satisfies the range without a download. When it does not, the
-            // registry may still offer a compatible version: a dependency is allowed to move
-            // during an update instead of pinning the whole graph to stale versions.
-            if (provided.TryGetValue(moduleId, out var providedVersion))
+            var moduleConstraints = constraints[next];
+            var set = SetFor(next);
+            if (set.ProvidedError is not null)
             {
-                if (!ModuleVersion.TryParse(providedVersion, out var installed, out var versionError))
+                failure = $"{moduleConstraints[0].RequiredBy} needs '{next}', but the provided "
+                    + $"version '{set.ProvidedText ?? string.Empty}' is invalid: "
+                    + set.ProvidedError;
+                return false;
+            }
+
+            var domain = new List<Candidate>();
+            if (set.Provided is not null
+                && SatisfiesAll(set.Provided.Version, moduleConstraints))
+            {
+                domain.Add(set.Provided);
+            }
+
+            foreach (var offer in set.EligibleOffers)
+            {
+                if (set.Provided is not null && offer.Version.Equals(set.Provided.Version))
+                    continue;
+                if (SatisfiesAll(offer.Version, moduleConstraints))
+                    domain.Add(offer);
+            }
+
+            if (domain.Count == 0)
+            {
+                failure = DescribeEmptyDomain(next, set, moduleConstraints);
+                return false;
+            }
+
+            foreach (var candidate in domain)
+            {
+                if (exhausted)
+                    return false;
+                if (remainingSteps-- <= 0)
                 {
-                    failure = $"{requiredBy} needs '{moduleId}', but the provided version "
-                        + $"'{providedVersion}' is invalid: {versionError}";
+                    exhausted = true;
+                    failure = $"Module registry dependency resolution exceeded its bound of "
+                        + $"{ResolutionSearchBound} candidate steps.";
                     return false;
                 }
 
-                if (range.Contains(installed))
+                selected[next] = candidate;
+                var added = new List<string>();
+                var accepted = true;
+                if (candidate.Entry is not null)
+                {
+                    foreach (var dependency in candidate.Entry.Dependencies ?? [])
+                    {
+                        if (!ModuleVersionRange.TryParse(
+                                dependency.Range,
+                                out var childRange,
+                                out var dependencyError))
+                        {
+                            failure = dependencyError ?? "Invalid module dependency range.";
+                            accepted = false;
+                            break;
+                        }
+
+                        AddConstraint(
+                            dependency.Id,
+                            new Constraint(childRange!, $"'{next}'"));
+                        added.Add(dependency.Id);
+                        if (selected.TryGetValue(dependency.Id, out var selectedDependency)
+                            && !childRange!.Contains(selectedDependency.Version))
+                        {
+                            failure = $"Module '{dependency.Id}' resolves to "
+                                + $"{selectedDependency.VersionText}, which does not satisfy "
+                                + $"'{childRange}' required by '{next}'.";
+                            accepted = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (accepted)
+                {
+                    foreach (var dependencyId in added)
+                    {
+                        if (selected.ContainsKey(dependencyId))
+                            continue;
+                        var dependencyConstraints = constraints[dependencyId];
+                        if (HasCandidate(dependencyId, dependencyConstraints))
+                            continue;
+                        var dependencySet = SetFor(dependencyId);
+                        failure = dependencySet.ProvidedError is not null
+                            ? $"{dependencyConstraints[0].RequiredBy} needs '{dependencyId}', "
+                              + "but the provided version "
+                              + $"'{dependencySet.ProvidedText ?? string.Empty}' is invalid: "
+                              + dependencySet.ProvidedError
+                            : DescribeEmptyDomain(
+                                dependencyId,
+                                dependencySet,
+                                dependencyConstraints);
+                        accepted = false;
+                        break;
+                    }
+                }
+
+                if (accepted && Search())
                     return true;
-            }
 
-            var matching = (Document.Modules ?? [])
-                .Where(entry => string.Equals(entry.Id, moduleId, StringComparison.Ordinal))
-                .Select(entry => new
-                {
-                    Entry = entry,
-                    Version = Parse(entry.Version),
-                })
-                .Where(candidate => candidate.Version is not null
-                    && range.Contains(candidate.Version.Value))
-                .ToArray();
-            var candidates = matching
-                .Where(candidate => ModulePlatforms.Supports(candidate.Entry.Platforms))
-                .OrderByDescending(candidate => candidate.Version)
-                .ToArray();
-            if (candidates.Length == 0)
-            {
-                if (matching.Length > 0)
-                {
-                    failure = $"{requiredBy} requires module '{moduleId}' matching '{range}', "
-                        + $"but its signed offers target {string.Join(
-                            "; ",
-                            matching.Select(candidate => ModulePlatforms.Display(
-                                candidate.Entry.Platforms)).Distinct(StringComparer.Ordinal))}; "
-                        + $"this host is {ModulePlatforms.Current}.";
-                    return false;
-                }
-
-                failure = $"{requiredBy} requires module '{moduleId}' matching '{range}', "
-                    + "but the signed registry has no such version"
-                    + (provided.TryGetValue(moduleId, out var present)
-                        ? $" (installed {present} does not satisfy it)."
-                        : ".");
-                return false;
-            }
-
-            if (!visiting.Add(moduleId))
-            {
-                failure = $"Module registry dependency cycle reaches '{moduleId}'.";
-                return false;
-            }
-
-            var entry = candidates[0].Entry;
-            selected[moduleId] = new Selected(candidates[0].Version!.Value, entry);
-            foreach (var dependency in entry.Dependencies ?? [])
-            {
-                if (!ModuleVersionRange.TryParse(
-                        dependency.Range,
-                        out var childRange,
-                        out var dependencyError))
-                {
-                    failure = dependencyError;
-                    return false;
-                }
-
-                if (!Visit(dependency.Id, childRange!, $"'{moduleId}'"))
+                for (var index = added.Count - 1; index >= 0; index--)
+                    UndoConstraint(added[index]);
+                selected.Remove(next);
+                if (exhausted)
                     return false;
             }
 
-            visiting.Remove(moduleId);
-            ordered.Add(new ModuleRegistrySelection(
-                entry.Id,
-                entry.Version,
-                entry));
-            return true;
+            return false;
         }
 
         foreach (var root in roots)
+            AddConstraint(root.Id, new Constraint(root.Range, root.RequiredBy));
+
+        if (!Search())
         {
-            if (!Visit(root.Id, root.Range, root.RequiredBy))
-            {
-                error = failure;
-                return null;
-            }
+            error = failure ?? "Module registry dependency resolution failed.";
+            return null;
         }
+
+        var ordered = new List<ModuleRegistrySelection>();
+        var emitted = new HashSet<string>(StringComparer.Ordinal);
+        void Emit(string moduleId)
+        {
+            if (!emitted.Add(moduleId))
+                return;
+            if (!selected.TryGetValue(moduleId, out var candidate)
+                || candidate.Entry is null)
+            {
+                return;
+            }
+
+            foreach (var dependency in candidate.Entry.Dependencies ?? [])
+                Emit(dependency.Id);
+            ordered.Add(new ModuleRegistrySelection(
+                candidate.Entry.Id,
+                candidate.Entry.Version,
+                candidate.Entry));
+        }
+
+        foreach (var root in roots)
+            Emit(root.Id);
 
         return new ModuleRegistryResolution(Source, ordered, Stale);
     }
@@ -799,9 +1142,9 @@ public sealed class ModuleRegistry
             || !SafeText(entry.Package.Url, 2048)
             || !IsSha256(entry.Package.Sha256))
             return $"entry '{entry.Id}' needs a package URL and a 64-character sha256.";
-        if (entry.MinHostApi < 1 || entry.MinHostApi > ModuleContract.Version)
-            return $"entry '{entry.Id}' requires host API {entry.MinHostApi}; this host provides "
-                + $"{ModuleContract.Version}.";
+        if (entry.MinHostApi < 1 || entry.MinHostApi > MaximumDeclaredHostApi)
+            return $"entry '{entry.Id}' declares an invalid host API {entry.MinHostApi}; valid "
+                + $"offers declare 1..{MaximumDeclaredHostApi}.";
         if (entry.Platforms is { Count: > 0 } && schemaVersion < 2)
             return $"entry '{entry.Id}' declares platforms under registry schema {schemaVersion}; "
                 + "platforms require schema 2.";
@@ -897,8 +1240,33 @@ public sealed class ModuleRegistry
             || char.IsAsciiDigit(character)
             || character is '-' or '.');
 
-    private static ModuleVersion? Parse(string text) =>
-        ModuleVersion.TryParse(text, out var version, out _) ? version : null;
+    private static string? FutureHostApiWarning(ModuleRegistryDocument document)
+    {
+        var hidden = (document.Modules ?? [])
+            .Where(entry => entry.MinHostApi > ModuleContract.Version)
+            .OrderBy(entry => entry.Id, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Version, StringComparer.Ordinal)
+            .ToArray();
+        if (hidden.Length == 0)
+            return null;
+        return $"{hidden.Length} registry offer(s) require a host API newer than "
+            + $"{ModuleContract.Version} and are hidden: "
+            + string.Join(", ", hidden.Select(entry =>
+                $"{entry.Id} {entry.Version} requires host API {entry.MinHostApi}"));
+    }
 
-    private sealed record Selected(ModuleVersion Version, ModuleRegistryEntry Entry);
+    private sealed record Constraint(ModuleVersionRange Range, string RequiredBy);
+
+    private sealed record Candidate(
+        string Id,
+        ModuleVersion Version,
+        string VersionText,
+        ModuleRegistryEntry? Entry);
+
+    private sealed record CandidateSet(
+        IReadOnlyList<Candidate> RawOffers,
+        IReadOnlyList<Candidate> EligibleOffers,
+        Candidate? Provided,
+        string? ProvidedText,
+        string? ProvidedError);
 }

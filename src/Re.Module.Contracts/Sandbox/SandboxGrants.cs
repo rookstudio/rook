@@ -174,7 +174,7 @@ public sealed record ModuleSandboxGrants(
     private static readonly string[] RootFields = ["name", "role", "access", "optional"];
     private static readonly string[] OriginFields = ["name", "host", "port", "pathPrefix", "optional"];
     private static readonly string[] CredentialFields =
-        ["name", "origins", "usage", "optional", "header", "prefix", "setting"];
+        ["name", "origins", "usage", "optional", "header", "prefix", "setting", "placeholder"];
     private static readonly string[] LaunchableFields = ["name", "target", "schemes", "optional"];
     private static readonly string[] EndpointFields = ["name", "access", "optional"];
     private static readonly string[] ExportFields = ["name", "kind", "maxBytes", "optional"];
@@ -249,6 +249,18 @@ public sealed record ModuleSandboxGrants(
         total += credentials.Length;
         if (!CheckTotal(total, out error))
             return false;
+
+        var credentialPlaceholders = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var credential in credentials)
+        {
+            if (credential.Placeholder is not { } placeholder)
+                continue;
+            if (!credentialPlaceholders.Add(placeholder))
+            {
+                error = $"sandbox grants field 'credentials' repeats placeholder '{Display(placeholder)}'.";
+                return false;
+            }
+        }
 
         if (!TryParseList(root, "launchables", static grant => grant.Name, ParseLaunchable, out SandboxLaunchableGrant[] launchables, out error))
             return false;
@@ -491,13 +503,13 @@ public sealed record ModuleSandboxGrants(
         var hasHeader = item.TryGetProperty("header", out var headerElement);
         var hasPrefix = item.TryGetProperty("prefix", out var prefixElement);
         var hasSetting = item.TryGetProperty("setting", out var settingElement);
+        var hasPlaceholder = item.TryGetProperty("placeholder", out var placeholderElement);
         if (!string.Equals(usage, "http", StringComparison.Ordinal))
         {
             foreach (var (field, present) in new[]
             {
                 ("header", hasHeader),
                 ("prefix", hasPrefix),
-                ("setting", hasSetting),
             })
             {
                 if (present)
@@ -507,9 +519,46 @@ public sealed record ModuleSandboxGrants(
                 }
             }
 
+            if (!hasSetting)
+            {
+                error = $"sandbox grants {context} is missing required field 'setting'.";
+                return false;
+            }
+            if (!TryReadStringElement(settingElement, "setting", context, out var hostSetting, out error))
+                return false;
+            if (!SandboxCredentialGrant.IsValidSettingName(hostSetting))
+            {
+                error = $"sandbox grants {context} field 'setting' is not a valid host setting name.";
+                return false;
+            }
+            if (!SandboxCredentialGrant.IsSecretSettingName(hostSetting))
+            {
+                error = $"sandbox grants {context} field 'setting' is not a secret-looking host setting name.";
+                return false;
+            }
+            if (!hasPlaceholder)
+            {
+                error = $"sandbox grants {context} is missing required field 'placeholder'.";
+                return false;
+            }
+            if (!TryReadStringElement(placeholderElement, "placeholder", context, out var launchPlaceholder, out error))
+                return false;
+            if (!SandboxCredentialGrant.IsValidPlaceholder(launchPlaceholder))
+            {
+                error = $"sandbox grants {context} field 'placeholder' is not a valid launch placeholder.";
+                return false;
+            }
+
             error = null;
-            grant = new SandboxCredentialGrant(name, originList, usage, optional);
+            grant = new SandboxCredentialGrant(
+                name, originList, usage, optional, Setting: hostSetting, Placeholder: launchPlaceholder);
             return true;
+        }
+
+        if (hasPlaceholder)
+        {
+            error = $"sandbox grants {context} field 'placeholder' is allowed only for usage 'launch' or 'tool'.";
+            return false;
         }
 
         if (!hasHeader)
@@ -531,7 +580,7 @@ public sealed record ModuleSandboxGrants(
         }
         if (!TryReadStringElement(settingElement, "setting", context, out var setting, out error))
             return false;
-        if (!IsValidCredentialSetting(setting))
+        if (!SandboxCredentialGrant.IsValidSettingName(setting))
         {
             error = $"sandbox grants {context} field 'setting' is not a valid host setting name.";
             return false;
@@ -595,18 +644,6 @@ public sealed record ModuleSandboxGrants(
         foreach (var character in prefix)
         {
             if (character is < ' ' or > '~')
-                return false;
-        }
-        return true;
-    }
-
-    private static bool IsValidCredentialSetting(string setting)
-    {
-        if (string.IsNullOrWhiteSpace(setting) || setting.Length > 128)
-            return false;
-        foreach (var character in setting)
-        {
-            if (char.IsWhiteSpace(character) || char.IsControl(character))
                 return false;
         }
         return true;
@@ -1199,7 +1236,10 @@ public sealed record SandboxOriginGrant(
 /// document. The declaration names no secret value. For <c>usage: http</c>, the grant also names
 /// the host-owned request header binding: <see cref="Header"/> is the injected request header,
 /// <see cref="Prefix"/> is an optional non-secret prefix such as <c>Bearer </c>, and
-/// <see cref="Setting"/> names the host deployment setting that holds the secret value.</summary>
+/// <see cref="Setting"/> names the host deployment setting that holds the secret value. For
+/// <c>usage: launch</c> and <c>usage: tool</c>, <see cref="Setting"/> names the secret-looking
+/// host deployment setting and <see cref="Placeholder"/> is the bounded process-boundary
+/// placeholder substituted only by the host.</summary>
 public sealed record SandboxCredentialGrant(
     string Name,
     IReadOnlyList<string> Origins,
@@ -1207,7 +1247,62 @@ public sealed record SandboxCredentialGrant(
     bool Optional = false,
     string? Header = null,
     string? Prefix = null,
-    string? Setting = null);
+    string? Setting = null,
+    string? Placeholder = null)
+{
+    /// <summary>The largest launch or tool placeholder accepted, in characters.</summary>
+    public const int MaxPlaceholderLength = 128;
+
+    /// <summary>The largest host setting name accepted, in characters.</summary>
+    public const int MaxSettingNameLength = 128;
+
+    /// <summary>True when the value is a bounded nonempty placeholder without whitespace or
+    /// control characters; the same discipline account material placeholders use.</summary>
+    public static bool IsValidPlaceholder(string? placeholder)
+    {
+        if (string.IsNullOrEmpty(placeholder) || placeholder.Length > MaxPlaceholderLength)
+            return false;
+        foreach (var character in placeholder)
+        {
+            if (char.IsControl(character) || char.IsWhiteSpace(character))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>True when the value is a bounded host setting name without whitespace or
+    /// control characters.</summary>
+    public static bool IsValidSettingName(string? setting)
+    {
+        if (string.IsNullOrWhiteSpace(setting) || setting.Length > MaxSettingNameLength)
+            return false;
+        foreach (var character in setting)
+        {
+            if (char.IsWhiteSpace(character) || char.IsControl(character))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>True when the host setting name is secret-looking and therefore withheld from
+    /// guest configuration and bootstrap. Public-key settings are deliberately not secret.</summary>
+    public static bool IsSecretSettingName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+        var upper = name.ToUpperInvariant();
+        if (upper.EndsWith("_PUBLIC_KEY", StringComparison.Ordinal))
+            return false;
+        return upper.EndsWith("_TOKEN", StringComparison.Ordinal)
+            || upper.EndsWith("_SECRET", StringComparison.Ordinal)
+            || upper.EndsWith("_PASSWORD", StringComparison.Ordinal)
+            || upper.EndsWith("_PASSWD", StringComparison.Ordinal)
+            || upper.EndsWith("_API_KEY", StringComparison.Ordinal)
+            || upper.EndsWith("_KEY", StringComparison.Ordinal)
+            || upper.Contains("_TOKEN_", StringComparison.Ordinal)
+            || upper.Contains("_SECRET_", StringComparison.Ordinal);
+    }
+}
 
 /// <summary>A declared launchable grant. External URI targets declare an explicit allowlist of
 /// scheme tokens; every other target carries no schemes.</summary>

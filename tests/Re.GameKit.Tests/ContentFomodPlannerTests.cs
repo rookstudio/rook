@@ -101,15 +101,177 @@ public sealed class ContentFomodPlannerTests
             </config>
             """);
 
-        var old = await ContentFomodPlanner.PlanAsync(
+        var unresolved = await ContentFomodPlanner.PlanAsync(
             archive, "1.0", new ContentInstallChoices());
-        old.Files.Should().ContainSingle().Which.Destination.Should().Be("base.esp");
-        old.Warnings.Should().Contain(warning => warning.Contains("file dependency"));
+        unresolved.Files.Should().ContainSingle().Which.Destination.Should().Be("base.esp");
+        unresolved.Warnings.Should().Contain(warning =>
+            warning.Contains("installed-file inventory"));
+
+        var present = await ContentFomodPlanner.PlanAsync(
+            archive,
+            "1.0",
+            new ContentInstallChoices(),
+            new InstalledFileInventory(["missing.esp"]));
+        present.Files.Select(file => file.Destination)
+            .Should().BeEquivalentTo(["base.esp", "never.esp"]);
+        present.Warnings.Should().NotContain(warning =>
+            warning.Contains("file dependency"));
+
+        var absent = await ContentFomodPlanner.PlanAsync(
+            archive,
+            "1.0",
+            new ContentInstallChoices(),
+            new InstalledFileInventory([]));
+        absent.Files.Should().ContainSingle().Which.Destination.Should().Be("base.esp");
+        absent.Warnings.Should().NotContain(warning =>
+            warning.Contains("file dependency"));
 
         var current = await ContentFomodPlanner.PlanAsync(
             archive, "2.1", new ContentInstallChoices());
         current.Files.Select(file => file.Destination)
             .Should().BeEquivalentTo(["base.esp", "new.esp"]);
+    }
+
+    [Fact]
+    public void FileDependencyStatesFollowTheObservedInventory()
+    {
+        var bytes = ZipBytes(
+            ("fomod/ModuleConfig.xml", """
+                <config>
+                  <moduleName>File states</moduleName>
+                  <installSteps>
+                    <installStep name="Main">
+                      <optionalFileGroups>
+                        <group name="All" type="SelectAll">
+                          <plugins>
+                            <plugin name="Base">
+                              <files><file source="base.esp" destination="base.esp" /></files>
+                            </plugin>
+                          </plugins>
+                        </group>
+                      </optionalFileGroups>
+                    </installStep>
+                  </installSteps>
+                  <conditionalFileInstalls>
+                    <patterns>
+                      <pattern>
+                        <dependencies><fileDependency file="active.esp" /></dependencies>
+                        <files><file source="active.esp" destination="from-active.esp" /></files>
+                      </pattern>
+                      <pattern>
+                        <dependencies><fileDependency file="inactive.esp" state="Inactive" /></dependencies>
+                        <files><file source="inactive.esp" destination="from-inactive.esp" /></files>
+                      </pattern>
+                      <pattern>
+                        <dependencies><fileDependency file="inactive.esp" state="Missing" /></dependencies>
+                        <files><file source="not-missing.esp" destination="not-missing.esp" /></files>
+                      </pattern>
+                      <pattern>
+                        <dependencies><fileDependency file="absent.esp" state="Missing" /></dependencies>
+                        <files><file source="missing.esp" destination="from-missing.esp" /></files>
+                      </pattern>
+                    </patterns>
+                  </conditionalFileInstalls>
+                </config>
+                """));
+
+        var inventory = new InstalledFileInventory(["active.esp"], ["inactive.esp"]);
+        var plan = ContentFomodPlanner.Plan(
+            bytes, "1.0", new ContentInstallChoices(), inventory);
+
+        plan.Files.Select(file => file.Destination).Should().BeEquivalentTo(
+            ["base.esp", "from-active.esp", "from-inactive.esp", "from-missing.esp"]);
+        plan.Warnings.Should().BeEmpty();
+
+        var unresolved = ContentFomodPlanner.Plan(bytes, "1.0", new ContentInstallChoices());
+        unresolved.Files.Should().ContainSingle().Which.Destination.Should().Be("base.esp");
+        unresolved.Warnings.Should().Contain(warning =>
+            warning.Contains("installed-file inventory"));
+    }
+
+    [Fact]
+    public void AnIncompleteInventoryLeavesFileDependenciesExplicitlyUnresolved()
+    {
+        var bytes = ZipBytes(
+            ("fomod/ModuleConfig.xml", """
+                <config>
+                  <moduleName>Incomplete</moduleName>
+                  <installSteps>
+                    <installStep name="Main">
+                      <optionalFileGroups>
+                        <group name="All" type="SelectAll">
+                          <plugins>
+                            <plugin name="Base">
+                              <files><file source="base.esp" destination="base.esp" /></files>
+                            </plugin>
+                          </plugins>
+                        </group>
+                      </optionalFileGroups>
+                    </installStep>
+                  </installSteps>
+                  <conditionalFileInstalls>
+                    <patterns>
+                      <pattern>
+                        <dependencies><fileDependency file="unobserved.esp" /></dependencies>
+                        <files><file source="extra.esp" destination="extra.esp" /></files>
+                      </pattern>
+                    </patterns>
+                  </conditionalFileInstalls>
+                </config>
+                """));
+
+        var plan = ContentFomodPlanner.Plan(
+            bytes, "1.0", new ContentInstallChoices(), new UnknownInventory());
+
+        plan.Files.Should().ContainSingle().Which.Destination.Should().Be("base.esp");
+        plan.Warnings.Should().Contain(warning =>
+            warning.Contains("cannot be resolved"));
+    }
+
+    [Fact]
+    public async Task InMemoryAndFilePlanningAgreeWithTheSameFileInventory()
+    {
+        var bytes = ZipBytes(
+            ("fomod/ModuleConfig.xml", """
+                <config>
+                  <moduleName>Inventory</moduleName>
+                  <installSteps>
+                    <installStep name="Main">
+                      <optionalFileGroups>
+                        <group name="All" type="SelectAll">
+                          <plugins>
+                            <plugin name="Base">
+                              <files><file source="base.esp" destination="base.esp" /></files>
+                            </plugin>
+                          </plugins>
+                        </group>
+                      </optionalFileGroups>
+                    </installStep>
+                  </installSteps>
+                  <conditionalFileInstalls>
+                    <patterns>
+                      <pattern>
+                        <dependencies><fileDependency file="installed.esp" /></dependencies>
+                        <files><file source="extra.esp" destination="extra.esp" /></files>
+                      </pattern>
+                    </patterns>
+                  </conditionalFileInstalls>
+                </config>
+                """));
+        var inventory = new InstalledFileInventory(["installed.esp"]);
+        var inMemory = ContentFomodPlanner.Plan(
+            bytes, "1.0", new ContentInstallChoices(), inventory);
+        using var tree = new TempTree();
+        var archive = tree.PathOf("inventory.zip");
+        File.WriteAllBytes(archive, bytes);
+
+        var fromFile = await ContentFomodPlanner.PlanAsync(
+            archive, "1.0", new ContentInstallChoices(), inventory);
+
+        inMemory.Files.Select(file => file.Destination)
+            .Should().BeEquivalentTo(["base.esp", "extra.esp"]);
+        fromFile.PlanHash.Should().Be(inMemory.PlanHash);
+        fromFile.Files.Should().Equal(inMemory.Files);
     }
 
     [Fact]
@@ -229,5 +391,10 @@ public sealed class ContentFomodPlannerTests
             }
         }
         return buffer.ToArray();
+    }
+
+    private sealed class UnknownInventory : IInstalledFileInventory
+    {
+        public InstalledFileState State(string relativePath) => InstalledFileState.Unknown;
     }
 }

@@ -191,14 +191,6 @@ public sealed class SandboxGrantPlannerTests
 
     [Theory]
     [InlineData("""
-        "origins":[{"name":"api","host":"example.com","optional":true}],
-        "credentials":[{"name":"token","origins":["api"],"usage":"launch"}]
-        """)]
-    [InlineData("""
-        "origins":[{"name":"api","host":"example.com"}],
-        "credentials":[{"name":"token","origins":["api"],"usage":"tool"}]
-        """)]
-    [InlineData("""
         "endpoints":[{"name":"library","access":"read"}]
         """)]
     [InlineData("""
@@ -302,6 +294,121 @@ public sealed class SandboxGrantPlannerTests
             new Dictionary<string, string>(StringComparer.Ordinal),
             snapshot: snapshot);
         AssertRefusedUnsupported(unexpectedSchemes);
+    }
+
+    [Fact]
+    public void LaunchAndToolCredentialGrantsAreAcceptedAndCeilingCanDenyThem()
+    {
+        using var fixture = new SandboxFixture();
+        var grants = Parse("""
+            "origins":[{"name":"api","host":"example.com"}],
+            "credentials":[
+              {"name":"launch-token","origins":["api"],"usage":"launch","setting":"RL_LAUNCH_TOKEN","placeholder":"${launch_token}"},
+              {"name":"tool-token","origins":["api"],"usage":"tool","setting":"RL_TOOL_TOKEN","placeholder":"${tool_token}"}
+            ]
+            """);
+
+        var allowed = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: SandboxTestSupport.AvailableSnapshot());
+        Assert.True(allowed.IsAllowed);
+        Assert.NotNull(allowed.Plan);
+
+        var declared = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: SandboxTestSupport.AvailableSnapshot(),
+            declaredSettings: new HashSet<string>(StringComparer.Ordinal)
+            {
+                "RL_LAUNCH_TOKEN",
+                "RL_TOOL_TOKEN",
+            });
+        Assert.True(declared.IsAllowed);
+
+        var undeclared = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: SandboxTestSupport.AvailableSnapshot(),
+            declaredSettings: new HashSet<string>(StringComparer.Ordinal)
+            {
+                "RL_LAUNCH_TOKEN",
+            });
+        AssertRefusedUnsupported(undeclared);
+
+        var denied = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            new SandboxGrantCeiling
+            {
+                AllowedCredentialNames = new HashSet<string>(StringComparer.Ordinal) { "other" },
+            },
+            SandboxTestSupport.AvailableSnapshot());
+        AssertDenied(denied);
+
+        var optionalGrants = Parse("""
+            "origins":[{"name":"api","host":"example.com"}],
+            "credentials":[
+              {"name":"launch-token","origins":["api"],"usage":"launch","setting":"RL_LAUNCH_TOKEN","placeholder":"${launch_token}","optional":true}
+            ]
+            """);
+        var skipped = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            optionalGrants,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            new SandboxGrantCeiling
+            {
+                AllowedCredentialNames = new HashSet<string>(StringComparer.Ordinal) { "other" },
+            },
+            SandboxTestSupport.AvailableSnapshot());
+        Assert.True(skipped.IsAllowed);
+    }
+
+    [Fact]
+    public void MalformedLaunchAndToolCredentialGrantsAreRefused()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+        var origins = new[] { new SandboxOriginGrant("api", "example.com") };
+
+        SandboxPlanResult Plan(params SandboxCredentialGrant[] credentials) =>
+            SandboxGrantPlanner.Plan(
+                Profile,
+                fixture.Request(),
+                new ModuleSandboxGrants([], [], [], origins, credentials, [], [], []),
+                new Dictionary<string, string>(StringComparer.Ordinal),
+                snapshot: snapshot);
+
+        AssertRefusedUnsupported(Plan(new SandboxCredentialGrant(
+            "token", ["api"], "launch", Placeholder: "${token}")));
+        AssertRefusedUnsupported(Plan(new SandboxCredentialGrant(
+            "token", ["api"], "tool", Setting: "RL_TOOL_TOKEN")));
+        AssertRefusedUnsupported(Plan(new SandboxCredentialGrant(
+            "token", ["api"], "launch", Setting: "RL_LAUNCH_URL", Placeholder: "${token}")));
+        AssertRefusedUnsupported(Plan(new SandboxCredentialGrant(
+            "token", ["api"], "tool", Setting: "RL_TOOL_TOKEN", Placeholder: "bad token")));
+        AssertRefusedUnsupported(Plan(new SandboxCredentialGrant(
+            "token", ["api"], "launch", Setting: "RL_LAUNCH_TOKEN", Placeholder: "${token}",
+            Header: "Authorization")));
+        AssertRefusedUnsupported(Plan(
+            new SandboxCredentialGrant(
+                "one", ["api"], "launch", Setting: "RL_ONE_TOKEN", Placeholder: "${shared}"),
+            new SandboxCredentialGrant(
+                "two", ["api"], "tool", Setting: "RL_TWO_TOKEN", Placeholder: "${shared}")));
+
+        var optionalMalformed = Plan(new SandboxCredentialGrant(
+            "token", ["api"], "launch", Optional: true,
+            Setting: "RL_LAUNCH_TOKEN", Placeholder: "${bad token}"));
+        AssertRefusedUnsupported(optionalMalformed);
     }
 
     [Fact]
@@ -436,7 +543,7 @@ public sealed class SandboxGrantPlannerTests
         var grants = Parse("""
             "roots":[{"name":"stage","role":"library","access":"stage","optional":true}],
             "origins":[{"name":"api","host":"example.com","optional":true}],
-            "credentials":[{"name":"token","origins":["api"],"usage":"launch","optional":true}],
+            "credentials":[{"name":"token","origins":["api"],"usage":"launch","setting":"RL_API_TOKEN","placeholder":"${token}","optional":true}],
             "launchables":[{"name":"tool","target":"tool","optional":true}],
             "endpoints":[{"name":"library","access":"read","optional":true}],
             "exports":[{"name":"data","kind":"data","maxBytes":4096,"optional":true}]
@@ -767,6 +874,221 @@ public sealed class SandboxGrantPlannerTests
             snapshot: SandboxTestSupport.AvailableSnapshot());
 
         Assert.True(result.IsAllowed);
+    }
+
+    [Fact]
+    public void ResolvedAdditionalReadRootsAddEveryPathToReadOnlySet()
+    {
+        using var fixture = new SandboxFixture();
+        var primary = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-primary")).FullName;
+        var additional = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-additional")).FullName;
+        var result = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "roots":[{"name":"kernel-store","role":"content-store","access":"read"}]
+                """),
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["kernel-store"] = primary,
+            },
+            snapshot: SandboxTestSupport.AvailableSnapshot(),
+            resolvedAdditionalRoots: new Dictionary<string, IReadOnlyList<string>>(
+                StringComparer.Ordinal)
+            {
+                ["kernel-store"] = [additional],
+            });
+
+        Assert.True(result.IsAllowed);
+        var plan = Assert.IsType<SandboxLaunchPlan>(result.Plan);
+        Assert.Contains(primary, plan.ReadOnlyRoots);
+        Assert.Contains(additional, plan.ReadOnlyRoots);
+        Assert.DoesNotContain(primary, plan.WritableRoots);
+        Assert.DoesNotContain(additional, plan.WritableRoots);
+    }
+
+    [Fact]
+    public void ResolvedAdditionalWriteRootsRequireGrantCeilingAndMountEveryPath()
+    {
+        using var fixture = new SandboxFixture();
+        var primary = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-primary")).FullName;
+        var additional = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-additional")).FullName;
+        var grants = Parse("""
+            "roots":[{"name":"kernel-store","role":"content-store","access":"write"}]
+            """);
+        var resolved = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["kernel-store"] = primary,
+        };
+        var additionalRoots = new Dictionary<string, IReadOnlyList<string>>(
+            StringComparer.Ordinal)
+        {
+            ["kernel-store"] = [additional],
+        };
+
+        var denied = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            resolved,
+            new SandboxGrantCeiling(),
+            SandboxTestSupport.AvailableSnapshot(),
+            resolvedAdditionalRoots: additionalRoots);
+        AssertDenied(denied);
+
+        var allowed = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            resolved,
+            new SandboxGrantCeiling(AllowWrite: true),
+            SandboxTestSupport.AvailableSnapshot(),
+            resolvedAdditionalRoots: additionalRoots);
+        Assert.True(allowed.IsAllowed);
+        var plan = Assert.IsType<SandboxLaunchPlan>(allowed.Plan);
+        Assert.Contains(primary, plan.WritableRoots);
+        Assert.Contains(additional, plan.WritableRoots);
+        Assert.DoesNotContain(primary, plan.ReadOnlyRoots);
+        Assert.DoesNotContain(additional, plan.ReadOnlyRoots);
+    }
+
+    [Fact]
+    public void AdditionalRootsWithoutDeclaredGrantAreNotMounted()
+    {
+        using var fixture = new SandboxFixture();
+        var additional = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-additional")).FullName;
+        var result = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse(""),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: SandboxTestSupport.AvailableSnapshot(),
+            resolvedAdditionalRoots: new Dictionary<string, IReadOnlyList<string>>(
+                StringComparer.Ordinal)
+            {
+                ["kernel-store"] = [additional],
+            });
+
+        Assert.True(result.IsAllowed);
+        var plan = Assert.IsType<SandboxLaunchPlan>(result.Plan);
+        Assert.DoesNotContain(additional, plan.ReadOnlyRoots);
+        Assert.DoesNotContain(additional, plan.WritableRoots);
+    }
+
+    [Fact]
+    public void AdditionalRootsRejectMissingDirectories()
+    {
+        using var fixture = new SandboxFixture();
+        var primary = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-primary")).FullName;
+        var missing = Path.Combine(fixture.Root, "missing-additional");
+        var resolved = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["kernel-store"] = primary,
+        };
+        var additionalRoots = new Dictionary<string, IReadOnlyList<string>>(
+            StringComparer.Ordinal)
+        {
+            ["kernel-store"] = [missing],
+        };
+
+        var read = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "roots":[{"name":"kernel-store","role":"content-store","access":"read"}]
+                """),
+            resolved,
+            snapshot: SandboxTestSupport.AvailableSnapshot(),
+            resolvedAdditionalRoots: additionalRoots);
+        Assert.False(read.IsAllowed);
+        Assert.Null(read.Plan);
+        Assert.Contains(read.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.ReadOnlyRootInvalid &&
+            refusal.Code == SandboxRefusals.PlanRoot);
+
+        var write = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "roots":[{"name":"kernel-store","role":"content-store","access":"write"}]
+                """),
+            resolved,
+            snapshot: SandboxTestSupport.AvailableSnapshot(),
+            resolvedAdditionalRoots: additionalRoots);
+        Assert.False(write.IsAllowed);
+        Assert.Null(write.Plan);
+        Assert.Contains(write.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.WritableRootInvalid &&
+            refusal.Code == SandboxRefusals.PlanRoot);
+    }
+
+    [Fact]
+    public void AdditionalRootsRejectSymbolicLinksAndRelativePaths()
+    {
+        using var fixture = new SandboxFixture();
+        var primary = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-primary")).FullName;
+        var real = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-real")).FullName;
+        var link = Path.Combine(fixture.Root, "store-link");
+        try
+        {
+            Directory.CreateSymbolicLink(link, real);
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or PlatformNotSupportedException)
+        {
+            return;
+        }
+
+        var resolved = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["kernel-store"] = primary,
+        };
+        var linked = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "roots":[{"name":"kernel-store","role":"content-store","access":"read"}]
+                """),
+            resolved,
+            snapshot: SandboxTestSupport.AvailableSnapshot(),
+            resolvedAdditionalRoots: new Dictionary<string, IReadOnlyList<string>>(
+                StringComparer.Ordinal)
+            {
+                ["kernel-store"] = [link],
+            });
+        Assert.False(linked.IsAllowed);
+        Assert.Null(linked.Plan);
+        Assert.Contains(linked.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.ReadOnlyRootInvalid &&
+            refusal.Code == SandboxRefusals.PlanRoot);
+
+        var relative = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "roots":[{"name":"kernel-store","role":"content-store","access":"write"}]
+                """),
+            resolved,
+            snapshot: SandboxTestSupport.AvailableSnapshot(),
+            resolvedAdditionalRoots: new Dictionary<string, IReadOnlyList<string>>(
+                StringComparer.Ordinal)
+            {
+                ["kernel-store"] = ["relative-store"],
+            });
+        Assert.False(relative.IsAllowed);
+        Assert.Null(relative.Plan);
+        Assert.Contains(relative.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.WritableRootInvalid &&
+            refusal.Code == SandboxRefusals.PlanRoot);
     }
 
     [Fact]

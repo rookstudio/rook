@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -19,7 +20,25 @@ internal interface IGuestGrantConsent
         string snapshotDirectory,
         ModuleSandboxGrants grants,
         IReadOnlyDictionary<string, string> resolvedRoots,
-        IReadOnlyDictionary<string, string> resolvedWritableRoots);
+        IReadOnlyDictionary<string, string> resolvedWritableRoots) =>
+        throw new NotSupportedException(
+            "The sandbox grant consent implementation must handle additional roots.");
+
+    /// <summary>Approval variant that also binds additional resolved paths for one grant, such
+    /// as <c>kernel-store</c> spanning the primary and additional content-store roots.</summary>
+    void EnsureApproved(
+        ModuleManifest manifest,
+        string snapshotDirectory,
+        ModuleSandboxGrants grants,
+        IReadOnlyDictionary<string, string> resolvedRoots,
+        IReadOnlyDictionary<string, string> resolvedWritableRoots,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> resolvedAdditionalRoots) =>
+        EnsureApproved(
+            manifest,
+            snapshotDirectory,
+            grants,
+            resolvedRoots,
+            resolvedWritableRoots);
 }
 
 /// <summary>Interactive, profile-durable grant approval. A changed package snapshot, changed
@@ -34,6 +53,9 @@ internal sealed class PromptSandboxGrantConsent(
     internal const int StoreSchemaVersion = 1;
     internal const int MaxStoreBytes = 1024 * 1024;
 
+    private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> NoAdditionalRoots =
+        ImmutableDictionary<string, IReadOnlyList<string>>.Empty;
+
     private readonly string _storePath = Path.Combine(paths.Data, StoreDirectoryName, StoreFileName);
 
     public void EnsureApproved(
@@ -41,12 +63,28 @@ internal sealed class PromptSandboxGrantConsent(
         string snapshotDirectory,
         ModuleSandboxGrants grants,
         IReadOnlyDictionary<string, string> resolvedRoots,
-        IReadOnlyDictionary<string, string> resolvedWritableRoots)
+        IReadOnlyDictionary<string, string> resolvedWritableRoots) =>
+        EnsureApproved(
+            manifest,
+            snapshotDirectory,
+            grants,
+            resolvedRoots,
+            resolvedWritableRoots,
+            NoAdditionalRoots);
+
+    public void EnsureApproved(
+        ModuleManifest manifest,
+        string snapshotDirectory,
+        ModuleSandboxGrants grants,
+        IReadOnlyDictionary<string, string> resolvedRoots,
+        IReadOnlyDictionary<string, string> resolvedWritableRoots,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> resolvedAdditionalRoots)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(grants);
         ArgumentNullException.ThrowIfNull(resolvedRoots);
         ArgumentNullException.ThrowIfNull(resolvedWritableRoots);
+        ArgumentNullException.ThrowIfNull(resolvedAdditionalRoots);
         if (grants.IsEmpty)
             return;
 
@@ -55,7 +93,8 @@ internal sealed class PromptSandboxGrantConsent(
             snapshotDirectory,
             grants,
             resolvedRoots,
-            resolvedWritableRoots);
+            resolvedWritableRoots,
+            resolvedAdditionalRoots);
         var approvals = ReadApprovals();
         if (approvals.TryGetValue(manifest.Id, out var existing)
             && string.Equals(existing, fingerprint, StringComparison.Ordinal))
@@ -71,7 +110,13 @@ internal sealed class PromptSandboxGrantConsent(
                 + "for this profile before it can run.");
         }
 
-        var question = BuildQuestion(manifest, snapshotDirectory, grants, resolvedRoots, resolvedWritableRoots);
+        var question = BuildQuestion(
+            manifest,
+            snapshotDirectory,
+            grants,
+            resolvedRoots,
+            resolvedWritableRoots,
+            resolvedAdditionalRoots);
         bool approved;
         try
         {
@@ -102,7 +147,8 @@ internal sealed class PromptSandboxGrantConsent(
         string snapshotDirectory,
         ModuleSandboxGrants grants,
         IReadOnlyDictionary<string, string> resolvedRoots,
-        IReadOnlyDictionary<string, string> resolvedWritableRoots)
+        IReadOnlyDictionary<string, string> resolvedWritableRoots,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> resolvedAdditionalRoots)
     {
         var lines = new List<string>
         {
@@ -111,6 +157,17 @@ internal sealed class PromptSandboxGrantConsent(
         lines.AddRange(grants.Summarize());
         foreach (var (name, path) in resolvedRoots.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             lines.Add($"root path {name} -> {Path.GetFullPath(path)}");
+        foreach (var (name, paths) in resolvedAdditionalRoots
+                     .OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (paths is null)
+                continue;
+            foreach (var path in paths)
+            {
+                lines.Add(
+                    $"additional root path {name} -> {Path.GetFullPath(path)}");
+            }
+        }
         foreach (var (name, path) in resolvedWritableRoots.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             lines.Add($"storage path {name} -> {Path.GetFullPath(path)}");
         lines.Add("Approve these grants for this package and profile?");
@@ -122,7 +179,8 @@ internal sealed class PromptSandboxGrantConsent(
         string snapshotDirectory,
         ModuleSandboxGrants grants,
         IReadOnlyDictionary<string, string> resolvedRoots,
-        IReadOnlyDictionary<string, string> resolvedWritableRoots)
+        IReadOnlyDictionary<string, string> resolvedWritableRoots,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? resolvedAdditionalRoots = null)
     {
         var snapshotName = Path.GetFileName(Path.TrimEndingDirectorySeparator(snapshotDirectory));
         var builder = new StringBuilder();
@@ -135,6 +193,23 @@ internal sealed class PromptSandboxGrantConsent(
             builder.Append("grant:").Append(line).Append('\n');
         foreach (var (name, path) in resolvedRoots.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             builder.Append("root:").Append(name).Append('=').Append(Path.GetFullPath(path)).Append('\n');
+        if (resolvedAdditionalRoots is not null)
+        {
+            foreach (var (name, paths) in resolvedAdditionalRoots
+                         .OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                if (paths is null)
+                    continue;
+                foreach (var path in paths)
+                {
+                    builder.Append("root-additional:")
+                        .Append(name)
+                        .Append('=')
+                        .Append(Path.GetFullPath(path))
+                        .Append('\n');
+                }
+            }
+        }
         foreach (var (name, path) in resolvedWritableRoots.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             builder.Append("storage:").Append(name).Append('=').Append(Path.GetFullPath(path)).Append('\n');
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())))

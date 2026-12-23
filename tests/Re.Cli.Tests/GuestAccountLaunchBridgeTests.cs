@@ -162,6 +162,69 @@ public sealed class GuestAccountLaunchBridgeTests
     }
 
     [Fact]
+    public async Task AccountLaunchMergesHostLaunchMaterialAndRejectsConflictingPlaceholders()
+    {
+        const string launchSecret = "launch-secret-sentinel";
+        const string launchPlaceholder = "${launch_token}";
+        const string grantsJson = """
+            {"schemaVersion":1,"origins":[{"name":"api","host":"example.com"}],
+             "credentials":[
+               {"name":"launch-token","origins":["api"],"usage":"launch","setting":"RL_LAUNCH_TOKEN","placeholder":"${launch_token}"}
+             ]}
+            """;
+        var launchCredentials = new[]
+        {
+            new GuestLaunchCredentialBinding(
+                "launch-token",
+                "launch",
+                launchPlaceholder,
+                launchSecret,
+                Optional: false),
+        };
+
+        using var merged = new LaunchBridgeFixture(
+            grantsJson: grantsJson,
+            launchCredentials: launchCredentials);
+        var mergedAccount = await merged.AddAccountAsync();
+        await merged.Accounts.SelectAsync(mergedAccount.Id, "default");
+        var outcome = await Call(
+            merged.Bridge,
+            "launch.workflow.account-launch",
+            LaunchJson(mergedAccount.Id, Capability, allowLaunch: true, Placeholder),
+            new GuestDispatchConsent());
+
+        outcome.Succeeded.Should().BeTrue(outcome.Message);
+        outcome.Value.Should().NotContain(launchSecret);
+        outcome.Message.Should().NotContain(launchSecret);
+        merged.Workflow.CallCount.Should().Be(1);
+        merged.Workflow.LastMaterials.Should().HaveCount(2);
+        merged.Workflow.LastMaterials!.Should().ContainSingle(
+            material => material.Placeholder == launchPlaceholder);
+        merged.Workflow.LastMaterials!.Should().ContainSingle(
+            material => material.Placeholder == Placeholder);
+        merged.Workflow.ObservedSecret.Should().Be(launchSecret);
+        merged.Vault.ActiveCount.Should().Be(1, "the account lease is disposed after launch");
+
+        using var conflict = new LaunchBridgeFixture(
+            grantsJson: grantsJson,
+            launchCredentials: launchCredentials);
+        var conflictAccount = await conflict.AddAccountAsync();
+        await conflict.Accounts.SelectAsync(conflictAccount.Id, "default");
+        var rejected = await Call(
+            conflict.Bridge,
+            "launch.workflow.account-launch",
+            LaunchJson(conflictAccount.Id, Capability, allowLaunch: true, launchPlaceholder),
+            new GuestDispatchConsent());
+
+        rejected.Succeeded.Should().BeFalse();
+        rejected.Code.Should().Be("host.invalid-request");
+        rejected.Message.Should().Contain("conflict");
+        rejected.Message.Should().NotContain(launchSecret);
+        conflict.Workflow.CallCount.Should().Be(0);
+        conflict.Vault.ActiveCount.Should().Be(1, "the lease is disposed on placeholder conflict");
+    }
+
+    [Fact]
     public async Task AccountLaunchProviderFailureDoesNotLeakSecretOrProviderMessage()
     {
         using var fixture = new LaunchBridgeFixture();
@@ -227,7 +290,10 @@ public sealed class GuestAccountLaunchBridgeTests
     {
         private readonly InMemoryStore _store = new();
 
-        public LaunchBridgeFixture(IReadOnlyCollection<string>? declaredCapabilities = null)
+        public LaunchBridgeFixture(
+            IReadOnlyCollection<string>? declaredCapabilities = null,
+            string? grantsJson = null,
+            IReadOnlyList<GuestLaunchCredentialBinding>? launchCredentials = null)
         {
             Repository = new AccountRepository(_store);
             Vault = new CountingVault(new InMemorySecretVault());
@@ -241,7 +307,7 @@ public sealed class GuestAccountLaunchBridgeTests
             services.Provide<IAccountSessionBroker>(Service);
             services.Provide<ILaunchWorkflow>(Workflow);
             ModuleSandboxGrants.TryParse(
-                    """{"schemaVersion":1}""", out var grants, out var error)
+                    grantsJson ?? """{"schemaVersion":1}""", out var grants, out var error)
                 .Should().BeTrue(error);
             Bridge = new GuestHostServiceBridge(
                 services,
@@ -251,7 +317,8 @@ public sealed class GuestAccountLaunchBridgeTests
                 prompt: null,
                 promptBridge: false,
                 moduleId: "fixture-module",
-                declaredCapabilities: declaredCapabilities ?? [Capability]);
+                declaredCapabilities: declaredCapabilities ?? [Capability],
+                launchCredentials: launchCredentials);
         }
 
         public AccountRepository Repository { get; }

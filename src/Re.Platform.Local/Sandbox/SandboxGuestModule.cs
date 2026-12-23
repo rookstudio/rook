@@ -14,7 +14,15 @@ internal sealed record SandboxGuestModule(
     ModuleSandboxGrants Grants,
     IReadOnlyDictionary<string, string> ResolvedRoots,
     IReadOnlyDictionary<string, string> ResolvedWritableRoots,
-    ImmutableArray<string> HostWritableRoots);
+    ImmutableArray<string> HostWritableRoots)
+{
+    /// <summary>Additional host-resolved paths for grants whose host source yields more than one
+    /// root, such as <c>kernel-store</c> spanning the primary content store plus configured
+    /// additional store roots. The primary path stays in <see cref="ResolvedRoots"/>; every path
+    /// here is authorized under the same grant name, role and access as its primary.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> ResolvedAdditionalRoots { get; init; } =
+        ImmutableDictionary<string, IReadOnlyList<string>>.Empty;
+}
 
 /// <summary>The closed operation tokens the release-owned module worker accepts.</summary>
 internal static class SandboxGuestOperations

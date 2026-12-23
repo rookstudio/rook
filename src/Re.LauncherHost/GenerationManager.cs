@@ -97,6 +97,13 @@ internal sealed class GenerationManager : IAsyncDisposable
     /// <summary>Delay between scheduled-update polling passes per generation.</summary>
     internal TimeSpan SchedulerPollInterval { get; set; } = DaemonOperationScheduler.DefaultPollInterval;
 
+    /// <summary>Period between scheduled official add-on inventory refreshes per generation.
+    /// The pass waits for the scheduler initial delay and this interval before its first refresh,
+    /// and skips entirely when the generation's services provide no refresh seam. A null or
+    /// non-positive value disables the background pass; tests may shorten or bypass it.</summary>
+    internal TimeSpan? OfficialAddonRefreshInterval { get; set; } =
+        DaemonOperationScheduler.DefaultOfficialAddonRefreshInterval;
+
     internal void AttachCore(ApplicationCore core)
     {
         ArgumentNullException.ThrowIfNull(core);
@@ -537,7 +544,8 @@ internal sealed class GenerationManager : IAsyncDisposable
             generation,
             core,
             _launcher.Time,
-            () => (SchedulerInitialDelay, SchedulerPollInterval)));
+            () => (SchedulerInitialDelay, SchedulerPollInterval),
+            () => OfficialAddonRefreshInterval));
         return generation;
     }
 

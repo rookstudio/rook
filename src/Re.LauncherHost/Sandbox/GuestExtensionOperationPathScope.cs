@@ -31,6 +31,13 @@ internal sealed class GuestExtensionOperationPathScope : IExtensionOperationScop
         var writable = new List<string>();
         foreach (var root in launch.ResolvedRoots.Values)
             readable.Add(root);
+        foreach (var roots in launch.ResolvedAdditionalRoots.Values)
+        {
+            if (roots is null)
+                continue;
+            foreach (var root in roots)
+                readable.Add(root);
+        }
         foreach (var root in launch.ResolvedWritableRoots.Values)
         {
             readable.Add(root);
@@ -55,6 +62,20 @@ internal sealed class GuestExtensionOperationPathScope : IExtensionOperationScop
             {
                 writable.Add(root);
             }
+        }
+        foreach (var (name, roots) in launch.ResolvedAdditionalRoots)
+        {
+            if (roots is null)
+                continue;
+            var grant = launch.Grants.Roots.FirstOrDefault(item =>
+                string.Equals(item.Name, name, StringComparison.Ordinal));
+            if (grant is null
+                || !string.Equals(grant.Access, "write", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            foreach (var root in roots)
+                writable.Add(root);
         }
         return new GuestExtensionOperationPathScope(readable, writable);
     }

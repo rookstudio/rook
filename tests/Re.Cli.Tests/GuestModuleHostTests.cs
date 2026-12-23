@@ -55,7 +55,7 @@ public sealed class GuestModuleHostTests
                   "assembly": "Re.Sandbox.Guest.Fixture.dll",
                   "entry": "Re.Sandbox.Guest.Fixture.FixtureModule",
                   "minHostApi": 5,
-                  "settings": ["fixture.greeting", "RL_FIXTURE_TOKEN", "RL_FIXTURE_GAME"],
+                  "settings": ["fixture.greeting", "RL_FIXTURE_TOKEN", "RL_FIXTURE_GAME", "RL_LAUNCH_TOKEN", "RL_TOOL_TOKEN"],
                   "packageFormat": 2
                 }
                 """);
@@ -64,7 +64,10 @@ public sealed class GuestModuleHostTests
                   "schemaVersion": 1,
                   "state": [{ "name": "data", "maxBytes": 1048576 }],
                   "cache": [{ "name": "scratch", "maxBytes": 1048576 }],
-                  "roots": [{ "name": "fixture-game", "role": "game", "access": "write" }],
+                  "roots": [
+                    { "name": "fixture-game", "role": "game", "access": "write" },
+                    { "name": "kernel-store", "role": "content-store", "access": "write" }
+                  ],
                   "origins": [{ "name": "fixture-api", "host": "api.example.com", "pathPrefix": "/v1" }],
                   "credentials": [{
                     "name": "fixture-token",
@@ -73,6 +76,18 @@ public sealed class GuestModuleHostTests
                     "header": "Authorization",
                     "prefix": "Bearer ",
                     "setting": "RL_FIXTURE_TOKEN"
+                  }, {
+                    "name": "fixture-launch-token",
+                    "origins": ["fixture-api"],
+                    "usage": "launch",
+                    "setting": "RL_LAUNCH_TOKEN",
+                    "placeholder": "${fixture_launch_token}"
+                  }, {
+                    "name": "fixture-tool-token",
+                    "origins": ["fixture-api"],
+                    "usage": "tool",
+                    "setting": "RL_TOOL_TOKEN",
+                    "placeholder": "${fixture_tool_token}"
                   }]
                 }
                 """);
@@ -82,6 +97,9 @@ public sealed class GuestModuleHostTests
             var cache = Path.Combine(root, "cache");
             var runtime = Path.Combine(root, "runtime");
             var workspace = Directory.CreateDirectory(Path.Combine(root, "workspace")).FullName;
+            var storeRoot = Directory.CreateDirectory(Path.Combine(workspace, "store")).FullName;
+            var additionalStoreRoot = Directory.CreateDirectory(
+                Path.Combine(root, "store-additional")).FullName;
             var gameRoot = Directory.CreateDirectory(Path.Combine(root, "game-root")).FullName;
             Directory.CreateDirectory(data);
             Directory.CreateDirectory(config);
@@ -99,8 +117,13 @@ public sealed class GuestModuleHostTests
                     ["fixture.undeclared"] = "hidden",
                     ["RL_FIXTURE_TOKEN"] = "fixture-secret-value",
                     ["RL_FIXTURE_GAME"] = gameRoot,
+                    ["RL_LAUNCH_TOKEN"] = "launch-secret-value",
+                    ["RL_TOOL_TOKEN"] = "tool-secret-value",
                 }));
-            services.Provide(new KernelWorkspace(workspace));
+            services.Provide(new KernelWorkspace(workspace)
+            {
+                AdditionalStoreRoots = [additionalStoreRoot],
+            });
             services.Provide<IPlatformEnvironment>(new FakePlatformEnvironment());
             services.Provide<IPlatformPaths>(new FakePlatformPaths(root));
             services.Provide<IHostInfo>(new FakeHostInfo(paths, root));
@@ -239,10 +262,33 @@ public sealed class GuestModuleHostTests
                     dispatcher.LastLaunch.HostWritableRoots[1]));
             bootstrap.GetProperty("moduleOptions").GetProperty("declaredSettings")
                 .EnumerateArray().Select(item => item.GetString())
-                .Should().Equal("fixture.greeting", "RL_FIXTURE_TOKEN", "RL_FIXTURE_GAME");
+                .Should().Equal(
+                    "fixture.greeting",
+                    "RL_FIXTURE_TOKEN",
+                    "RL_FIXTURE_GAME",
+                    "RL_LAUNCH_TOKEN",
+                    "RL_TOOL_TOKEN");
+            bootstrap.GetProperty("moduleOptions").GetProperty("configuration")
+                .EnumerateObject().Select(property => property.Name)
+                .Should().Equal("fixture.greeting", "RL_FIXTURE_GAME");
+            bootstrap.GetProperty("platform").GetProperty("environmentVariables")
+                .EnumerateObject().Select(property => property.Name)
+                .Should().NotContain("RL_FIXTURE_TOKEN")
+                .And.NotContain("RL_LAUNCH_TOKEN")
+                .And.NotContain("RL_TOOL_TOKEN");
+            var bootstrapJson = bootstrap.GetRawText();
+            bootstrapJson.Should().NotContain("fixture-secret-value")
+                .And.NotContain("launch-secret-value")
+                .And.NotContain("tool-secret-value");
             dispatcher.LastLaunch!.ResolvedRoots["fixture-game"].Should().Be(gameRoot);
+            dispatcher.LastLaunch.ResolvedRoots["kernel-store"].Should().Be(storeRoot);
+            dispatcher.LastLaunch.ResolvedAdditionalRoots["kernel-store"]
+                .Should().Equal(additionalStoreRoot);
             bootstrap.GetProperty("workspace").GetProperty("root").GetString()
                 .Should().Be(workspace);
+            bootstrap.GetProperty("workspace").GetProperty("additionalStoreRoots")
+                .EnumerateArray().Select(item => item.GetString())
+                .Should().Equal(additionalStoreRoot);
             bootstrap.GetProperty("moduleOptions").GetProperty("configuration")
                 .TryGetProperty("RL_FIXTURE_TOKEN", out _).Should().BeFalse();
             bootstrap.GetProperty("platform").GetProperty("environmentVariables")
@@ -352,6 +398,91 @@ public sealed class GuestModuleHostTests
             loaded.Errors.Should().Contain(error =>
                 error.Contains("RL_FIXTURE_TOKEN", StringComparison.Ordinal),
                 "a declared binding setting with no host value fails closed");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InvalidKernelStoreAdditionalRootFailsClosedDuringGuestAdmission(bool symlink)
+    {
+        var root = Directory.CreateTempSubdirectory("rook-guest-kernel-root-").FullName;
+        try
+        {
+            var moduleDirectory = Path.Combine(root, "fixture");
+            Directory.CreateDirectory(moduleDirectory);
+            File.WriteAllBytes(Path.Combine(moduleDirectory, "Fixture.dll"), [1]);
+            File.WriteAllText(Path.Combine(moduleDirectory, "sandbox.grants.json"), """
+                {
+                  "schemaVersion": 1,
+                  "roots": [
+                    { "name": "kernel-store", "role": "content-store", "access": "write" }
+                  ]
+                }
+                """);
+            var workspace = Path.Combine(root, "workspace");
+            Directory.CreateDirectory(Path.Combine(workspace, "store"));
+            var additional = Path.Combine(root, "store-additional");
+            if (symlink)
+            {
+                var real = Path.Combine(root, "store-real");
+                Directory.CreateDirectory(real);
+                try
+                {
+                    Directory.CreateSymbolicLink(additional, real);
+                }
+                catch (Exception exception) when (exception is IOException
+                    or UnauthorizedAccessException
+                    or PlatformNotSupportedException)
+                {
+                    return;
+                }
+            }
+            var data = Path.Combine(root, "data");
+            var config = Path.Combine(root, "config");
+            var cache = Path.Combine(root, "cache");
+            var runtime = Path.Combine(root, "runtime");
+            foreach (var directory in new[] { data, config, cache, runtime })
+                Directory.CreateDirectory(directory);
+            var paths = new ProductPaths(data, config, cache, runtime);
+            var services = new ModuleServices();
+            services.Provide(new KernelWorkspace(workspace)
+            {
+                AdditionalStoreRoots = [additional],
+            });
+            services.Provide(new ModuleOptions(
+                false,
+                null,
+                new Dictionary<string, string>(StringComparer.Ordinal)));
+            services.Provide<IPlatformEnvironment>(new FakePlatformEnvironment());
+            services.Provide<IPlatformPaths>(new FakePlatformPaths(root));
+            services.Provide<IHostInfo>(new FakeHostInfo(paths, root));
+            var host = new GuestModuleHost(
+                new UnreachableDispatcher(),
+                services,
+                paths,
+                grantConsent: new AllowAllGrantConsent());
+            var manifest = new ModuleManifest
+            {
+                Id = "fixture",
+                Version = "1.0.0",
+                Assembly = "Fixture.dll",
+                Entry = "Fixture.Entry",
+            };
+
+            var act = () => host.CreateGuestModule(
+                manifest,
+                moduleDirectory,
+                Path.Combine(moduleDirectory, "Fixture.dll"),
+                new ModuleTrustCheck(null, ModuleVerification.Unsigned),
+                "generation-1");
+
+            act.Should().Throw<GuestModuleFailure>()
+                .Where(exception => exception.Code == "sandbox.grant-denied");
         }
         finally
         {
@@ -509,6 +640,15 @@ public sealed class GuestModuleHostTests
             int minimumMajor,
             CancellationToken ct = default) =>
             Task.FromResult(new JavaRuntimeInfo(executable, false, false, null, "stub"));
+    }
+
+    private sealed class UnreachableDispatcher : ISandboxModuleDispatcher
+    {
+        public Task<SandboxModuleDispatchResult> DispatchAsync(
+            SandboxModuleDispatchRequest request,
+            CancellationToken ct) =>
+            throw new InvalidOperationException(
+                "guest admission must fail closed before any sandbox dispatch");
     }
 
     private sealed class AllowAllGrantConsent : IGuestGrantConsent

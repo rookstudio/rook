@@ -1,6 +1,6 @@
 # Module isolation and trust
 
-Status: implemented for Linux x86-64 guest placement; generic guest seams (including host-held `usage: http` credential headers and `IAccountLaunchWorkflow`), contract extension points, host-staged share blobs with share-apply dispatch consent, and CLI/API/desktop per-module unsandboxed opt-in are implemented; Windows/macOS guest isolation and residual gaps remain open; see [known-gaps.md](known-gaps.md) · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
+Status: implemented for Linux x86-64 guest placement; generic guest seams (host-resolved `usage: http` header, `usage: launch`/`tool` placeholder credentials and `IAccountLaunchWorkflow`, periodic dispatch storage-budget checks, contract extension points, host-staged share blobs with share-apply dispatch consent, and CLI/API/desktop per-module unsandboxed opt-in) are implemented; Windows/macOS guest isolation and residual gaps remain open; see [known-gaps.md](known-gaps.md) · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
 
 [ADR 0002](adr/0002-module-isolation.md) and the [product ADR index](adr/README.md) define the
 decisions. [Vocabulary](../CONTEXT.md)
@@ -70,18 +70,24 @@ per-profile fingerprint approval, the host-call service bridge and capability pr
 streaming, host-derived per-dispatch path/process consent, confined command-mode process sessions,
 host-owned account session-file projection, import staging, host-proxied Java home inspection, an
 atomic guest store, request-carried launch `Arguments`, generic `IExternalHandoff`,
-`ISelectedFileAccess`, host-resolved HTTP credential grants (`usage: http` header injection per
-request/redirect hop), the generic host-owned account launch-material seam
+`ISelectedFileAccess`, host-resolved credential grants (`usage: http` header injection per
+request/redirect hop; `usage: launch`/`tool` secret-looking host settings with bounded distinct
+placeholders), the generic host-owned account launch-material seam
 (`IAccountLaunchWorkflow`), forwarded share/server-browser(+join)/netplay/attachment/launch-extension
 contributions, host-staged share blobs with share-apply dispatch consent, and the generic
 bounded-JSON contract extension-point lane. ContractGen schema v2 accepts optional
 `extensionPoints` declarations and generates typed provider/client adapters with payload validation
-for their named operations. Deliberately open or limited: no in-flight storage/filesystem quota
-(post-dispatch budget checks only), no background grant/refresh scheduler, no Windows/macOS
+for their named operations. Deliberately open or limited: no OS filesystem or cgroup quota
+(dispatch storage budgets are accounted before dispatch, periodically during dispatch every 30 s
+by default and at host-call boundaries including `process-session.wait`, and after dispatch or
+failure; an overrun cancels the in-flight dispatch with `sandbox.storage-limit`, though concurrent
+writes between checks can still overshoot), no background grant/revocation scheduler (the daemon
+optionally refreshes the official add-on inventory periodically; default 6 h, disabled when the
+interval is non-positive or the service is absent), no Windows/macOS
 qualification, legacy CLR generic extension points are rejected for guests
-(`guest.legacy-extension-point`), selected-file CLI paths must be fully qualified,
-`sandbox.grants.json` credential grants with `usage: launch` or `usage: tool` are still unsupported
-(no injection path), and guest direct `IAccountSessionBroker` material/token calls remain refused.
+(`guest.legacy-extension-point`), CLI resolves relative `ParamControl.File`/`Directory` values to
+absolute paths against host cwd while daemon-originated relative invocations remain uncovered by
+selected-file consent, and guest direct `IAccountSessionBroker` material/token calls remain refused.
 Pre-release state is clean-slate: old in-process stores and guest state are not migrated or
 imported. Unsupported guest contributions (`accountProvider`, `storeIntegration`,
 `daemonHandler`) are recorded and left unavailable; see
@@ -401,7 +407,7 @@ without echoing untrusted content.
 | `state`, `cache` | `name`, `maxBytes` | `maxBytes` is 1 to 1073741824 (1 GiB). |
 | `roots` | `name`, `role`, `access`, `optional?` | `role`: `game`, `instance`, `library`, `runtime`, `user-config`, `content-store`; `access`: `read`, `write`, `stage`. `read` binds a read-only root; `write` binds a confined read-write root with no execute or special-file creation in worker mode (process command mode allows execution from declared writable roots); `stage` is reserved and refused by current profiles. |
 | `origins` | `name`, `host`, `port?`, `pathPrefix?`, `optional?` | Implicit `https`. `host` is a lowercase DNS hostname with at least one dot and no wildcard, IP literal or `localhost` label; `port` defaults to 443; `pathPrefix` defaults to `/`, is at most 256 characters and excludes `..`, `?`, `#`, `*`, backslash, whitespace and control characters. |
-| `credentials` | `name`, `origins`, `usage`, `header?`, `prefix?`, `setting?`, `optional?` | `origins` is 1 to 8 unique names that exist in this document's `origins` list; `usage`: `http`, `launch`, `tool`. For `usage: http`, `header` (HTTP token header, excluding transport/framing and `Content-*` headers) and `setting` (declared host setting name) are required; optional `prefix` is printable ASCII <=128. `header`/`prefix`/`setting` are refused for `usage: launch` and `usage: tool`. |
+| `credentials` | `name`, `origins`, `usage`, `header?`, `prefix?`, `setting?`, `placeholder?`, `optional?` | `origins` is 1 to 8 unique names that exist in this document's `origins` list; `usage`: `http`, `launch`, `tool`. For `usage: http`, `header` (HTTP token header, excluding transport/framing and `Content-*` headers) and a declared secret-looking `setting` (from manifest `settings`) are required; optional `prefix` is printable ASCII <=128; `placeholder` is refused. For `usage: launch` and `usage: tool`, a declared secret-looking `setting` and bounded non-whitespace/control `placeholder` (<=128 chars, distinct across credentials) are required; `header`/`prefix` are refused. |
 | `launchables` | `name`, `target`, `schemes?`, `optional?` | `target`: `game`, `tool`, `store-app`, `external-uri`. `schemes` is allowed only for `external-uri` and is then required: 1 to 8 unique lowercase scheme tokens `[a-z][a-z0-9+.-]{0,31}`, excluding `file`, `http`, `https`, `javascript`, `data`, `smb`, `ftp`, `ws`, `wss` and `mailto`. |
 | `endpoints` | `name`, `access`, `optional?` | `access`: `read`, `invoke`. |
 | `exports` | `name`, `kind`, `maxBytes?`, `optional?` | `kind`: `data`, `blob`, `root`. `data` and `blob` require `maxBytes` in 1 to 1073741824; `root` forbids it. |
@@ -424,10 +430,21 @@ module settings are withheld from the guest configuration and only non-secret de
 are passed through. On each `http.request` (and each redirect hop) the host selects bindings for
 that exact granted origin/path, rejects a guest-supplied header with a case-insensitive name
 conflict before any network call, and injects `prefix + value` only for that matching hop. Origin
-grant changes and missing/ambiguous bindings fail closed (`host.grant-denied`). `usage: launch` and
-`usage: tool` remain unsupported by the guest profile (a required such grant is refused in the
-sandbox plan; `optional: true` is skipped); `header`/`prefix`/`setting` are valid only for
-`usage: http`.
+grant changes and missing/ambiguous bindings fail closed (`host.grant-denied`).
+
+**Launch and tool credential grants (`usage: launch`, `usage: tool`).** Each grant names a
+declared secret-looking host `setting` and a distinct bounded `placeholder` (<=128 non-whitespace/
+non-control characters). At guest session creation the host resolves the setting from its own
+configuration; undeclared/non-secret-looking/invalid settings, unknown origins, invalid or repeated
+placeholders and missing required values fail closed, while `optional: true` skips a missing value.
+The secret is withheld from guest bootstrap/configuration/environment/request JSON/logs/replies.
+`usage: launch` supplies `LaunchSecretMaterial` entries to approved `ILaunchWorkflow` calls and is
+merged with account launch material (requiring distinct placeholders); the process boundary
+substitutes them. `usage: tool` substitutes placeholders in `process-session.start` arguments and
+environment host-side, adds resolved values to the output censor map and validates the
+post-substitution request bounds. `launchable.process-start` does not inject credentials, so the
+approved description remains exact. Origin grant changes and unavailable bindings fail closed with
+`host.grant-denied`.
 
 **Account launch material.** Guest modules that need account-derived launch secrets use the host
 `IAccountLaunchWorkflow` seam rather than the account broker directly. The module supplies a
@@ -445,7 +462,10 @@ select the guest. Host placement policy decides guest versus in-process; when th
 in the guest, every non-empty declaration is fingerprinted with the verified package snapshot,
 resolved read-only and read-write root paths and host-owned storage roots; an interactive session
 asks the operator to approve that exact fingerprint and stores the decision under the profile's
-`data/rook/sandbox/grant-approvals.json` with owner-only permissions. Under
+`data/rook/sandbox/grant-approvals.json` with owner-only permissions. A granted `kernel-store`
+root resolves to the primary content store plus host-configured `RL_KERNEL_STORE_ROOTS` additional
+roots; each validated additional root is included in the consent question/fingerprint and in
+host/worker/process path scopes under the same grant role and access. Under
 `official-in-process`, official grants-bearing packages run in-process and their declared grants
 are not exercised. Non-interactive and daemon runs fail closed until the same
 fingerprint was approved, and any package, grant, access mode or resolved-path change requires a
@@ -455,5 +475,8 @@ migrated or imported into the guest store (clean slate). Write roots are mounted
 inside the worker mount
 namespace and remain constrained by Landlock (no execute and no device/socket/FIFO/symlink
 creation in worker mode; process command mode adds execute for declared writable roots) and the
-seccomp allowlist. There is no in-flight filesystem quota: declared state/cache byte budgets are
-checked around dispatch, so concurrent writes can overrun until the next check.
+seccomp allowlist. There is no OS filesystem quota: declared state/cache byte budgets are
+accounting checks before dispatch, periodically during dispatch (30 s default, injectable), at
+host-call boundaries including `process-session.wait`, and after dispatch/failure. An overrun
+cancels the in-flight dispatch with `sandbox.storage-limit`; concurrent writes between checks can
+still overrun until the next check.

@@ -73,17 +73,29 @@ public sealed record ContentFomodPlan(
 
 /// <summary>Reads a FOMOD <c>ModuleConfig.xml</c> with explicit headless choices. It supports
 /// SelectAll, SelectExactlyOne and SelectAny groups; flag and game-version dependencies; and
-/// conditional file installs. A file dependency needs an installed-file inventory and is reported
-/// as unresolved rather than guessed. The parser never writes a game target.</summary>
+/// conditional file installs. A file dependency is resolved through an optional installed-file
+/// inventory; when no inventory is supplied it is reported as unresolved rather than guessed. The
+/// parser never writes a game target.</summary>
 public static class ContentFomodPlanner
 {
     private static readonly string[] Ops = ["And", "Or"];
 
-    /// <summary>Reads the archive's FOMOD config and returns the selected files.</summary>
+    /// <summary>Reads the archive's FOMOD config without an installed-file inventory.</summary>
+    public static Task<ContentFomodPlan> PlanAsync(
+        string archivePath,
+        string? gameVersion,
+        ContentInstallChoices choices,
+        CancellationToken ct = default) =>
+        PlanAsync(archivePath, gameVersion, choices, inventory: null, ct);
+
+    /// <summary>Reads the archive's FOMOD config and returns the selected files. An optional
+    /// read-only installed-file inventory resolves file dependencies; null keeps them explicitly
+    /// unresolved.</summary>
     public static async Task<ContentFomodPlan> PlanAsync(
         string archivePath,
         string? gameVersion,
         ContentInstallChoices choices,
+        IInstalledFileInventory? inventory,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
@@ -153,7 +165,7 @@ public static class ContentFomodPlanner
                     $"The FOMOD configuration is not valid XML: {exception.Message}");
             }
 
-            return Parse(document, archive, archiveSha, gameVersion, choices);
+            return Parse(document, archive, archiveSha, gameVersion, choices, inventory);
         }
         finally
         {
@@ -173,11 +185,12 @@ public static class ContentFomodPlanner
     /// config entry is parsed from its bytes and every group is reported through
     /// <see cref="ContentFomodPlan.ChoiceGroups"/>, including groups whose required answer is
     /// missing. A missing config and an unreadable archive raise the same stable refusals as
-    /// <see cref="PlanAsync"/>.</summary>
+    /// <c>PlanAsync</c>.</summary>
     public static ContentFomodPlan Plan(
         byte[] archive,
         string? gameVersion,
-        ContentInstallChoices choices)
+        ContentInstallChoices choices,
+        IInstalledFileInventory? inventory = null)
     {
         ArgumentNullException.ThrowIfNull(archive);
         ArgumentNullException.ThrowIfNull(choices);
@@ -233,7 +246,8 @@ public static class ContentFomodPlanner
             Convert.ToHexStringLower(
                 System.Security.Cryptography.SHA256.HashData(archive)),
             gameVersion,
-            choices);
+            choices,
+            inventory);
     }
 
     private static bool IsConfigPath(string path)
@@ -249,7 +263,8 @@ public static class ContentFomodPlanner
         string archive,
         string archiveSha,
         string? gameVersion,
-        ContentInstallChoices choices)
+        ContentInstallChoices choices,
+        IInstalledFileInventory? inventory)
     {
         var root = document.Root
             ?? throw Invalid("The FOMOD configuration has no root element.");
@@ -275,6 +290,7 @@ public static class ContentFomodPlanner
                     choiceGroups,
                     flags,
                     gameVersion,
+                    inventory,
                     conflicts,
                     warnings);
             }
@@ -292,8 +308,11 @@ public static class ContentFomodPlanner
                          Children(pattern, "pattern")))
             {
                 var dependency = Child(pattern, "dependencies");
-                if (dependency is null || !Evaluate(dependency, flags, gameVersion, warnings))
+                if (dependency is null
+                    || !Evaluate(dependency, flags, gameVersion, inventory, warnings))
+                {
                     continue;
+                }
                 foreach (var file in Children(pattern, "files").SelectMany(file =>
                              Children(file, "file")))
                 {
@@ -336,6 +355,7 @@ public static class ContentFomodPlanner
         List<ContentFomodChoiceGroup> choiceGroups,
         HashSet<string> flags,
         string? gameVersion,
+        IInstalledFileInventory? inventory,
         List<ContentFileConflict> conflicts,
         List<string> warnings)
     {
@@ -346,7 +366,7 @@ public static class ContentFomodPlanner
             .ToArray();
         if (plugins.Length == 0)
             return;
-        if (!Evaluate(Child(group, "dependencies"), flags, gameVersion, warnings))
+        if (!Evaluate(Child(group, "dependencies"), flags, gameVersion, inventory, warnings))
             return;
 
         var options = plugins
@@ -408,7 +428,8 @@ public static class ContentFomodPlanner
                 continue;
             }
             if (plugin.Elements().Any(element => element.Name.LocalName == "dependencies")
-                && !Evaluate(Child(plugin, "dependencies"), flags, gameVersion, warnings))
+                && !Evaluate(
+                    Child(plugin, "dependencies"), flags, gameVersion, inventory, warnings))
             {
                 continue;
             }
@@ -465,6 +486,7 @@ public static class ContentFomodPlanner
         XElement? dependency,
         IReadOnlySet<string> flags,
         string? gameVersion,
+        IInstalledFileInventory? inventory,
         List<string> warnings)
     {
         if (dependency is null)
@@ -482,8 +504,10 @@ public static class ContentFomodPlanner
                 return false;
             }
             return op.Equals("Or", StringComparison.OrdinalIgnoreCase)
-                ? children.Any(child => Evaluate(child, flags, gameVersion, warnings))
-                : children.All(child => Evaluate(child, flags, gameVersion, warnings));
+                ? children.Any(child =>
+                    Evaluate(child, flags, gameVersion, inventory, warnings))
+                : children.All(child =>
+                    Evaluate(child, flags, gameVersion, inventory, warnings));
         }
 
         if (kind == "flagDependency")
@@ -517,9 +541,37 @@ public static class ContentFomodPlanner
 
         if (kind == "fileDependency")
         {
-            warnings.Add(
-                "A FOMOD file dependency needs an installed-file inventory and is not "
-                + "evaluated headlessly.");
+            if (inventory is null)
+            {
+                warnings.Add(
+                    "A FOMOD file dependency needs an installed-file inventory and is not "
+                    + "evaluated headlessly.");
+                return false;
+            }
+            var file = Attribute(dependency, "file");
+            if (string.IsNullOrWhiteSpace(file)
+                || !PathSafety.TryRelative(file, out var normalized))
+            {
+                warnings.Add(
+                    $"The FOMOD file dependency '{file}' is not a confined relative path.");
+                return false;
+            }
+            var state = Attribute(dependency, "state") ?? "Active";
+            var observed = inventory.State(normalized);
+            if (observed == InstalledFileState.Unknown)
+            {
+                warnings.Add(
+                    $"A FOMOD file dependency on '{normalized}' cannot be resolved from the "
+                    + "available installed-file inventory.");
+                return false;
+            }
+            if (state.Equals("Active", StringComparison.OrdinalIgnoreCase))
+                return observed == InstalledFileState.Active;
+            if (state.Equals("Inactive", StringComparison.OrdinalIgnoreCase))
+                return observed == InstalledFileState.Inactive;
+            if (state.Equals("Missing", StringComparison.OrdinalIgnoreCase))
+                return observed == InstalledFileState.Missing;
+            warnings.Add($"The FOMOD file dependency state '{state}' is not supported.");
             return false;
         }
 

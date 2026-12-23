@@ -682,6 +682,61 @@ public sealed class LaunchWorkflowTests
     }
 
     [Fact]
+    public async Task LaunchMaterialSubstitutesPlaceholdersInArgumentsEnvironmentAndCensorsOutput()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-launch-secret-{Guid.NewGuid():N}");
+        try
+        {
+            var fixture = Path.Combine(root, "fixture");
+            var executable = TestProcess.Executable(
+                fixture,
+                "arg 0 ",
+                "env TOKEN",
+                "out done");
+            var described = new LaunchDescription(
+                executable,
+                [Placeholder],
+                "subject",
+                new Dictionary<string, string>(StringComparer.Ordinal),
+                new Dictionary<string, SecretRef>(StringComparer.Ordinal),
+                ProcessOwnership.Platform,
+                null)
+            {
+                Environment = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["TOKEN"] = Placeholder,
+                },
+            };
+            var runner = new RecordingLaunch
+            {
+                DescribedOverride = described,
+                IncludeApprovedSecrets = true,
+            };
+            var store = new LaunchSessionOutputStore(Path.Combine(root, "outputs"));
+            var source = new RecordingVault();
+            var (workflow, _) = await CreateAsync(runner, sessionOutputs: store);
+
+            var result = await workflow.LaunchAsync(
+                new ApplicationLaunchRequest(
+                    new LaunchTarget("subject", Kind),
+                    AllowLaunch: true),
+                Material(source));
+
+            result.Succeeded.Should().BeTrue(result.Error);
+            source.Uses.Should().Be(1);
+            var latest = await store.LatestAsync("eco:test", "subject");
+            latest.Should().NotBeNull();
+            var log = await File.ReadAllTextAsync(latest!.Path);
+            log.Should().Contain("[secret]");
+            log.Should().NotContain("private-token");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task ApprovedLaunchCarriesTwoProviderSecrets()
     {
         var runner = new RecordingLaunch { IncludeApprovedSecrets = true };

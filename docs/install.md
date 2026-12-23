@@ -412,7 +412,9 @@ rl minecraft instance launch main --allow-launch
 `RL_KERNEL_STORE_ROOTS` optionally adds content-store roots after the primary, as an OS path list
 (`:` on Unix, `;` on Windows). Lookup and materialization use the first root holding a blob;
 admission prefers a root below its configured target and otherwise chooses the root with the most
-free space. `rl storage usage|verify` audits all roots and shows each root's addressed bytes.
+free space. `rl storage usage|verify` audits all roots and shows each root's addressed bytes. Guest
+modules granted `kernel-store` resolve these additional roots under the same grant (included in the
+approval fingerprint and worker/process path scopes).
 
 `RL_KERNEL_STORE_CAPACITY` sets soft byte targets for configured roots, as the same OS path list
 with `ROOT=SIZE` entries (`1KiB`, `10GiB`, exact bytes). A target is a placement preference, not a

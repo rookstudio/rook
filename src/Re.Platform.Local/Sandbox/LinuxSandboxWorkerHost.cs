@@ -160,7 +160,8 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
                 guest.Grants,
                 guest.ResolvedRoots,
                 snapshot: snapshot,
-                resolvedWritableRoots: guest.ResolvedWritableRoots);
+                resolvedWritableRoots: guest.ResolvedWritableRoots,
+                resolvedAdditionalRoots: guest.ResolvedAdditionalRoots);
         if (!planned.IsAllowed || planned.Plan is null)
         {
             return new SandboxWorkerAdmissionResult(

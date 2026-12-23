@@ -64,8 +64,11 @@ Status: accepted · Owner: rook · Read next: [Module isolation](../module-sandb
    - `sandbox.grants.json` credential grants with `usage: http` bind a host-held, secret-looking
      declared module setting to a required `header`, optional printable-ASCII `prefix` and declared
      origin set; the host injects the value per request/redirect hop only for matching granted
-     origins and never exposes it to the guest. `usage: launch` and `usage: tool` credential grants
-     remain unsupported (no injection path; required ones refused, optional ones skipped).
+     origins and never exposes it to the guest. `usage: launch` and `usage: tool` grants bind a
+     declared secret-looking setting to a distinct bounded `placeholder`: launch injects
+     `LaunchSecretMaterial` into approved launch workflows (merged with account material) and tool
+     substitutes/censors placeholders at `process-session.start` with post-substitution validation;
+     `launchable.process-start` does not inject credentials.
    - `IAccountLaunchWorkflow` is the generic account launch-material seam: a guest supplies only a
      bounded account id, a capability declared in manifest `capabilities`, bounded parameters and a
      material-name to placeholder map; the host authorizes/acquires material, injects

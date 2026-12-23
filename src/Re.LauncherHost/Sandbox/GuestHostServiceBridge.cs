@@ -98,6 +98,7 @@ internal sealed class GuestHostServiceBridge
     private readonly IReadOnlySet<string> _ownedGameIds;
     private readonly IReadOnlyDictionary<string, string> _resolvedRoots;
     private readonly IReadOnlyDictionary<string, string> _resolvedWritableRoots;
+    private readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _resolvedAdditionalRoots;
     private readonly IReadOnlyList<string> _extraWritableRoots;
     private readonly IPrompt? _prompt;
     private readonly bool _promptBridge;
@@ -127,6 +128,9 @@ internal sealed class GuestHostServiceBridge
     private readonly HashSet<string> _capabilitySelectedAccounts = new(StringComparer.Ordinal);
     private readonly IReadOnlySet<string> _declaredCapabilities;
     private readonly IReadOnlyList<GuestHttpCredentialBinding> _httpCredentials;
+    private readonly IReadOnlyList<GuestLaunchCredentialBinding> _launchCredentials;
+    private readonly GuestCredentialVault _credentialVault;
+    private static readonly PluginId HostCredentialProvider = new("host.sandbox-credentials");
     private readonly Func<ProcessSessionSpec, ProcessSessionSpec?>? _confineProcessSession;
     private readonly string? _snapshotDirectory;
 
@@ -147,7 +151,9 @@ internal sealed class GuestHostServiceBridge
         Func<ProcessSessionSpec, ProcessSessionSpec?>? confineProcessSession = null,
         string? snapshotDirectory = null,
         IReadOnlyCollection<string>? declaredCapabilities = null,
-        IReadOnlyList<GuestHttpCredentialBinding>? httpCredentials = null)
+        IReadOnlyList<GuestHttpCredentialBinding>? httpCredentials = null,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? resolvedAdditionalRoots = null,
+        IReadOnlyList<GuestLaunchCredentialBinding>? launchCredentials = null)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
@@ -156,6 +162,11 @@ internal sealed class GuestHostServiceBridge
         _resolvedWritableRoots = resolvedWritableRoots is null
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(resolvedWritableRoots, StringComparer.Ordinal);
+        _resolvedAdditionalRoots = resolvedAdditionalRoots is null
+            ? ImmutableDictionary<string, IReadOnlyList<string>>.Empty
+            : new Dictionary<string, IReadOnlyList<string>>(
+                resolvedAdditionalRoots,
+                StringComparer.Ordinal);
         _extraWritableRoots = writableRoots is null ? [] : [.. writableRoots];
         _ownedGameIds = ownedGameIds ?? throw new ArgumentNullException(nameof(ownedGameIds));
         _prompt = prompt;
@@ -185,6 +196,32 @@ internal sealed class GuestHostServiceBridge
             ? new HashSet<string>(StringComparer.Ordinal)
             : declaredCapabilities.ToHashSet(StringComparer.Ordinal);
         _httpCredentials = httpCredentials is null ? [] : [.. httpCredentials.Where(item => item is not null)];
+        _launchCredentials = launchCredentials is null
+            ? []
+            : [.. launchCredentials.Where(item => item is not null)];
+        var credentialValues = new Dictionary<SecretRef, string>();
+        foreach (var binding in _launchCredentials)
+        {
+            if (string.IsNullOrEmpty(binding.Value))
+                continue;
+            if (string.IsNullOrWhiteSpace(binding.Name)
+                || string.IsNullOrWhiteSpace(binding.Usage)
+                || string.IsNullOrWhiteSpace(binding.Placeholder))
+            {
+                throw new ArgumentException(
+                    "Launch credential bindings must declare a name, usage and placeholder.",
+                    nameof(launchCredentials));
+            }
+            if (!credentialValues.TryAdd(
+                    GuestLaunchCredentialBindings.ReferenceFor(binding),
+                    binding.Value))
+            {
+                throw new ArgumentException(
+                    "Launch credential bindings must be unique per name and usage.",
+                    nameof(launchCredentials));
+            }
+        }
+        _credentialVault = new GuestCredentialVault(credentialValues);
     }
 
     private static TimeSpan ValidateHttpTimeout(TimeSpan value, string parameterName)
@@ -874,7 +911,8 @@ internal sealed class GuestHostServiceBridge
             _resolvedWritableRoots,
             _extraWritableRoots,
             _snapshotDirectory,
-            validated);
+            validated,
+            _resolvedAdditionalRoots);
         if (!result.IsAllowed || result.Process is null)
         {
             var detail = result.Refusals.IsDefaultOrEmpty
@@ -1534,7 +1572,8 @@ internal sealed class GuestHostServiceBridge
 
         var spec = ReadStrictArguments<ProcessSessionSpec>(arguments);
         var validated = ValidateProcessSessionSpec(spec);
-        var confined = ConfineProcessSession(validated);
+        var prepared = ApplyToolCredentialBindings(validated);
+        var confined = ConfineProcessSession(prepared);
         var sessions = RequireService<IProcessSessions>();
         var session = await sessions.StartAsync(confined, ct).ConfigureAwait(false);
         if (session is null
@@ -1712,6 +1751,219 @@ internal sealed class GuestHostServiceBridge
             Censor = censor,
             ScrubSensitiveEnvironment = true,
         };
+    }
+
+    private IReadOnlyList<LaunchSecretMaterial> LaunchCredentialMaterials()
+    {
+        List<LaunchSecretMaterial>? materials = null;
+        foreach (var grant in _grants.Credentials)
+        {
+            if (!string.Equals(grant.Usage, "launch", StringComparison.Ordinal))
+                continue;
+            var binding = FindCredentialBinding("launch", grant.Name);
+            if (binding is null
+                || string.IsNullOrEmpty(binding.Value)
+                || !string.Equals(binding.Placeholder, grant.Placeholder, StringComparison.Ordinal)
+                || !SandboxCredentialGrant.IsValidPlaceholder(binding.Placeholder))
+            {
+                if (grant.Optional)
+                    continue;
+                throw Refuse(
+                    "host.grant-denied",
+                    $"Launch credential grant '{BoundToken(grant.Name)}' is unavailable.");
+            }
+            materials ??= [];
+            materials.Add(new LaunchSecretMaterial(
+                HostCredentialProvider,
+                _credentialVault,
+                GuestLaunchCredentialBindings.ReferenceFor(binding),
+                binding.Placeholder!));
+        }
+        return materials ?? [];
+    }
+
+    private IReadOnlyList<LaunchSecretMaterial> MergeLaunchMaterials(
+        IReadOnlyList<LaunchSecretMaterial> hostMaterials,
+        IReadOnlyList<LaunchSecretMaterial> accountMaterials)
+    {
+        if (hostMaterials.Count == 0)
+            return accountMaterials;
+        var placeholders = new HashSet<string>(StringComparer.Ordinal);
+        var merged = new List<LaunchSecretMaterial>(
+            hostMaterials.Count + accountMaterials.Count);
+        foreach (var material in hostMaterials)
+        {
+            if (!placeholders.Add(material.Placeholder))
+            {
+                throw Refuse(
+                    "host.invalid-request",
+                    "Launch credential placeholders must be distinct.");
+            }
+            merged.Add(material);
+        }
+        foreach (var material in accountMaterials)
+        {
+            if (!placeholders.Add(material.Placeholder))
+            {
+                throw Refuse(
+                    "host.invalid-request",
+                    "Launch credential placeholders conflict with account material placeholders.");
+            }
+            merged.Add(material);
+        }
+        return merged;
+    }
+
+    private ProcessSessionSpec ApplyToolCredentialBindings(ProcessSessionSpec validated)
+    {
+        List<SandboxCredentialGrant>? toolGrants = null;
+        foreach (var grant in _grants.Credentials)
+        {
+            if (!string.Equals(grant.Usage, "tool", StringComparison.Ordinal))
+                continue;
+            toolGrants ??= [];
+            toolGrants.Add(grant);
+        }
+        if (toolGrants is null)
+            return validated;
+
+        var placeholders = new HashSet<string>(StringComparer.Ordinal);
+        var replacements = new List<KeyValuePair<string, string>>();
+        var unresolved = new List<string>();
+        foreach (var grant in toolGrants)
+        {
+            var binding = FindCredentialBinding("tool", grant.Name);
+            var available = binding is not null
+                && !string.IsNullOrEmpty(binding.Value)
+                && string.Equals(binding.Placeholder, grant.Placeholder, StringComparison.Ordinal)
+                && SandboxCredentialGrant.IsValidPlaceholder(binding.Placeholder);
+            if (!available)
+            {
+                if (!grant.Optional)
+                {
+                    throw Refuse(
+                        "host.grant-denied",
+                        $"Tool credential grant '{BoundToken(grant.Name)}' is unavailable.");
+                }
+                if (!string.IsNullOrEmpty(grant.Placeholder)
+                    && !placeholders.Add(grant.Placeholder!))
+                {
+                    throw Refuse(
+                        "host.invalid-request",
+                        "Tool credential placeholders must be distinct.");
+                }
+                if (!string.IsNullOrEmpty(grant.Placeholder))
+                    unresolved.Add(grant.Placeholder!);
+                continue;
+            }
+            if (!placeholders.Add(grant.Placeholder!))
+            {
+                throw Refuse(
+                    "host.invalid-request",
+                    "Tool credential placeholders must be distinct.");
+            }
+            replacements.Add(new KeyValuePair<string, string>(
+                grant.Placeholder!,
+                binding!.Value!));
+        }
+
+        if (replacements.Count == 0 && unresolved.Count == 0)
+            return validated;
+
+        foreach (var placeholder in unresolved)
+        {
+            if (ContainsPlaceholder(validated.Arguments, placeholder)
+                || validated.Environment.Values.Any(value =>
+                    value.Contains(placeholder, StringComparison.Ordinal)))
+            {
+                throw Refuse(
+                    "host.grant-denied",
+                    "A tool credential placeholder has no host secret.");
+            }
+        }
+
+        if (replacements.Count == 0)
+            return validated;
+
+        var ordered = replacements
+            .OrderByDescending(pair => pair.Key.Length)
+            .ToArray();
+        var arguments = new List<string>(validated.Arguments.Count);
+        foreach (var argument in validated.Arguments)
+            arguments.Add(ReplacePlaceholders(argument, ordered));
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, value) in validated.Environment)
+            environment[key] = ReplacePlaceholders(value, ordered);
+        var censor = new Dictionary<string, string>(validated.Censor, StringComparer.Ordinal);
+        foreach (var (_, value) in ordered)
+            censor[value] = "[secret]";
+        var substituted = new ProcessSessionSpec(
+            validated.Executable,
+            arguments,
+            validated.WorkingDirectory,
+            environment)
+        {
+            Censor = censor,
+            ScrubSensitiveEnvironment = validated.ScrubSensitiveEnvironment,
+        };
+        return ValidateProcessSessionSpec(substituted);
+    }
+
+    private GuestLaunchCredentialBinding? FindCredentialBinding(string usage, string? name)
+    {
+        if (name is null)
+            return null;
+        foreach (var binding in _launchCredentials)
+        {
+            if (string.Equals(binding.Usage, usage, StringComparison.Ordinal)
+                && string.Equals(binding.Name, name, StringComparison.Ordinal))
+            {
+                return binding;
+            }
+        }
+        return null;
+    }
+
+    private static bool ContainsPlaceholder(
+        IReadOnlyList<string> values,
+        string placeholder)
+    {
+        foreach (var value in values)
+        {
+            if (value.Contains(placeholder, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static string ReplacePlaceholders(
+        string template,
+        IReadOnlyList<KeyValuePair<string, string>> replacements)
+    {
+        if (replacements.Count == 0)
+            return template;
+        var result = new StringBuilder(template.Length);
+        for (var offset = 0; offset < template.Length;)
+        {
+            var replaced = false;
+            foreach (var (placeholder, value) in replacements)
+            {
+                if (placeholder.Length == 0
+                    || !template.AsSpan(offset).StartsWith(
+                        placeholder,
+                        StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                result.Append(value);
+                offset += placeholder.Length;
+                replaced = true;
+                break;
+            }
+            if (!replaced)
+                result.Append(template[offset++]);
+        }
+        return result.ToString();
     }
 
     private static string ResolveSafePath(string path)
@@ -1955,16 +2207,44 @@ internal sealed class GuestHostServiceBridge
         var roots = new List<string>();
         foreach (var (name, root) in _resolvedRoots)
         {
-            var grant = _grants.Roots.FirstOrDefault(item =>
-                string.Equals(item.Name, name, StringComparison.Ordinal));
-            if (grant is not null
-                && string.Equals(grant.Access, "read", StringComparison.Ordinal)
-                && !string.IsNullOrWhiteSpace(root))
-            {
+            if (IsReadRootGrant(name) && !string.IsNullOrWhiteSpace(root))
                 roots.Add(root);
+        }
+        foreach (var (name, paths) in _resolvedAdditionalRoots)
+        {
+            if (!IsReadRootGrant(name) || paths is null)
+                continue;
+            foreach (var root in paths)
+            {
+                if (!string.IsNullOrWhiteSpace(root))
+                    roots.Add(root);
             }
         }
         return roots;
+    }
+
+    private bool IsReadRootGrant(string name) =>
+        FindRootGrant(name) is { } grant
+        && string.Equals(grant.Access, "read", StringComparison.Ordinal);
+
+    private SandboxRootGrant? FindRootGrant(string name)
+    {
+        foreach (var grant in _grants.Roots)
+        {
+            if (string.Equals(grant.Name, name, StringComparison.Ordinal))
+                return grant;
+        }
+        return null;
+    }
+
+    [Flags]
+    private enum ResolvedRootMatch
+    {
+        None = 0,
+        Read = 1,
+        Write = 2,
+        ProcessRole = 4,
+        ExcludeGrantRoot = 8,
     }
 
     private IReadOnlyList<string> ResolvedWritableRoots()
@@ -2023,76 +2303,92 @@ internal sealed class GuestHostServiceBridge
         if (directory && !Directory.Exists(full))
             return false;
 
-        foreach (var (name, root) in _resolvedRoots)
-        {
-            var grant = _grants.Roots.FirstOrDefault(item =>
-                string.Equals(item.Name, name, StringComparison.Ordinal));
-            if (grant is null
-                || !string.Equals(grant.Access, "read", StringComparison.Ordinal)
-                || (allowedRoles is not null && !allowedRoles.Contains(grant.Role)))
-            {
-                continue;
-            }
-
-            if (!TryResolveNoSymlink(root, out var fullRoot)
-                || !Directory.Exists(fullRoot))
-            {
-                continue;
-            }
-            if (IsContainedUnder(fullRoot, full))
-                return true;
-        }
-
-        return false;
+        return IsUnderResolvedGrantRoot(full, ResolvedRootMatch.Read, allowedRoles);
     }
 
     private bool IsUnderGrantedProcessExecutableRoot(string path)
     {
         if (!TryResolveNoSymlink(path, out var full) || !File.Exists(full))
             return false;
-        foreach (var (name, root) in _resolvedRoots)
-        {
-            var grant = _grants.Roots.FirstOrDefault(item =>
-                string.Equals(item.Name, name, StringComparison.Ordinal));
-            if (grant is null
-                || grant.Role is not ("game" or "runtime")
-                || grant.Access is not ("read" or "write"))
-            {
-                continue;
-            }
-            if (!TryResolveNoSymlink(root, out var fullRoot)
-                || !Directory.Exists(fullRoot))
-            {
-                continue;
-            }
-            if (IsContainedUnder(fullRoot, full))
-                return true;
-        }
-        return IsUnderResolvedWritableRoot(full);
+        return IsUnderResolvedGrantRoot(
+                full,
+                ResolvedRootMatch.Read | ResolvedRootMatch.Write | ResolvedRootMatch.ProcessRole)
+            || IsUnderResolvedWritableRoot(full);
     }
 
     private bool IsUnderGrantedProcessWorkingRoot(string path)
     {
         if (!TryResolveNoSymlink(path, out var full) || !Directory.Exists(full))
             return false;
+        return IsUnderResolvedGrantRoot(full, ResolvedRootMatch.Read | ResolvedRootMatch.Write)
+            || IsUnderResolvedWritableRoot(full);
+    }
+
+    private bool IsUnderResolvedGrantRoot(
+        string full,
+        ResolvedRootMatch match,
+        IReadOnlyCollection<string>? allowedRoles = null)
+    {
         foreach (var (name, root) in _resolvedRoots)
         {
-            var grant = _grants.Roots.FirstOrDefault(item =>
-                string.Equals(item.Name, name, StringComparison.Ordinal));
-            if (grant is null
-                || grant.Access is not ("read" or "write"))
+            var grant = FindRootGrant(name);
+            if (MatchesResolvedRootGrant(grant, match, allowedRoles)
+                && IsUnderResolvedRoot(root, full, match))
             {
-                continue;
-            }
-            if (!TryResolveNoSymlink(root, out var fullRoot)
-                || !Directory.Exists(fullRoot))
-            {
-                continue;
-            }
-            if (IsContainedUnder(fullRoot, full))
                 return true;
+            }
         }
-        return IsUnderResolvedWritableRoot(full);
+        foreach (var (name, paths) in _resolvedAdditionalRoots)
+        {
+            var grant = FindRootGrant(name);
+            if (!MatchesResolvedRootGrant(grant, match, allowedRoles) || paths is null)
+                continue;
+            foreach (var root in paths)
+            {
+                if (IsUnderResolvedRoot(root, full, match))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool MatchesResolvedRootGrant(
+        SandboxRootGrant? grant,
+        ResolvedRootMatch match,
+        IReadOnlyCollection<string>? allowedRoles)
+    {
+        if (grant is null)
+            return false;
+        if ((match & ResolvedRootMatch.ProcessRole) != 0
+            && grant.Role is not ("game" or "runtime"))
+        {
+            return false;
+        }
+        if (allowedRoles is not null && !allowedRoles.Contains(grant.Role))
+            return false;
+        return ((match & ResolvedRootMatch.Read) != 0
+                && string.Equals(grant.Access, "read", StringComparison.Ordinal))
+            || ((match & ResolvedRootMatch.Write) != 0
+                && string.Equals(grant.Access, "write", StringComparison.Ordinal));
+    }
+
+    private static bool IsUnderResolvedRoot(
+        string? root,
+        string full,
+        ResolvedRootMatch match)
+    {
+        if (string.IsNullOrWhiteSpace(root)
+            || !TryResolveNoSymlink(root, out var fullRoot)
+            || !Directory.Exists(fullRoot))
+        {
+            return false;
+        }
+        if ((match & ResolvedRootMatch.ExcludeGrantRoot) != 0
+            && string.Equals(fullRoot, full, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        return IsContainedUnder(fullRoot, full);
     }
 
     private bool IsUnderResolvedWritableRoot(string full)
@@ -2882,8 +3178,11 @@ internal sealed class GuestHostServiceBridge
             ?? throw Refuse("host.invalid-request", "Launch request is missing.");
         ValidateLaunchRequest(request);
         RequireLaunchConsent(request, consent);
+        var materials = LaunchCredentialMaterials();
         var workflow = RequireService<ILaunchWorkflow>();
-        var result = await workflow.LaunchAsync(request, ct).ConfigureAwait(false);
+        var result = materials.Count == 0
+            ? await workflow.LaunchAsync(request, ct).ConfigureAwait(false)
+            : await workflow.LaunchAsync(request, materials, ct).ConfigureAwait(false);
         return Reply(result);
     }
 
@@ -2925,6 +3224,7 @@ internal sealed class GuestHostServiceBridge
         }
 
         RequireLaunchConsent(request, consent);
+        var launchMaterials = LaunchCredentialMaterials();
         AccountLaunchMaterialLease? lease = null;
         try
         {
@@ -2953,11 +3253,12 @@ internal sealed class GuestHostServiceBridge
                 throw Refuse("host.operation-failed", "Account material acquisition failed.");
             }
 
+            var mergedMaterials = MergeLaunchMaterials(launchMaterials, lease.Materials);
             var workflow = RequireService<ILaunchWorkflow>();
             ApplicationLaunchResult result;
             try
             {
-                result = await workflow.LaunchAsync(request, lease.Materials, ct)
+                result = await workflow.LaunchAsync(request, mergedMaterials, ct)
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -3523,50 +3824,16 @@ internal sealed class GuestHostServiceBridge
     {
         if (!TryResolveNoSymlink(path, out var full))
             return false;
-        foreach (var (name, root) in _resolvedRoots)
-        {
-            var grant = _grants.Roots.FirstOrDefault(item =>
-                string.Equals(item.Name, name, StringComparison.Ordinal));
-            if (grant is null
-                || !string.Equals(grant.Access, "write", StringComparison.Ordinal))
-            {
-                continue;
-            }
-            if (!TryResolveNoSymlink(root, out var fullRoot)
-                || !Directory.Exists(fullRoot)
-                || string.Equals(fullRoot, full, StringComparison.Ordinal)
-                || !IsContainedUnder(fullRoot, full))
-            {
-                continue;
-            }
-            return true;
-        }
-        return false;
+        return IsUnderResolvedGrantRoot(
+            full,
+            ResolvedRootMatch.Write | ResolvedRootMatch.ExcludeGrantRoot);
     }
 
     private bool IsUnderGrantedReadOrWriteRoot(string path)
     {
         if (!TryResolveNoSymlink(path, out var full))
             return false;
-        foreach (var (name, root) in _resolvedRoots)
-        {
-            var grant = _grants.Roots.FirstOrDefault(item =>
-                string.Equals(item.Name, name, StringComparison.Ordinal));
-            if (grant is null
-                || (!string.Equals(grant.Access, "read", StringComparison.Ordinal)
-                    && !string.Equals(grant.Access, "write", StringComparison.Ordinal)))
-            {
-                continue;
-            }
-            if (!TryResolveNoSymlink(root, out var fullRoot)
-                || !Directory.Exists(fullRoot)
-                || !IsContainedUnder(fullRoot, full))
-            {
-                continue;
-            }
-            return true;
-        }
-        return false;
+        return IsUnderResolvedGrantRoot(full, ResolvedRootMatch.Read | ResolvedRootMatch.Write);
     }
 
     private static string? FindDuplicateProperty(JsonElement element)

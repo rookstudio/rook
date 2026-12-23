@@ -27,6 +27,8 @@ internal sealed partial class GuestModuleSession
 {
     internal static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
+    private static readonly TimeSpan DefaultStorageBudgetCheckInterval = TimeSpan.FromSeconds(30);
+
     private readonly ISandboxModuleDispatcher _dispatcher;
     private readonly GuestHostServiceBridge _hostServices;
     private readonly ConcurrentDictionary<string, GameStatus> _statuses =
@@ -34,6 +36,8 @@ internal sealed partial class GuestModuleSession
     private readonly JsonElement _bootstrapElement;
     private readonly string _bootstrapEnvelope;
     private readonly string _trustEvidence;
+    private readonly TimeProvider _time;
+    private readonly TimeSpan _storageBudgetCheckInterval;
 
     internal GuestModuleSession(
         ModuleManifest manifest,
@@ -41,7 +45,9 @@ internal sealed partial class GuestModuleSession
         SandboxGuestModule launch,
         ISandboxModuleDispatcher dispatcher,
         string trustEvidence,
-        GuestHostServiceBridge hostServices)
+        GuestHostServiceBridge hostServices,
+        TimeProvider? time = null,
+        TimeSpan? storageBudgetCheckInterval = null)
     {
         Manifest = manifest;
         Bootstrap = bootstrap;
@@ -49,6 +55,11 @@ internal sealed partial class GuestModuleSession
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _hostServices = hostServices ?? throw new ArgumentNullException(nameof(hostServices));
         _trustEvidence = trustEvidence ?? string.Empty;
+        _time = time ?? TimeProvider.System;
+        var interval = storageBudgetCheckInterval ?? DefaultStorageBudgetCheckInterval;
+        if (interval <= TimeSpan.Zero || interval == Timeout.InfiniteTimeSpan)
+            throw new ArgumentOutOfRangeException(nameof(storageBudgetCheckInterval));
+        _storageBudgetCheckInterval = interval;
         _bootstrapElement = ParseElement(bootstrap.ToJson());
         _bootstrapEnvelope = GuestHostReplyCodec.Serialize(
             new GuestHostCallReply(true, _bootstrapElement));
@@ -474,14 +485,7 @@ internal sealed partial class GuestModuleSession
             {
                 continue;
             }
-            if (!Launch.ResolvedRoots.TryGetValue(grant.Name, out var root)
-                || string.IsNullOrWhiteSpace(root)
-                || !TryResolveNoSymlink(root))
-            {
-                continue;
-            }
-            var fullRoot = Path.GetFullPath(root);
-            if (Directory.Exists(fullRoot) && IsContainedUnder(fullRoot, full))
+            if (IsUnderResolvedGrantRootPath(grant.Name, full))
                 return;
         }
 
@@ -501,6 +505,33 @@ internal sealed partial class GuestModuleSession
         throw new GuestModuleFailure(
             "guest.invalid-result",
             $"The guest {label} path is outside the module's granted roots.");
+    }
+
+    private bool IsUnderResolvedGrantRootPath(string grantName, string full)
+    {
+        if (Launch.ResolvedRoots.TryGetValue(grantName, out var root)
+            && IsUnderResolvedRoot(root, full))
+        {
+            return true;
+        }
+        if (Launch.ResolvedAdditionalRoots.TryGetValue(grantName, out var additional)
+            && additional is not null)
+        {
+            foreach (var additionalRoot in additional)
+            {
+                if (IsUnderResolvedRoot(additionalRoot, full))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsUnderResolvedRoot(string? root, string full)
+    {
+        if (string.IsNullOrWhiteSpace(root) || !TryResolveNoSymlink(root))
+            return false;
+        var fullRoot = Path.GetFullPath(root);
+        return Directory.Exists(fullRoot) && IsContainedUnder(fullRoot, full);
     }
 
     internal static bool IsContainedUnder(string root, string path)
@@ -1123,8 +1154,7 @@ internal sealed partial class GuestModuleSession
             roots.Add(root);
         foreach (var (name, root) in Launch.ResolvedRoots)
         {
-            var grant = Launch.Grants.Roots.FirstOrDefault(item =>
-                string.Equals(item.Name, name, StringComparison.Ordinal));
+            var grant = FindLaunchGrant(name);
             if (grant is null
                 || grant.Role is not ("game" or "runtime")
                 || grant.Access is not ("read" or "write"))
@@ -1132,6 +1162,20 @@ internal sealed partial class GuestModuleSession
                 continue;
             }
             roots.Add(root);
+        }
+        foreach (var (name, paths) in Launch.ResolvedAdditionalRoots)
+        {
+            if (paths is null)
+                continue;
+            var grant = FindLaunchGrant(name);
+            if (grant is null
+                || grant.Role is not ("game" or "runtime")
+                || grant.Access is not ("read" or "write"))
+            {
+                continue;
+            }
+            foreach (var root in paths)
+                roots.Add(root);
         }
         return roots;
     }
@@ -1145,8 +1189,7 @@ internal sealed partial class GuestModuleSession
             roots.Add(root);
         foreach (var (name, root) in Launch.ResolvedRoots)
         {
-            var grant = Launch.Grants.Roots.FirstOrDefault(item =>
-                string.Equals(item.Name, name, StringComparison.Ordinal));
+            var grant = FindLaunchGrant(name);
             if (grant is null)
                 continue;
             if (string.Equals(grant.Access, "write", StringComparison.Ordinal)
@@ -1155,7 +1198,33 @@ internal sealed partial class GuestModuleSession
                 roots.Add(root);
             }
         }
+        foreach (var (name, paths) in Launch.ResolvedAdditionalRoots)
+        {
+            if (paths is null)
+                continue;
+            var grant = FindLaunchGrant(name);
+            if (grant is null)
+                continue;
+            if (!string.Equals(grant.Access, "write", StringComparison.Ordinal)
+                && !(includeRead
+                    && string.Equals(grant.Access, "read", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+            foreach (var root in paths)
+                roots.Add(root);
+        }
         return roots;
+    }
+
+    private SandboxRootGrant? FindLaunchGrant(string name)
+    {
+        foreach (var grant in Launch.Grants.Roots)
+        {
+            if (string.Equals(grant.Name, name, StringComparison.Ordinal))
+                return grant;
+        }
+        return null;
     }
 
     private static bool IsUnderAnyGrantedRoot(string path, IReadOnlyList<string> roots)
@@ -1911,35 +1980,75 @@ internal sealed partial class GuestModuleSession
         GuestShareStaging? shareStaging = null)
     {
         EnsureStorageBudget();
-        var hostCalls = new GuestHostCalls(this, invocationSpec, consent, shareStaging);
+        using var dispatchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var budgetWatch = new StorageBudgetWatch();
+        var hostCalls = new GuestHostCalls(
+            this,
+            invocationSpec,
+            consent,
+            shareStaging,
+            budgetWatch,
+            dispatchCts);
         var request = new SandboxModuleDispatchRequest(ModuleId, operation)
         {
             Guest = Launch,
             HostCallHandler = hostCalls.HandleAsync,
         };
-        SandboxModuleDispatchResult result;
+        // The host-side watchdog and host-call boundary rechecks observe declared state/cache
+        // budgets during a dispatch. They are accounting checks, not an OS filesystem quota.
+        using var watchdogStop = new CancellationTokenSource();
+        Task? watchdog = null;
+        if (Launch.Grants.State.Count > 0 || Launch.Grants.Cache.Count > 0)
+            watchdog = WatchStorageBudgetAsync(budgetWatch, dispatchCts, watchdogStop.Token);
+
+        SandboxModuleDispatchResult? result = null;
+        GuestModuleFailure? dispatchFailure = null;
         try
         {
-            result = await _dispatcher.DispatchAsync(request, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            EnsureStorageBudget();
-            throw new GuestModuleFailure(
-                "sandbox.unavailable",
-                $"The guest module worker could not be dispatched: {exception.Message}");
+            try
+            {
+                result = await _dispatcher.DispatchAsync(request, dispatchCts.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                dispatchFailure = new GuestModuleFailure(
+                    "sandbox.unavailable",
+                    $"The guest module worker could not be dispatched: {exception.Message}");
+            }
         }
         finally
         {
+            watchdogStop.Cancel();
+            if (watchdog is not null)
+            {
+                try
+                {
+                    await watchdog.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
             // Each dispatch is a fresh confined worker; any response streams it abandoned must
             // be closed before the worker's host-call scope goes away.
             _hostServices.CloseHttpContinuations();
         }
         EnsureStorageBudget();
+        if (budgetWatch.Failure is { } budgetFailure)
+            throw budgetFailure;
+        if (dispatchFailure is not null)
+            throw dispatchFailure;
+        if (result is null)
+        {
+            throw new GuestModuleFailure(
+                "sandbox.unavailable",
+                "The guest module worker returned no dispatch result.");
+        }
         if (!result.Succeeded)
         {
             throw new GuestModuleFailure(
@@ -1950,6 +2059,53 @@ internal sealed partial class GuestModuleSession
             ?? throw new GuestModuleFailure(
                 "sandbox.invalid-result",
                 "The sandboxed guest module returned no result value.");
+    }
+
+    private async Task WatchStorageBudgetAsync(
+        StorageBudgetWatch watch,
+        CancellationTokenSource dispatchCts,
+        CancellationToken stopToken)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(_storageBudgetCheckInterval, _time);
+            while (await timer.WaitForNextTickAsync(stopToken).ConfigureAwait(false))
+            {
+                if (watch.Failure is not null)
+                    return;
+                try
+                {
+                    EnsureStorageBudget();
+                }
+                catch (GuestModuleFailure failure)
+                {
+                    watch.RecordFailure(failure);
+                    dispatchCts.Cancel();
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private void RecheckStorageBudget(
+        StorageBudgetWatch watch,
+        CancellationTokenSource dispatchCts,
+        CancellationToken ct)
+    {
+        try
+        {
+            EnsureStorageBudget();
+        }
+        catch (GuestModuleFailure failure)
+        {
+            watch.RecordFailure(failure);
+            dispatchCts.Cancel();
+            ct.ThrowIfCancellationRequested();
+            throw;
+        }
     }
 
     private void EnsureStorageBudget()
@@ -2079,22 +2235,46 @@ internal sealed partial class GuestModuleSession
         }
     }
 
+    private sealed class StorageBudgetWatch
+    {
+        private GuestModuleFailure? _failure;
+
+        internal GuestModuleFailure? Failure => Volatile.Read(ref _failure);
+
+        internal void RecordFailure(GuestModuleFailure failure) =>
+            Interlocked.CompareExchange(ref _failure, failure, null);
+    }
+
     private sealed class GuestHostCalls(
         GuestModuleSession session,
         JsonElement invocationSpec,
         GuestDispatchConsent? consent,
-        GuestShareStaging? shareStaging)
+        GuestShareStaging? shareStaging,
+        StorageBudgetWatch budgetWatch,
+        CancellationTokenSource dispatchCts)
     {
         private readonly string _invocationEnvelope = GuestHostReplyCodec.Serialize(
             new GuestHostCallReply(true, invocationSpec.Clone()));
         private int _bootstrapServed;
         private int _invokeServed;
 
-        internal Task<SandboxHostCallOutcome> HandleAsync(
+        internal async Task<SandboxHostCallOutcome> HandleAsync(
             SandboxHostCallRequest request,
             CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
+            session.RecheckStorageBudget(budgetWatch, dispatchCts, ct);
+            ct.ThrowIfCancellationRequested();
+            var outcome = await HandleCoreAsync(request, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            session.RecheckStorageBudget(budgetWatch, dispatchCts, ct);
+            return outcome;
+        }
+
+        private Task<SandboxHostCallOutcome> HandleCoreAsync(
+            SandboxHostCallRequest request,
+            CancellationToken ct)
+        {
             switch (request.Operation)
             {
                 case "guest.bootstrap":

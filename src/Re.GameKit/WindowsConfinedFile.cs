@@ -55,9 +55,13 @@ internal static class WindowsConfinedFile
     private const int FileRenameInformation = 10;
     private const int FileDispositionInfo = 4;
     private const int FileAttributeTagInfo = 9;
+    private const int FileDirectoryInformation = 1;
     private const uint FsctlSetReparsePoint = 0x000900A4;
     private const uint IoReparseTagSymlink = 0xA000000C;
+    private const uint IoReparseTagMountPoint = 0xA0000003;
     private const uint SymlinkFlagRelative = 1;
+    private const uint StatusNoMoreFiles = 0x80000006;
+    private const int ErrorNotSameDevice = 17;
 
     private const int ErrorFileNotFound = 2;
     private const int ErrorPathNotFound = 3;
@@ -275,6 +279,223 @@ internal static class WindowsConfinedFile
             or PathSafetyException)
         {
             // Best effort: the original commit failure is the actionable diagnostic.
+        }
+    }
+
+    internal static bool DeleteFileOrLink(string root, string relative)
+    {
+        using var parent = OpenParent(root, ParentRelative(relative), create: false);
+        if (parent is null)
+            return false;
+        return DeleteFileOrLinkChild(parent, FileName(relative));
+    }
+
+    internal static bool DeleteDirectory(string root, string relative, bool recursive)
+    {
+        using var parent = OpenParent(root, ParentRelative(relative), create: false);
+        if (parent is null)
+            return false;
+        var name = FileName(relative);
+        var label = Path.Combine(root, relative);
+        var handle = NtCreate(
+            parent,
+            name,
+            DirectoryAccess,
+            FileOpen,
+            FileDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert
+                | FileOpenForBackupIntent,
+            FileAttributeDirectory,
+            out var status);
+        if (handle is null)
+        {
+            if (IsMissing(status))
+                return false;
+            if (!IsDirectoryError(status))
+                throw Error($"cannot delete '{label}'", status);
+            using var file = NtCreate(
+                parent,
+                name,
+                DeleteAccess | FileReadAttributes | Synchronize,
+                FileOpen,
+                FileNonDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert,
+                0,
+                out status);
+            if (file is null)
+            {
+                if (IsMissing(status))
+                    return false;
+                throw Error($"cannot delete '{label}'", status);
+            }
+            if ((GetInfo(file).Attributes & FileAttributeReparsePoint) == 0)
+                throw new IOException($"'{label}' is not a directory.");
+            if (!TryMarkDelete(file))
+            {
+                throw new IOException(
+                    $"cannot delete '{label}'",
+                    new Win32Exception(Marshal.GetLastWin32Error()));
+            }
+            return true;
+        }
+        try
+        {
+            var attributes = GetInfo(handle).Attributes;
+            if ((attributes & FileAttributeReparsePoint) != 0)
+            {
+                if (!TryMarkDelete(handle))
+                {
+                    throw new IOException(
+                        $"cannot delete '{label}'",
+                        new Win32Exception(Marshal.GetLastWin32Error()));
+                }
+                return true;
+            }
+            if (recursive)
+                DeleteDirectoryContents(handle, label);
+            else if (HasDirectoryEntries(handle, label))
+                throw new IOException($"'{label}' is not empty.");
+            if (!TryMarkDelete(handle))
+            {
+                throw new IOException(
+                    $"cannot delete '{label}'",
+                    new Win32Exception(Marshal.GetLastWin32Error()));
+            }
+            return true;
+        }
+        finally
+        {
+            handle.Dispose();
+        }
+    }
+
+    internal static void Move(
+        string sourceRoot,
+        string sourceRelative,
+        string destinationRoot,
+        string destinationRelative,
+        bool directory,
+        bool replace)
+    {
+        using var sourceParent = OpenParent(
+            sourceRoot, ParentRelative(sourceRelative), create: false);
+        var sourceLabel = Path.Combine(sourceRoot, sourceRelative);
+        if (sourceParent is null)
+            throw new FileNotFoundException($"Source '{sourceLabel}' does not exist.", sourceLabel);
+        using var destinationParent = OpenParent(
+            destinationRoot, ParentRelative(destinationRelative), create: true)
+            ?? throw new IOException(
+                $"Cannot open the parent directory of '{Path.Combine(destinationRoot, destinationRelative)}'.");
+        var sourceName = FileName(sourceRelative);
+        var destinationName = FileName(destinationRelative);
+        var destinationLabel = Path.Combine(destinationRoot, destinationRelative);
+        var handle = NtCreate(
+            sourceParent,
+            sourceName,
+            directory
+                ? DirectoryAccess
+                : DeleteAccess | 0x00000001 | FileReadAttributes | Synchronize,
+            FileOpen,
+            directory
+                ? FileDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert
+                    | FileOpenForBackupIntent
+                : FileNonDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert,
+            directory ? FileAttributeDirectory : 0,
+            out var status);
+        if (handle is null)
+        {
+            if (IsMissing(status))
+                throw new FileNotFoundException($"Source '{sourceLabel}' does not exist.", sourceLabel);
+            throw Error($"cannot open '{sourceLabel}'", status);
+        }
+        try
+        {
+            var attributes = GetInfo(handle).Attributes;
+            if (directory && (attributes & FileAttributeDirectory) == 0)
+                throw new IOException($"'{sourceLabel}' is not a directory.");
+            if (!directory && (attributes & FileAttributeDirectory) != 0)
+                throw new IOException($"'{sourceLabel}' is a directory.");
+            try
+            {
+                Rename(handle, destinationParent, destinationName, replace, destinationLabel);
+            }
+            catch (IOException exception) when (!directory && IsCrossVolume(exception))
+            {
+                MoveFileCrossVolume(
+                    handle,
+                    destinationParent,
+                    destinationName,
+                    replace,
+                    destinationRoot,
+                    destinationRelative,
+                    destinationLabel);
+            }
+        }
+        finally
+        {
+            handle.Dispose();
+        }
+    }
+
+    internal static void CreateLink(
+        string root,
+        string relative,
+        string target,
+        bool directory)
+    {
+        using var parent = RequireParent(root, relative);
+        var name = FileName(relative);
+        var label = Path.Combine(root, relative);
+        RemoveReplaceableChild(parent, name, label);
+        var temporary = TemporaryName();
+        if (directory)
+        {
+            var handle = NtCreate(
+                parent,
+                temporary,
+                DirectoryAccess,
+                FileCreate,
+                FileDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert,
+                FileAttributeDirectory,
+                out var status);
+            if (handle is null)
+                throw Error($"cannot create directory link '{label}'", status);
+            var published = false;
+            try
+            {
+                SetJunction(handle, target, root, relative);
+                Rename(handle, parent, name, replace: false, label);
+                published = true;
+            }
+            finally
+            {
+                if (!published)
+                    TryMarkDelete(handle);
+                handle.Dispose();
+                if (!published)
+                    TryDeleteChild(parent, temporary);
+            }
+            return;
+        }
+
+        var fileHandle = CreateNewFile(parent, temporary, root, relative);
+        var filePublished = false;
+        try
+        {
+            SetSymlink(
+                fileHandle,
+                target,
+                root,
+                relative,
+                relativeTarget: !Path.IsPathRooted(target));
+            Rename(fileHandle, parent, name, replace: false, label);
+            filePublished = true;
+        }
+        finally
+        {
+            if (!filePublished)
+                TryMarkDelete(fileHandle);
+            fileHandle.Dispose();
+            if (!filePublished)
+                TryDeleteChild(parent, temporary);
         }
     }
 
@@ -576,6 +797,293 @@ internal static class WindowsConfinedFile
         }
     }
 
+    private static bool DeleteFileOrLinkChild(SafeFileHandle parent, string name)
+    {
+        var handle = NtCreate(
+            parent,
+            name,
+            DeleteAccess | FileReadAttributes | Synchronize,
+            FileOpen,
+            FileNonDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert,
+            0,
+            out var status);
+        if (handle is null)
+        {
+            if (IsMissing(status))
+                return false;
+            if (!IsDirectoryError(status))
+                throw Error($"cannot delete '{name}'", status);
+            handle = NtCreate(
+                parent,
+                name,
+                DeleteAccess | FileReadAttributes | FileListDirectory | Synchronize,
+                FileOpen,
+                FileDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert
+                    | FileOpenForBackupIntent,
+                FileAttributeDirectory,
+                out status);
+            if (handle is null)
+            {
+                if (IsMissing(status))
+                    return false;
+                throw Error($"cannot delete '{name}'", status);
+            }
+            if ((GetInfo(handle).Attributes & FileAttributeReparsePoint) == 0)
+            {
+                handle.Dispose();
+                throw new IOException($"'{name}' is a directory.");
+            }
+        }
+        try
+        {
+            if (!TryMarkDelete(handle))
+            {
+                throw new IOException(
+                    $"cannot delete '{name}'",
+                    new Win32Exception(Marshal.GetLastWin32Error()));
+            }
+            return true;
+        }
+        finally
+        {
+            handle.Dispose();
+        }
+    }
+
+    private static void RemoveReplaceableChild(SafeFileHandle parent, string name, string label)
+    {
+        var handle = NtCreate(
+            parent,
+            name,
+            DeleteAccess | FileReadAttributes | Synchronize,
+            FileOpen,
+            FileNonDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert,
+            0,
+            out var status);
+        if (handle is null)
+        {
+            if (IsMissing(status))
+                return;
+            if (!IsDirectoryError(status))
+                throw Error($"cannot replace '{label}'", status);
+            handle = NtCreate(
+                parent,
+                name,
+                DeleteAccess | FileReadAttributes | FileListDirectory | Synchronize,
+                FileOpen,
+                FileDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert
+                    | FileOpenForBackupIntent,
+                FileAttributeDirectory,
+                out status);
+            if (handle is null)
+            {
+                if (IsMissing(status))
+                    return;
+                throw Error($"cannot replace '{label}'", status);
+            }
+            if ((GetInfo(handle).Attributes & FileAttributeReparsePoint) == 0)
+            {
+                handle.Dispose();
+                throw new IOException($"'{label}' is a directory.");
+            }
+        }
+        try
+        {
+            if (!TryMarkDelete(handle))
+            {
+                throw new IOException(
+                    $"cannot replace '{label}'",
+                    new Win32Exception(Marshal.GetLastWin32Error()));
+            }
+        }
+        finally
+        {
+            handle.Dispose();
+        }
+    }
+
+    private static void DeleteDirectoryContents(SafeFileHandle directory, string label)
+    {
+        foreach (var entry in QueryDirectory(directory, label))
+        {
+            var name = entry.Name;
+            if (string.IsNullOrEmpty(name) || name is "." or "..")
+                continue;
+            var realDirectory = (entry.Attributes & FileAttributeDirectory) != 0
+                && (entry.Attributes & FileAttributeReparsePoint) == 0;
+            if (!realDirectory)
+            {
+                _ = DeleteFileOrLinkChild(directory, name);
+                continue;
+            }
+            using var child = NtCreate(
+                directory,
+                name,
+                DirectoryAccess,
+                FileOpen,
+                FileDirectoryFile | FileOpenReparsePoint | FileSynchronousIoNonAlert
+                    | FileOpenForBackupIntent,
+                FileAttributeDirectory,
+                out var status);
+            if (child is null)
+            {
+                if (IsMissing(status))
+                    continue;
+                throw Error($"cannot delete '{label}/{name}'", status);
+            }
+            var attributes = GetInfo(child).Attributes;
+            if ((attributes & FileAttributeReparsePoint) != 0
+                || (attributes & FileAttributeDirectory) == 0)
+            {
+                if (!TryMarkDelete(child))
+                {
+                    throw new IOException(
+                        $"cannot delete '{label}/{name}'",
+                        new Win32Exception(Marshal.GetLastWin32Error()));
+                }
+                continue;
+            }
+            DeleteDirectoryContents(child, label + "/" + name);
+            if (!TryMarkDelete(child))
+            {
+                throw new IOException(
+                    $"cannot delete '{label}/{name}'",
+                    new Win32Exception(Marshal.GetLastWin32Error()));
+            }
+        }
+    }
+
+    private static bool HasDirectoryEntries(SafeFileHandle directory, string label)
+    {
+        foreach (var entry in QueryDirectory(directory, label))
+        {
+            if (!string.IsNullOrEmpty(entry.Name) && entry.Name is not "." and not "..")
+                return true;
+        }
+        return false;
+    }
+
+    private readonly record struct DirectoryEntry(string Name, uint Attributes);
+
+    private static List<DirectoryEntry> QueryDirectory(
+        SafeFileHandle directory,
+        string label)
+    {
+        const int bufferSize = 64 * 1024;
+        var entries = new List<DirectoryEntry>();
+        var buffer = Marshal.AllocHGlobal(bufferSize);
+        try
+        {
+            byte restart = 1;
+            while (true)
+            {
+                var status = NtQueryDirectoryFile(
+                    directory.DangerousGetHandle(),
+                    IntPtr.Zero,
+                    IntPtr.Zero,
+                    IntPtr.Zero,
+                    out _,
+                    buffer,
+                    bufferSize,
+                    FileDirectoryInformation,
+                    0,
+                    IntPtr.Zero,
+                    restart);
+                restart = 0;
+                var code = unchecked((uint)status);
+                if (code == StatusNoMoreFiles)
+                    break;
+                if (status < 0)
+                {
+                    if (IsMissing(status))
+                        break;
+                    throw Error($"cannot enumerate '{label}'", status);
+                }
+                var offset = 0;
+                while (true)
+                {
+                    var next = Marshal.ReadInt32(buffer, offset);
+                    var attributes = unchecked((uint)Marshal.ReadInt32(buffer, offset + 56));
+                    var nameLength = Marshal.ReadInt32(buffer, offset + 60);
+                    var name = nameLength > 0
+                        ? Marshal.PtrToStringUni(
+                            IntPtr.Add(buffer, offset + 64),
+                            nameLength / 2) ?? string.Empty
+                        : string.Empty;
+                    entries.Add(new DirectoryEntry(name, attributes));
+                    if (next == 0)
+                        break;
+                    offset += next;
+                }
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+        return entries;
+    }
+
+    private static bool IsCrossVolume(IOException exception) =>
+        exception.InnerException is Win32Exception
+        {
+            NativeErrorCode: ErrorNotSameDevice,
+        };
+
+    private static void MoveFileCrossVolume(
+        SafeFileHandle source,
+        SafeFileHandle destinationParent,
+        string destinationName,
+        bool replace,
+        string destinationRoot,
+        string destinationRelative,
+        string destinationLabel)
+    {
+        var temporary = TemporaryName();
+        var handle = CreateNewFile(destinationParent, temporary, destinationRoot, destinationRelative);
+        var published = false;
+        try
+        {
+            var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+            try
+            {
+                long offset = 0;
+                while (true)
+                {
+                    var read = RandomAccess.Read(
+                        source,
+                        buffer.AsSpan(0, buffer.Length),
+                        offset);
+                    if (read == 0)
+                        break;
+                    RandomAccess.Write(handle, buffer.AsSpan(0, read), offset);
+                    offset += read;
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+            Flush(handle, destinationRoot, destinationRelative);
+            Rename(handle, destinationParent, destinationName, replace, destinationLabel);
+            published = true;
+        }
+        finally
+        {
+            if (!published)
+                TryMarkDelete(handle);
+            handle.Dispose();
+            if (!published)
+                TryDeleteChild(destinationParent, temporary);
+        }
+        if (!TryMarkDelete(source))
+        {
+            throw new IOException(
+                $"cannot remove moved source for '{destinationLabel}'",
+                new Win32Exception(Marshal.GetLastWin32Error()));
+        }
+    }
+
     private static void Rename(
         SafeFileHandle source,
         SafeFileHandle parent,
@@ -632,12 +1140,34 @@ internal static class WindowsConfinedFile
         SafeFileHandle handle,
         string target,
         string root,
-        string relative)
+        string relative) =>
+        SetSymlink(handle, target, root, relative, relativeTarget: true);
+
+    private static void SetSymlink(
+        SafeFileHandle handle,
+        string target,
+        string root,
+        string relative,
+        bool relativeTarget)
     {
-        var text = target.Replace('/', '\\');
-        var pathBytes = Encoding.Unicode.GetBytes(text);
-        var pathLength = checked(pathBytes.Length * 2 + 4);
-        var reparseDataLength = checked(12 + pathLength);
+        string substituteName;
+        string printName;
+        if (relativeTarget)
+        {
+            var text = target.Replace('/', '\\');
+            substituteName = text;
+            printName = text;
+        }
+        else
+        {
+            var full = Path.GetFullPath(target);
+            substituteName = NtPath(full);
+            printName = full;
+        }
+        var substituteBytes = Encoding.Unicode.GetBytes(substituteName);
+        var printBytes = Encoding.Unicode.GetBytes(printName);
+        var pathBufferLength = checked(substituteBytes.Length + 2 + printBytes.Length + 2);
+        var reparseDataLength = checked(12 + pathBufferLength);
         if (reparseDataLength > ushort.MaxValue)
         {
             throw new PathSafetyException(
@@ -651,41 +1181,110 @@ internal static class WindowsConfinedFile
             Marshal.WriteInt16(buffer, 4, checked((short)reparseDataLength));
             Marshal.WriteInt16(buffer, 6, 0);
             Marshal.WriteInt16(buffer, 8, 0);
-            Marshal.WriteInt16(buffer, 10, checked((short)pathBytes.Length));
-            Marshal.WriteInt16(buffer, 12, checked((short)(pathBytes.Length + 2)));
-            Marshal.WriteInt16(buffer, 14, checked((short)pathBytes.Length));
-            Marshal.WriteInt32(buffer, 16, unchecked((int)SymlinkFlagRelative));
+            Marshal.WriteInt16(buffer, 10, checked((short)substituteBytes.Length));
+            Marshal.WriteInt16(buffer, 12, checked((short)(substituteBytes.Length + 2)));
+            Marshal.WriteInt16(buffer, 14, checked((short)printBytes.Length));
+            Marshal.WriteInt32(buffer, 16, relativeTarget ? unchecked((int)SymlinkFlagRelative) : 0);
             var pathStart = IntPtr.Add(buffer, 20);
-            Marshal.Copy(pathBytes, 0, pathStart, pathBytes.Length);
-            Marshal.WriteInt16(pathStart, pathBytes.Length, 0);
+            Marshal.Copy(substituteBytes, 0, pathStart, substituteBytes.Length);
+            Marshal.WriteInt16(pathStart, substituteBytes.Length, 0);
             Marshal.Copy(
-                pathBytes,
+                printBytes,
                 0,
-                IntPtr.Add(pathStart, pathBytes.Length + 2),
-                pathBytes.Length);
+                IntPtr.Add(pathStart, substituteBytes.Length + 2),
+                printBytes.Length);
             Marshal.WriteInt16(
-                pathStart,
-                pathBytes.Length + 2 + pathBytes.Length,
+                IntPtr.Add(pathStart, substituteBytes.Length + 2 + printBytes.Length),
                 0);
-            if (!DeviceIoControl(
-                handle,
-                FsctlSetReparsePoint,
-                buffer,
-                (uint)total,
-                IntPtr.Zero,
-                0,
-                out _,
-                IntPtr.Zero))
-            {
-                throw new IOException(
-                    $"cannot create symbolic link '{Path.Combine(root, relative)}'",
-                    new Win32Exception(Marshal.GetLastWin32Error()));
-            }
+            SetReparse(handle, buffer, (uint)total, root, relative);
         }
         finally
         {
             Marshal.FreeHGlobal(buffer);
         }
+    }
+
+    private static void SetJunction(
+        SafeFileHandle handle,
+        string target,
+        string root,
+        string relative)
+    {
+        var link = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        var full = Path.IsPathRooted(target)
+            ? Path.GetFullPath(target)
+            : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(link)!, target));
+        var substituteName = NtPath(full);
+        var printName = full;
+        var substituteBytes = Encoding.Unicode.GetBytes(substituteName);
+        var printBytes = Encoding.Unicode.GetBytes(printName);
+        var pathBufferLength = checked(substituteBytes.Length + 2 + printBytes.Length + 2);
+        var reparseDataLength = checked(8 + pathBufferLength);
+        if (reparseDataLength > ushort.MaxValue)
+        {
+            throw new PathSafetyException(
+                $"Directory link '{relative}' has a target that is too long.");
+        }
+        var total = checked(8 + reparseDataLength);
+        var buffer = Marshal.AllocHGlobal(total);
+        try
+        {
+            Marshal.WriteInt32(buffer, 0, unchecked((int)IoReparseTagMountPoint));
+            Marshal.WriteInt16(buffer, 4, checked((short)reparseDataLength));
+            Marshal.WriteInt16(buffer, 6, 0);
+            Marshal.WriteInt16(buffer, 8, 0);
+            Marshal.WriteInt16(buffer, 10, checked((short)substituteBytes.Length));
+            Marshal.WriteInt16(buffer, 12, checked((short)(substituteBytes.Length + 2)));
+            Marshal.WriteInt16(buffer, 14, checked((short)printBytes.Length));
+            var pathStart = IntPtr.Add(buffer, 16);
+            Marshal.Copy(substituteBytes, 0, pathStart, substituteBytes.Length);
+            Marshal.WriteInt16(pathStart, substituteBytes.Length, 0);
+            Marshal.Copy(
+                printBytes,
+                0,
+                IntPtr.Add(pathStart, substituteBytes.Length + 2),
+                printBytes.Length);
+            Marshal.WriteInt16(
+                IntPtr.Add(pathStart, substituteBytes.Length + 2 + printBytes.Length),
+                0);
+            SetReparse(handle, buffer, (uint)total, root, relative);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    private static void SetReparse(
+        SafeFileHandle handle,
+        IntPtr buffer,
+        uint size,
+        string root,
+        string relative)
+    {
+        if (!DeviceIoControl(
+            handle,
+            FsctlSetReparsePoint,
+            buffer,
+            size,
+            IntPtr.Zero,
+            0,
+            out _,
+            IntPtr.Zero))
+        {
+            throw new IOException(
+                $"cannot create link '{Path.Combine(root, relative)}'",
+                new Win32Exception(Marshal.GetLastWin32Error()));
+        }
+    }
+
+    private static string NtPath(string fullPath)
+    {
+        if (fullPath.StartsWith(@"\??\", StringComparison.Ordinal))
+            return fullPath;
+        if (fullPath.StartsWith(@"\\", StringComparison.Ordinal))
+            return @"\??\UNC\" + fullPath[2..];
+        return @"\??\" + fullPath;
     }
 
     private static bool TryMarkDelete(SafeFileHandle handle)
@@ -862,6 +1461,20 @@ internal static class WindowsConfinedFile
 
     [DllImport("ntdll.dll", ExactSpelling = true)]
     private static extern uint RtlNtStatusToDosError(int status);
+
+    [DllImport("ntdll.dll", ExactSpelling = true)]
+    private static extern int NtQueryDirectoryFile(
+        IntPtr fileHandle,
+        IntPtr eventHandle,
+        IntPtr apcRoutine,
+        IntPtr apcContext,
+        out IoStatusBlock ioStatusBlock,
+        IntPtr fileInformation,
+        uint length,
+        int fileInformationClass,
+        byte returnSingleEntry,
+        IntPtr fileName,
+        byte restartScan);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFileW(

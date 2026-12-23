@@ -423,6 +423,110 @@ public sealed class GuestHostServiceBridgeTests
     }
 
     [Fact]
+    public async Task AdditionalResolvedRootsAuthorizeReadAndWriteHostPaths()
+    {
+        var root = Directory.CreateTempSubdirectory("rook-guest-additional-").FullName;
+        try
+        {
+            var readPrimary = Directory.CreateDirectory(
+                Path.Combine(root, "read-primary")).FullName;
+            var readAdditional = Directory.CreateDirectory(
+                Path.Combine(root, "read-additional")).FullName;
+            var writePrimary = Directory.CreateDirectory(
+                Path.Combine(root, "write-primary")).FullName;
+            var writeAdditional = Directory.CreateDirectory(
+                Path.Combine(root, "write-additional")).FullName;
+            var writable = Directory.CreateDirectory(
+                Path.Combine(root, "module-writable")).FullName;
+            var java = Path.Combine(readAdditional, "java");
+            File.WriteAllBytes(java, [1]);
+            var source = Path.Combine(readAdditional, "input.txt");
+            File.WriteAllText(source, "selected");
+            var archivePath = Path.Combine(readAdditional, "overrides.zip");
+            File.WriteAllBytes(archivePath, [1]);
+            var writeTarget = Path.Combine(writeAdditional, "content.bin");
+            var promise = "sha256:" + new string('a', 64);
+            var probe = new FakeJavaProbe();
+            var services = new ModuleServices();
+            services.Provide<IJavaRuntimeProbe>(probe);
+            var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["runtime"] = readPrimary,
+                ["archive"] = readPrimary,
+                ["stage"] = writePrimary,
+            };
+            var resolvedWritableRoots = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["writes"] = writable,
+            };
+            var resolvedAdditionalRoots = new Dictionary<string, IReadOnlyList<string>>(
+                StringComparer.Ordinal)
+            {
+                ["runtime"] = [readAdditional],
+                ["archive"] = [readAdditional],
+                ["stage"] = [writeAdditional],
+            };
+            var bridge = CreateBridge(
+                services,
+                grantsJson: """
+                    {"schemaVersion":1,
+                     "state":[{"name":"writes","maxBytes":1048576}],
+                     "roots":[
+                       {"name":"runtime","role":"runtime","access":"read"},
+                       {"name":"archive","role":"content-store","access":"read"},
+                       {"name":"stage","role":"instance","access":"write"}
+                     ]}
+                    """,
+                ownedGames: ["eco:test"],
+                resolvedRoots: resolvedRoots,
+                resolvedWritableRoots: resolvedWritableRoots,
+                resolvedAdditionalRoots: resolvedAdditionalRoots);
+
+            var javaOutcome = await Call(
+                bridge,
+                "java.inspect",
+                JsonSerializer.Serialize(new { executable = java, minimumMajor = 17 }));
+            javaOutcome.Succeeded.Should().BeTrue(javaOutcome.Message);
+            probe.LastExecutable.Should().Be(Path.GetFullPath(java));
+
+            var staged = await Call(
+                bridge,
+                "selected-file.stage-input",
+                JsonSerializer.Serialize(new { sourcePath = source, destinationRoot = writable }));
+            staged.Succeeded.Should().BeTrue(staged.Message);
+
+            var step = new PlannedStep(
+                new StepEnvelope(
+                    new StepId("override:content"),
+                    [
+                        new("file", "managed/content.bin", Write: false, ExactBytes: 1),
+                        new("fs", writeTarget, Write: true),
+                    ],
+                    Reversibility.Compensable,
+                    Interruptible: true,
+                    new Payload("test.overrides/write@1", ReadOnlyMemory<byte>.Empty)),
+                new Dictionary<string, string> { [writeTarget] = promise });
+            var reconciliation = await Call(
+                bridge,
+                "reconciliation.stage-overrides",
+                JsonSerializer.Serialize(
+                    new
+                    {
+                        target = new ReconciliationTarget("eco:test"),
+                        archivePath,
+                        steps = new[] { step },
+                    },
+                    GuestModuleSession.JsonOptions));
+            reconciliation.Succeeded.Should().BeFalse();
+            reconciliation.Code.Should().Be("host.service-unavailable");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ReconciliationStageOverridesValidatesGuestSteps()
     {
         var archiveRoot = Directory.CreateTempSubdirectory("rook-guest-archive-").FullName;
@@ -1195,7 +1299,9 @@ public sealed class GuestHostServiceBridgeTests
         HttpClient? http = null,
         TimeSpan? httpHeadersTimeout = null,
         TimeSpan? httpChunkTimeout = null,
-        long? maxHttpStreamingResponseBodyBytes = null)
+        long? maxHttpStreamingResponseBodyBytes = null,
+        IReadOnlyDictionary<string, string>? resolvedWritableRoots = null,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? resolvedAdditionalRoots = null)
     {
         ModuleSandboxGrants.TryParse(grantsJson, out var grants, out var error)
             .Should().BeTrue(error);
@@ -1210,7 +1316,9 @@ public sealed class GuestHostServiceBridgeTests
             httpHeadersTimeout: httpHeadersTimeout,
             httpChunkTimeout: httpChunkTimeout,
             maxHttpStreamingResponseBodyBytes: maxHttpStreamingResponseBodyBytes
-                ?? GuestHostServiceBridge.MaxHttpStreamingResponseBodyBytes);
+                ?? GuestHostServiceBridge.MaxHttpStreamingResponseBodyBytes,
+            resolvedWritableRoots: resolvedWritableRoots,
+            resolvedAdditionalRoots: resolvedAdditionalRoots);
     }
 
     private static Task<SandboxHostCallOutcome> Call(

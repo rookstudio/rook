@@ -224,6 +224,75 @@ public sealed class GuestExtensionOperationPathScopeTests
     }
 
     [Fact]
+    public void FromLaunch_AllowsAdditionalResolvedRootPathsForReadAndWrite()
+    {
+        using var temp = new TempDirectory();
+        var readPrimary = Path.Combine(temp.Root, "read-primary");
+        var readAdditional = Path.Combine(temp.Root, "read-additional");
+        var writePrimary = Path.Combine(temp.Root, "write-primary");
+        var writeAdditional = Path.Combine(temp.Root, "write-additional");
+        var stateRoot = Path.Combine(temp.Root, "state");
+        var snapshot = Path.Combine(temp.Root, "snapshot");
+        foreach (var directory in new[]
+                 {
+                     readPrimary, readAdditional, writePrimary, writeAdditional, stateRoot, snapshot,
+                 })
+        {
+            Directory.CreateDirectory(directory);
+        }
+        var readFile = Path.Combine(readAdditional, "read.txt");
+        File.WriteAllText(readFile, "read");
+        var writeFile = Path.Combine(writeAdditional, "write.txt");
+        File.WriteAllText(writeFile, "write");
+        var grants = new ModuleSandboxGrants(
+            [],
+            [],
+            [
+                new SandboxRootGrant("read", "runtime", "read"),
+                new SandboxRootGrant("write", "runtime", "write"),
+            ],
+            [],
+            [],
+            [],
+            [],
+            []);
+        var launch = new SandboxGuestModule(
+            "fixture-scope-additional",
+            snapshot,
+            "Fixture.dll",
+            "Fixture.Entry",
+            grants,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["read"] = readPrimary,
+                ["write"] = writePrimary,
+            },
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["state"] = stateRoot,
+            },
+            ImmutableArray<string>.Empty)
+        {
+            ResolvedAdditionalRoots = new Dictionary<string, IReadOnlyList<string>>(
+                StringComparer.Ordinal)
+            {
+                ["read"] = [readAdditional],
+                ["write"] = [writeAdditional],
+            },
+        };
+        var scope = GuestExtensionOperationPathScope.FromLaunch(launch);
+
+        scope.ResolveReadableFile(readFile).Should().Be(Path.GetFullPath(readFile));
+        scope.ResolveWritableFile(writeFile).Should().Be(Path.GetFullPath(writeFile));
+        Action readOnlyWrite = () => scope.ResolveWritableFile(
+            Path.Combine(readAdditional, "out.bin"));
+        readOnlyWrite.Should().Throw<UnauthorizedAccessException>();
+        Action primaryWriteStillAllowed = () => scope.ResolveWritableFile(
+            Path.Combine(writePrimary, "out.bin"));
+        primaryWriteStillAllowed.Should().NotThrow();
+    }
+
+    [Fact]
     public void ExtensionOperationScope_EnterNestsAndRestoresPrevious()
     {
         var first = new GuestExtensionOperationPathScope([], []);

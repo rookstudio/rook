@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using Re.Abi;
 using Re.Cli.UiKit;
 using Re.Contracts.Commands;
@@ -291,6 +292,144 @@ internal static class RespectAdapter
         };
     }
 
+    /// <summary>Resolves a file or directory parameter value to an absolute path against the
+    /// host's current directory before a dynamic invocation is built. Guest dispatch consent is
+    /// derived from the invocation values and only accepts fully qualified selected paths, so a
+    /// relative CLI path would otherwise not authorize its own input or output. Values that are
+    /// already absolute, absent, empty, invalid or not file/directory controls are returned
+    /// unchanged, preserving existing display, echo and refusal behavior.</summary>
+    internal static object? NormalizeSelectedPathValue(ParamDeclaration parameter, object? value)
+    {
+        if (parameter.Control is not (ParamControl.File or ParamControl.Directory)
+            || value is null)
+        {
+            return value;
+        }
+
+        return value switch
+        {
+            string text => NormalizePathText(text),
+            JsonElement element => NormalizeJsonPathElement(element),
+            IEnumerable<string> texts => NormalizePathStrings(texts),
+            IEnumerable<object?> items => NormalizePathObjects(items),
+            _ => value,
+        };
+    }
+
+    private const int MaxSelectedPathLength = 4096;
+
+    private static string NormalizePathText(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)
+            || path.Length > MaxSelectedPathLength
+            || HasControlCharacter(path)
+            || Path.IsPathFullyQualified(path))
+        {
+            return path;
+        }
+
+        try
+        {
+            var resolved = Path.GetFullPath(path);
+            return Path.IsPathFullyQualified(resolved) ? resolved : path;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return path;
+        }
+    }
+
+    private static bool HasControlCharacter(string value)
+    {
+        foreach (var character in value)
+        {
+            if (character < ' ' || character == '\x7f')
+                return true;
+        }
+
+        return false;
+    }
+
+    private static object NormalizeJsonPathElement(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.String)
+        {
+            if (element.GetString() is not { } text)
+                return element;
+
+            var normalized = NormalizePathText(text);
+            return ReferenceEquals(normalized, text)
+                ? element
+                : JsonSerializer.SerializeToElement(normalized);
+        }
+
+        if (element.ValueKind != JsonValueKind.Array)
+            return element;
+
+        var length = element.GetArrayLength();
+        List<JsonElement>? normalizedItems = null;
+        for (var index = 0; index < length; index++)
+        {
+            var item = element[index];
+            var changed = false;
+            if (item.ValueKind == JsonValueKind.String
+                && item.GetString() is { } text)
+            {
+                var normalized = NormalizePathText(text);
+                if (!ReferenceEquals(normalized, text))
+                {
+                    item = JsonSerializer.SerializeToElement(normalized);
+                    changed = true;
+                }
+            }
+
+            if (normalizedItems is not null)
+            {
+                normalizedItems.Add(item);
+            }
+            else if (changed)
+            {
+                normalizedItems = new List<JsonElement>(length);
+                for (var previous = 0; previous < index; previous++)
+                    normalizedItems.Add(element[previous]);
+                normalizedItems.Add(item);
+            }
+        }
+
+        return normalizedItems is null
+            ? element
+            : JsonSerializer.SerializeToElement(normalizedItems);
+    }
+
+    private static object NormalizePathStrings(IEnumerable<string> values)
+    {
+        var normalized = new List<string>();
+        var changed = false;
+        foreach (var text in values)
+        {
+            var resolved = NormalizePathText(text);
+            changed |= !ReferenceEquals(resolved, text);
+            normalized.Add(resolved);
+        }
+
+        return changed ? normalized.ToArray() : values;
+    }
+
+    private static object NormalizePathObjects(IEnumerable<object?> values)
+    {
+        var normalized = new List<object?>();
+        var changed = false;
+        foreach (var item in values)
+        {
+            var resolved = item is string text ? NormalizePathText(text) : item;
+            changed |= !ReferenceEquals(resolved, item);
+            normalized.Add(resolved);
+        }
+
+        return changed ? normalized.ToArray() : values;
+    }
+
     /// <summary>The single result output path: resolve the presenter for the handler's result,
     /// turn it into the typed CLI boundary, and either write the machine envelope or draw one
     /// terminal page. There is no separate machine renderer and no field-label inspection.</summary>
@@ -476,7 +615,8 @@ internal static class RespectAdapter
 
         /// <summary>Collects every declared parameter, keeping the parsed wire value where one is
         /// bound. A flag that was not given is false rather than absent; an absent optional value
-        /// stays absent, as the invocation contract states.</summary>
+        /// stays absent, as the invocation contract states. Selected file and directory controls
+        /// are resolved to absolute paths for guest dispatch consent.</summary>
         private DynamicCommandInvocation BuildInvocation(
             IParsedValues values, bool machineReadable)
         {
@@ -487,7 +627,7 @@ internal static class RespectAdapter
                 {
                     declared[param.Name] = raw is bool boolValue && param.Kind == ParamKind.Flag
                         ? boolValue
-                        : raw;
+                        : NormalizeSelectedPathValue(param, raw);
                     continue;
                 }
 

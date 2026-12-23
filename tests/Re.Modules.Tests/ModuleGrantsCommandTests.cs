@@ -54,6 +54,37 @@ public sealed class ModuleGrantsCommandTests
     }
 
     [Fact]
+    public void SchemaDocument_RequiresSettingAndPlaceholderForLaunchAndToolBindings()
+    {
+        using var document = JsonDocument.Parse(ModuleSandboxGrantsSchema.Text);
+        var definitions = document.RootElement.GetProperty("$defs");
+        var grant = definitions.GetProperty("credentialGrant");
+        grant.GetProperty("properties").TryGetProperty("placeholder", out var placeholder)
+            .Should().BeTrue();
+        placeholder.GetProperty("$ref").GetString().Should().Be("#/$defs/credentialPlaceholder");
+        var placeholderDefinition = definitions.GetProperty("credentialPlaceholder");
+        placeholderDefinition.GetProperty("maxLength").GetInt32().Should().Be(128);
+        placeholderDefinition.GetProperty("minLength").GetInt32().Should().Be(1);
+
+        var conditional = grant.GetProperty("allOf")[0];
+        conditional.GetProperty("if").GetProperty("properties").GetProperty("usage")
+            .GetProperty("const").GetString().Should().Be("http");
+        conditional.GetProperty("then").GetProperty("required").EnumerateArray()
+            .Select(item => item.GetString())
+            .Should().Contain(["header", "setting"]);
+        conditional.GetProperty("then").GetProperty("not").GetProperty("required")
+            .EnumerateArray().Select(item => item.GetString())
+            .Should().Contain("placeholder");
+        conditional.GetProperty("else").GetProperty("required").EnumerateArray()
+            .Select(item => item.GetString())
+            .Should().Contain(["setting", "placeholder"]);
+        conditional.GetProperty("else").GetProperty("not").GetProperty("anyOf")
+            .EnumerateArray()
+            .Select(item => item.GetProperty("required")[0].GetString())
+            .Should().Contain(["header", "prefix"]);
+    }
+
+    [Fact]
     public async Task SchemaOperation_WritesTheExactDocumentWhenOutputIsGiven()
     {
         using var tree = new TempTree();

@@ -231,7 +231,7 @@ unconfined fallback.
   approved. Any package, grant, access mode or resolved-path change requires a new approval.
   Declining refuses with `sandbox.grant-denied`. Under `official-in-process`, official
   grants-bearing packages run in-process and their declared grants are not exercised.
-- **HTTP credential bindings (`usage: http`).** A credential grant with `usage: http` names a host
+- **Credential bindings (`usage: http`, `launch`, `tool`).** A credential grant with `usage: http` names a host
   header (`header`), optional non-secret `prefix`, and a host deployment `setting` declared in the
   module manifest's `settings`. At guest session creation the host resolves the declared
   secret-looking setting from its own `RELIB_*`/`RL_*` configuration; undeclared, non-secret-looking
@@ -242,9 +242,14 @@ unconfined fallback.
   the exact granted origin/path, refuses a guest-supplied header with the same name
   case-insensitively before any network call, and injects `prefix + value` only for that matching
   hop; a redirect to another granted origin re-evaluates bindings rather than carrying the previous
-  value. `usage: launch` and `usage: tool` credential grants remain unsupported (no injection path;
-  required ones are refused by the sandbox plan, optional ones are skipped), and
-  `header`/`prefix`/`setting` are refused for them.
+  value. `usage: launch` and `usage: tool` grants require a declared secret-looking host `setting`,
+  a distinct bounded `placeholder` and a known origin; missing required/invalid/undeclared/duplicate
+  values fail closed (`optional: true` skips missing). Launch grants inject secret
+  `LaunchSecretMaterial` placeholders into approved launch workflows (merged with account launch
+  material, requiring distinct placeholders); tool grants substitute placeholders in
+  `process-session.start` arguments/environment, censor resolved values and validate
+  post-substitution bounds. Values never enter guest bootstrap/config/env/request JSON/logs/replies,
+  and `launchable.process-start` does not inject credentials.
 - **Storage and roots.** `state` and `cache` grants map to the host-owned
   `<data>/module-state/<id>` and `<cache>/module-cache/<id>` directories. Pre-release
   `<data>/<id>` directories and old in-process SQLite records are not migrated or imported into
@@ -272,9 +277,10 @@ unconfined fallback.
   read consent only for the exact normalized path the operator supplied, and those same controls
   grant write consent only when their declared effect includes `ParamEffect.Write` or
   `ParamEffect.Delete`. Matching is exact after normalization and never widens to a parent, child
-  or prefix. The guest cannot create, widen or reuse this consent. A limitation remains: consent
-  derivation requires fully-qualified host paths, so relative CLI paths are refused/not covered
-  even when a module normalizes them inside the guest.
+  or prefix. The guest cannot create, widen or reuse this consent. The CLI resolves relative
+  `ParamControl.File`/`ParamControl.Directory` values to absolute paths against the host cwd before
+  dispatch; daemon-originated relative invocations still lack client-cwd consent and remain
+  refused/not covered.
 - **Process sessions and launch.** `process-session.start` requires that dispatch consent, checks
   the executable and working directory are inside granted roots without symlink traversal, and
   runs the request through the native helper in command mode: the same namespaces, private mount
@@ -308,8 +314,13 @@ unconfined fallback.
   host requires a selected/authorized account, broker support and one-shot launch dispatch consent,
   acquires the session material host-side, injects secret `LaunchSecretMaterial` placeholders at
   the process boundary, returns only values the provider explicitly marked non-secret, and disposes
-  the lease after every outcome. Direct guest `IAccountSessionBroker.AcquireAsync`,
-  `AcquireMaterialAsync` and `ReadAccessTokenAsync` calls remain refused.
+  the lease after every outcome. Host-resolved `usage: launch` and `usage: tool` credential grants
+  bind declared secret-looking settings to distinct bounded placeholders and never expose values to
+  the guest; launch grants merge with account material in `LaunchWorkflow`, tool grants substitute
+  and censor placeholders at `process-session.start` with post-substitution validation, and
+  `launchable.process-start` does not inject credentials. Direct guest
+  `IAccountSessionBroker.AcquireAsync`, `AcquireMaterialAsync` and `ReadAccessTokenAsync` calls
+  remain refused.
 - **Generic guest seams and contributions.** Launch requests carry optional bounded `Arguments`
   through the host launch workflow. `IExternalHandoff` is host-proxied for declared `store-app`
   and `external-uri` launchables; the host validates the concrete target against
@@ -367,20 +378,27 @@ drive the daemon.
   `Environment.GetEnvironmentVariable`, open any readable file, use the network or start a
   process. In-process official code remains trusted and can technically bypass API conventions; no
   in-process API can hide those BCL calls; only guest placement is the enforced boundary.
-- Guest placement is not a complete capability system. There is no in-flight storage quota or
-  cgroup filesystem quota: state/cache byte budgets are checked before and after a dispatch (and
-  on failure), so concurrent or mid-dispatch writes can overrun the declared limit until the next
-  check. The process helper's syscall allowlist is restricted; no network sockets and no `kill(2)` are
+- Guest placement is not a complete capability system. There is no OS filesystem quota or
+  cgroup filesystem quota: state/cache byte budgets are accounting checks before dispatch,
+  periodically during dispatch (30 s default, injectable), at host-call boundaries including
+  `process-session.wait`, and after dispatch/failure; an overrun cancels the in-flight dispatch
+  with `sandbox.storage-limit`, but concurrent or mid-dispatch writes between checks can still
+  overrun the declared limit. The process helper's syscall allowlist is restricted; no network
+  sockets and no `kill(2)` are
   intentional, and some JVM or tool features may fail. Command-mode qualification smoke requires a
   delegated cgroup service. Guest HTTP streaming is capped at 2 GiB per request.
-- Unsupported guest contribution families listed above remain unavailable. Credential grants with
-  `usage: launch` or `usage: tool` remain unsupported (no injection path; required ones are refused,
-  optional ones skipped); only `usage: http` has host-held header binding. Account launch material is host-proxied and returns
+- Unsupported guest contribution families listed above remain unavailable. Host-resolved
+  `usage: launch`/`usage: tool` credential grants are supported through `LaunchWorkflow` and
+  `process-session.start` (merged/substituted and censored host-side; never guest-visible) and
+  `launchable.process-start` does not inject them. Account launch material is host-proxied and returns
   only explicitly non-secret visible facts; it requires a selected/authorized account and a
   capability declared in the module manifest, and does not change the unsupported `accountProvider`
-  contribution status for guest modules. Background grant/refresh scheduling is not implemented.
+  contribution status for guest modules. There is no background grant/revocation scheduler; the
+  daemon optionally refreshes the official add-on inventory periodically (default 6 h, disabled
+  when the interval is non-positive or the service is absent).
   Pre-release in-process SQLite and guest state are not migrated or imported (clean slate).
-  Selected-file consent derivation requires fully-qualified CLI paths.
+  The CLI resolves relative selected-file `ParamControl.File`/`Directory` values to absolute paths;
+  daemon-originated relative invocations remain uncovered by selected-file consent.
 - Official packages without grants are accepted in transition in-process only and are not
   force-guest eligible; all new or migrated official games must ship signed grants and pass guest
   acceptance. Sunrise, SS14, the HoYo family (Genshin, Honkai, HSR, ZZZ), RimWorld, Terraria,
@@ -397,8 +415,11 @@ drive the daemon.
   single `drg` package (`components.json`) invoked through the generic contract lane and
   `ExtensionOperationScope`; `force-guest` refuses/skips it, so DRG pak operations fail closed
   there while the main guest module still loads. `drg-mint` is an independent optional package
-  contributing through `drg/integration@2` without modifying DRG source. Guest DRG supports its declared public mod.io origins and explicit root settings; local
-  mod sources outside granted roots and arbitrary third-party URLs fail closed.
+  contributing through `drg/integration@2` without modifying DRG source. Guest Minecraft reaches
+  additional content-store roots from `RL_KERNEL_STORE_ROOTS` under the approved `kernel-store`
+  grant; guest DRG stages local mod files through host `--file` (`ISelectedFileAccess`) into module
+  staging, rejects raw local paths in `sources` when that seam is present, and fails closed on
+  arbitrary third-party URLs.
 - `permissions` in a manifest are advisory metadata, not a capability grant. `capabilities` describe
   what a module contributes; they do not constrain it.
 - The account broker can hand an in-process module an access token for an account it can resolve.

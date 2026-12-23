@@ -1120,6 +1120,90 @@ public sealed class ModuleRegistryTests
     }
 
     [Fact]
+    public async Task RegistryUpdateAll_RejectsAnUpdateThatBreaksAnUpToDateDependent()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage(
+            "index-core", "1.0.0", "Re.Cli.Tests.IndexCoreModule", typeof(IndexCoreModule));
+        fixture.WritePackage(
+            "index-app",
+            "1.0.0",
+            "Re.Cli.Tests.IndexAppModule",
+            typeof(IndexAppModule),
+            ["index-core"]);
+        var dependency = new ModuleRegistryDependency("index-core", ">=1.0.0 <2.0.0");
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "1.0.0"),
+            fixture.Entry("index-app", "1.0.0", dependencies: [dependency]));
+        var rl = await fixture.HarnessAsync(path);
+        (await rl.RunAsync(
+                "module", "registry", "install", "index-app", "--registry", path))
+            .Exit.Should().Be(0);
+
+        fixture.WritePackage(
+            "index-core", "2.0.0", "Re.Cli.Tests.IndexCoreModule", typeof(IndexCoreModule));
+        fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "2.0.0"),
+            fixture.Entry("index-app", "1.0.0", dependencies: [dependency]));
+
+        var updated = await rl.RunAsync(
+            "module", "registry", "update", "--all", "--registry", path);
+
+        updated.Exit.Should().Be(1);
+        updated.Written.Should().Contain("index-core")
+            .And.Contain("index-app")
+            .And.Contain(">=1.0.0 <2.0.0");
+        VersionAt(fixture.Root, "index-core").Should().Be("1.0.0");
+        VersionAt(fixture.Root, "index-app").Should().Be("1.0.0");
+        ModuleReceiptStore.Read(fixture.Root, "index-app")!.Dependencies
+            .Should().ContainSingle().Which.Version.Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public async Task RegistryUpdate_RejectsAnUpdateThatBreaksAnInstalledDependent()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage(
+            "index-core", "1.0.0", "Re.Cli.Tests.IndexCoreModule", typeof(IndexCoreModule));
+        fixture.WritePackage(
+            "index-app",
+            "1.0.0",
+            "Re.Cli.Tests.IndexAppModule",
+            typeof(IndexAppModule),
+            ["index-core"]);
+        var dependency = new ModuleRegistryDependency("index-core", ">=1.0.0 <2.0.0");
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "1.0.0"),
+            fixture.Entry("index-app", "1.0.0", dependencies: [dependency]));
+        var rl = await fixture.HarnessAsync(path);
+        (await rl.RunAsync(
+                "module", "registry", "install", "index-app", "--registry", path))
+            .Exit.Should().Be(0);
+
+        fixture.WritePackage(
+            "index-core", "2.0.0", "Re.Cli.Tests.IndexCoreModule", typeof(IndexCoreModule));
+        fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "2.0.0"),
+            fixture.Entry("index-app", "1.0.0", dependencies: [dependency]));
+
+        var updated = await rl.RunAsync(
+            "module", "registry", "update", "index-core", "--registry", path);
+
+        updated.Exit.Should().Be(1);
+        updated.Written.Should().Contain("index-core")
+            .And.Contain("index-app")
+            .And.Contain(">=1.0.0 <2.0.0");
+        VersionAt(fixture.Root, "index-core").Should().Be("1.0.0");
+        VersionAt(fixture.Root, "index-app").Should().Be("1.0.0");
+        ModuleReceiptStore.Read(fixture.Root, "index-app")!.Dependencies
+            .Should().ContainSingle().Which.Version.Should().Be("1.0.0");
+    }
+
+    [Fact]
     public async Task RegistryUpdate_RefusesALocalDistributionAndAMissingId()
     {
         using var fixture = new RegistryFixture();
@@ -1466,6 +1550,143 @@ public sealed class ModuleRegistryTests
     }
 
     [Fact]
+    public void Resolve_BacktracksToAVersionSatisfyingEveryRootRange()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("index-core", "1.0.0");
+        fixture.WritePackage("index-core", "2.0.0");
+        fixture.WritePackage("index-app", "1.0.0", after: ["index-core"]);
+        fixture.WritePackage("index-app-b", "1.0.0", after: ["index-core"]);
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "1.0.0"),
+            fixture.Entry("index-core", "2.0.0"),
+            fixture.Entry(
+                "index-app",
+                "1.0.0",
+                dependencies: [new ModuleRegistryDependency("index-core", ">=1.0.0")]),
+            fixture.Entry(
+                "index-app-b",
+                "1.0.0",
+                dependencies: [new ModuleRegistryDependency("index-core", ">=1.0.0 <2.0.0")]));
+        var registry = ModuleRegistry.LoadFile(
+            path,
+            fixture.Key,
+            allowUnsigned: false,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out var loadError);
+        loadError.Should().BeNull();
+
+        var resolution = registry!.Resolve("index-app", null, ["index-app-b"], out var error);
+
+        error.Should().BeNull();
+        resolution.Should().NotBeNull();
+        resolution!.Packages.Select(package => (package.Id, package.Version))
+            .Should().Equal(
+                ("index-core", "1.0.0"),
+                ("index-app", "1.0.0"),
+                ("index-app-b", "1.0.0"));
+    }
+
+    [Fact]
+    public void Resolve_RejectsAProvidedVersionConflictingWithALaterRange()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("index-core", "1.0.0");
+        fixture.WritePackage("index-core", "2.0.0");
+        fixture.WritePackage("index-app", "1.0.0", after: ["index-core"]);
+        fixture.WritePackage("index-app-b", "1.0.0", after: ["index-core"]);
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "1.0.0"),
+            fixture.Entry("index-core", "2.0.0"),
+            fixture.Entry(
+                "index-app",
+                "1.0.0",
+                dependencies: [new ModuleRegistryDependency("index-core", ">=1.0.0 <2.0.0")]),
+            fixture.Entry(
+                "index-app-b",
+                "1.0.0",
+                dependencies: [new ModuleRegistryDependency("index-core", ">=2.0.0 <3.0.0")]));
+        var registry = ModuleRegistry.LoadFile(
+            path,
+            fixture.Key,
+            allowUnsigned: false,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out var loadError);
+        loadError.Should().BeNull();
+
+        var resolution = registry!.Resolve(
+            "index-app",
+            null,
+            ["index-app-b"],
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["index-core"] = "1.0.0" },
+            out var error);
+
+        resolution.Should().BeNull();
+        error.Should().Contain("index-core").And.Contain("does not satisfy");
+    }
+
+    [Fact]
+    public void Registry_LoadsFutureMinHostApiOffersAndSkipsThemPerCandidate()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("future-module", "1.0.0");
+        fixture.WritePackage("future-module", "2.0.0");
+        var path = fixture.WriteRegistry(
+            signed: false,
+            fixture.Entry("future-module", "1.0.0"),
+            fixture.Entry(
+                "future-module",
+                "2.0.0",
+                minHostApi: ModuleContract.Version + 1));
+
+        var registry = ModuleRegistry.LoadFile(
+            path,
+            key: null,
+            allowUnsigned: true,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out var loadError);
+        loadError.Should().BeNull();
+        registry.Should().NotBeNull();
+        registry!.Sources.Should().ContainSingle()
+            .Which.Warning.Should().Contain("host API");
+
+        var resolution = registry.Resolve("future-module", null, null, out var error);
+
+        error.Should().BeNull();
+        resolution.Should().NotBeNull();
+        resolution!.Packages.Should().ContainSingle()
+            .Which.Version.Should().Be("1.0.0");
+
+        fixture.WritePackage("future-only", "3.0.0");
+        fixture.WriteRegistry(
+            signed: false,
+            fixture.Entry(
+                "future-only",
+                "3.0.0",
+                minHostApi: ModuleContract.Version + 1));
+        var futureOnly = ModuleRegistry.LoadFile(
+            path,
+            key: null,
+            allowUnsigned: true,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out loadError);
+        loadError.Should().BeNull();
+        futureOnly.Should().NotBeNull();
+
+        var refused = futureOnly!.Resolve("future-only", null, null, out var errorMessage);
+
+        refused.Should().BeNull();
+        errorMessage.Should().Contain("host API")
+            .And.Contain((ModuleContract.Version + 1).ToString());
+    }
+
+    [Fact]
     public void Resolve_RejectsADiamondWhenTheAlreadySelectedVersionMissesARange()
     {
         using var fixture = new RegistryFixture();
@@ -1768,7 +1989,8 @@ public sealed class ModuleRegistryTests
             IReadOnlyList<string>? tags = null,
             string? packageId = null,
             string? sha256Override = null,
-            IReadOnlyList<ModuleRegistryDependency>? dependencies = null)
+            IReadOnlyList<ModuleRegistryDependency>? dependencies = null,
+            int minHostApi = 1)
         {
             var package = Path.Combine(
                 Packages,
@@ -1789,6 +2011,7 @@ public sealed class ModuleRegistryTests
                 Tags: tags,
                 License: "MPL-2.0",
                 Source: "https://example.invalid/source",
+                MinHostApi: minHostApi,
                 Dependencies: dependencies);
         }
 

@@ -99,7 +99,8 @@ internal sealed class SandboxedGuestProcessFactory
             guest.ResolvedWritableRoots,
             guest.HostWritableRoots,
             guest.SnapshotDirectory,
-            spec);
+            spec,
+            guest.ResolvedAdditionalRoots);
     }
 
     /// <summary>Builds the confined process session from the host-layer grant declaration and
@@ -110,7 +111,8 @@ internal sealed class SandboxedGuestProcessFactory
         IReadOnlyDictionary<string, string> resolvedWritableRoots,
         IReadOnlyList<string>? hostWritableRoots,
         string? snapshotDirectory,
-        ProcessSessionSpec spec)
+        ProcessSessionSpec spec,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? resolvedAdditionalRoots = null)
     {
         if (resolvedRoots is null || resolvedWritableRoots is null)
             return Refused(new SandboxRefusal(
@@ -118,6 +120,14 @@ internal sealed class SandboxedGuestProcessFactory
                 "guest resolved roots are missing"));
         var allowedRoots = new List<string>();
         allowedRoots.AddRange(resolvedRoots.Values);
+        if (resolvedAdditionalRoots is not null)
+        {
+            foreach (var roots in resolvedAdditionalRoots.Values)
+            {
+                if (roots is not null)
+                    allowedRoots.AddRange(roots);
+            }
+        }
         allowedRoots.AddRange(resolvedWritableRoots.Values);
         if (hostWritableRoots is not null)
             allowedRoots.AddRange(hostWritableRoots);
@@ -130,7 +140,8 @@ internal sealed class SandboxedGuestProcessFactory
             useGrantPlanner: true,
             grants,
             resolvedRoots,
-            resolvedWritableRoots);
+            resolvedWritableRoots,
+            resolvedAdditionalRoots);
     }
 
     /// <summary>Builds the confined process session for callers that already hold validated
@@ -154,7 +165,8 @@ internal sealed class SandboxedGuestProcessFactory
             useGrantPlanner: false,
             grants: null,
             resolvedRoots: null,
-            resolvedWritableRoots: null);
+            resolvedWritableRoots: null,
+            resolvedAdditionalRoots: null);
     }
 
     private SandboxedGuestProcessResult BuildInternal(
@@ -166,7 +178,8 @@ internal sealed class SandboxedGuestProcessFactory
         bool useGrantPlanner,
         ModuleSandboxGrants? grants,
         IReadOnlyDictionary<string, string>? resolvedRoots,
-        IReadOnlyDictionary<string, string>? resolvedWritableRoots)
+        IReadOnlyDictionary<string, string>? resolvedWritableRoots,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? resolvedAdditionalRoots)
     {
         var profileRefusals = SandboxProfileValidator.Validate(_profile);
         if (!profileRefusals.IsEmpty)
@@ -226,7 +239,8 @@ internal sealed class SandboxedGuestProcessFactory
                 resolvedRoots!,
                 _grantCeiling,
                 snapshot,
-                resolvedWritableRoots)
+                resolvedWritableRoots,
+                resolvedAdditionalRoots)
             : LinuxSandboxPlanner.Plan(_profile, launchRequest, snapshot);
         if (!planned.IsAllowed || planned.Plan is null)
         {

@@ -20,7 +20,8 @@ public sealed record RecipePackFeedPreview(
     IReadOnlyList<RecipePackFeedEntry> Packs,
     long Bytes);
 
-/// <summary>An installed feed. <see cref="Directory"/> is the live <c>recipe-packs</c> root.</summary>
+/// <summary>An installed feed. <see cref="Directory"/> is the live <c>recipe-packs</c> store
+/// root that holds the selected generation and state pointer.</summary>
 public sealed record RecipePackFeedInstallResult(
     string Source,
     string Directory,
@@ -42,13 +43,16 @@ public sealed class RecipePackFeedException : Exception
 /// <summary>Installs a separately shipped game-pack feed below a launcher data root. The feed is
 /// data, not a package: the host verifies the detached signature over the exact index bytes with
 /// <see cref="IPackAdmission"/>, bounds every response, verifies each pack digest and revocation,
-/// stages the whole tree with <see cref="ConfinedFileSet"/>, then swaps it into
-/// <c>&lt;data&gt;/recipe-packs</c>. The previous feed is moved aside first and restored on a failed
-/// swap, so a network, signature or digest failure never leaves a half-installed feed. The feed is
-/// only read by a game-pack module after a restart; this type never fetches at startup.</summary>
+/// stages one immutable generation under
+/// <c>&lt;data&gt;/recipe-packs/generations/&lt;index-sha256&gt;</c> with
+/// <see cref="ConfinedFileSet"/>, then selects it atomically in
+/// <c>&lt;data&gt;/recipe-packs/feed.json</c>. A failure leaves the active generation untouched;
+/// the game-pack runtime reads the selected generation after a restart, and this type never
+/// fetches at startup.</summary>
 public static class RecipePackFeedInstaller
 {
-    /// <summary>The directory the game-pack runtime reads below the product data root.</summary>
+    /// <summary>The feed store directory below the product data root; its <c>feed.json</c>
+    /// selects the live generation.</summary>
     public const string FeedDirectoryName = "recipe-packs";
 
     /// <summary>The exact signed index bytes.</summary>
@@ -57,11 +61,16 @@ public static class RecipePackFeedInstaller
     /// <summary>The detached base64 signature over <see cref="IndexFileName"/>.</summary>
     public const string SignatureFileName = "index.sig";
 
+    internal const string GenerationsDirectoryName = "generations";
+    internal const string StateFileName = "feed.json";
     internal const int MaximumIndexBytes = 1024 * 1024;
     internal const int MaximumSignatureBytes = 8 * 1024;
     internal const int MaximumPackBytes = 4 * 1024 * 1024;
     internal const long MaximumFeedBytes = 64L * 1024 * 1024;
     internal const int MaximumRedirects = 3;
+    internal const int MaximumStateBytes = 64 * 1024;
+    internal const int GenerationIdLength = 64;
+    private const int StateSchema = 1;
 
     /// <summary>How long one HTTP request, including its redirects, may take.</summary>
     public static TimeSpan RequestTimeout => TimeSpan.FromSeconds(20);
@@ -77,6 +86,14 @@ public static class RecipePackFeedInstaller
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         ReadCommentHandling = JsonCommentHandling.Disallow,
         AllowTrailingCommas = false,
+    };
+
+    // Matches the recipes module's PackFeedState contract verbatim: the same state file is read
+    // and written by `rl feed install` and `rl recipe packs update/rollback`.
+    private static readonly JsonSerializerOptions StateJson = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        WriteIndented = true,
     };
 
     /// <summary>The reason a signed feed cannot be admitted before any network request, or null
@@ -115,9 +132,10 @@ public static class RecipePackFeedInstaller
             feed.Packs.Sum(pack => (long)pack.Bytes.Length));
     }
 
-    /// <summary>Fetches, verifies and atomically installs a feed below <paramref name="dataRoot"/>.
-    /// Every refusal happens before the previous feed is moved; a failure during the swap restores
-    /// it and removes the staging tree.</summary>
+    /// <summary>Fetches, verifies and installs a feed as an immutable generation below
+    /// <paramref name="dataRoot"/>. The generation is admitted before the state pointer moves, so
+    /// a network, signature, digest or revocation refusal keeps the active generation
+    /// unchanged.</summary>
     public static async Task<RecipePackFeedInstallResult> InstallAsync(
         string source,
         string dataRoot,
@@ -127,12 +145,75 @@ public static class RecipePackFeedInstaller
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         var data = Path.GetFullPath(dataRoot);
-        var destination = Path.Combine(data, FeedDirectoryName);
-        RefuseLinkedDestination(destination);
+        var root = Path.Combine(data, FeedDirectoryName);
+        RefuseLinkedDestination(root);
+
         var feed = await LoadAsync(source, admission, http, ct).ConfigureAwait(false);
+        var id = Convert.ToHexStringLower(SHA256.HashData(feed.IndexBytes));
+        var (state, stateError) = ReadState(root);
+        if (stateError is not null)
+        {
+            throw new RecipePackFeedException("pack-feed.state-invalid", stateError);
+        }
+        if (state?.Active is { } existing
+            && !TryGeneration(root, existing))
+        {
+            throw new RecipePackFeedException(
+                "pack-feed.state-invalid",
+                $"The active feed generation '{existing}' is missing; restore its directory or "
+                + "roll back to a recorded generation.");
+        }
+
         Directory.CreateDirectory(data);
+        Directory.CreateDirectory(root);
+        // The paths may have changed while the feed was fetched and verified; never follow a
+        // link that appeared between the first check and the write.
+        RefuseLinkedDestination(root);
+        var generations = Path.Combine(root, GenerationsDirectoryName);
+        RefuseLinkedDestination(generations);
+        await CopyGenerationAsync(root, feed, id, ct).ConfigureAwait(false);
+        if (!string.Equals(state?.Active, id, StringComparison.Ordinal))
+        {
+            var next = new FeedState(
+                StateSchema,
+                id,
+                state?.Active is { } current && TryGeneration(root, current) ? current : null,
+                DateTimeOffset.UtcNow.ToString("O"),
+                SourceLabel(source));
+            AtomicFile.WriteJson(Path.Combine(root, StateFileName), next, StateJson);
+        }
+
+        return new RecipePackFeedInstallResult(
+            feed.Source,
+            root,
+            feed.Packs.Select(pack => pack.Entry).ToArray(),
+            feed.Packs.Sum(pack => (long)pack.Bytes.Length));
+    }
+
+    private static async Task CopyGenerationAsync(
+        string root,
+        LoadedFeed feed,
+        string id,
+        CancellationToken ct)
+    {
+        var generations = Path.Combine(root, GenerationsDirectoryName);
+        Directory.CreateDirectory(generations);
+        var final = Path.Combine(generations, id);
+        if (Directory.Exists(final))
+        {
+            VerifyGeneration(final, feed, id);
+            return;
+        }
+        if (File.Exists(final))
+        {
+            throw new RecipePackFeedException(
+                "pack-feed.destination-invalid",
+                $"The feed generation path '{final}' exists and is not a directory.");
+        }
+
         var staging = Path.Combine(
-            data, ".recipe-packs-staging-" + Guid.NewGuid().ToString("n"));
+            generations, "." + id + "." + Guid.NewGuid().ToString("n") + ".tmp");
+        Directory.CreateDirectory(staging);
         try
         {
             using (var files = new ConfinedFileSet(staging))
@@ -143,23 +224,98 @@ public static class RecipePackFeedInstaller
                     files.Write(pack.Entry.File, pack.Bytes);
                 await files.CommitAsync(ct).ConfigureAwait(false);
             }
-
-            // The destination may have changed while the packs were staged; never follow a link
-            // that appeared between the first check and the swap.
-            RefuseLinkedDestination(destination);
-            Swap(staging, destination, data);
+            VerifyGeneration(staging, feed, id);
+            Directory.Move(staging, final);
         }
-        finally
+        catch
         {
-            if (Directory.Exists(staging))
-                TryDeleteDirectory(staging);
+            TryDeleteDirectory(staging);
+            throw;
         }
+    }
 
-        return new RecipePackFeedInstallResult(
-            feed.Source,
-            destination,
-            feed.Packs.Select(pack => pack.Entry).ToArray(),
-            feed.Packs.Sum(pack => (long)pack.Bytes.Length));
+    private static void VerifyGeneration(string directory, LoadedFeed feed, string id)
+    {
+        if (!GenerationFileMatches(directory, IndexFileName, feed.IndexBytes)
+            || !GenerationFileMatches(directory, SignatureFileName, feed.SignatureBytes)
+            || feed.Packs.Any(pack =>
+                !GenerationFileMatches(directory, pack.Entry.File, pack.Bytes)))
+        {
+            throw new RecipePackFeedException(
+                "pack-feed.generation-invalid",
+                $"Feed generation '{id}' does not contain the exact signed documents that were "
+                + "verified; the active generation was not changed.");
+        }
+    }
+
+    private static bool GenerationFileMatches(
+        string directory,
+        string name,
+        byte[] expected)
+    {
+        try
+        {
+            var path = Path.Combine(directory, name);
+            if (!File.Exists(path) || new FileInfo(path).Length != expected.Length)
+                return false;
+            return RegularFile.ReadAllBytes(path, expected.Length + 1)
+                .AsSpan()
+                .SequenceEqual(expected);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static (FeedState? State, string? Error) ReadState(string root)
+    {
+        var path = Path.Combine(root, StateFileName);
+        if (!File.Exists(path))
+            return (null, null);
+        try
+        {
+            if (new FileInfo(path).Length > MaximumStateBytes)
+                return (null, $"The feed state '{path}' is too large.");
+            var state = JsonSerializer.Deserialize<FeedState>(
+                RegularFile.ReadAllBytes(path, MaximumStateBytes), StateJson);
+            if (state is null)
+                return (null, $"The feed state '{path}' is empty.");
+            if (state.Schema != StateSchema)
+                return (null, $"The feed state schema {state.Schema} is not {StateSchema}.");
+            if (state.Active is not null && !IsGenerationId(state.Active))
+                return (null, "The feed state names an invalid active generation.");
+            if (state.Previous is not null && !IsGenerationId(state.Previous))
+                return (null, "The feed state names an invalid previous generation.");
+            return (state, null);
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or JsonException)
+        {
+            return (null, $"The feed state could not be read: {exception.Message}");
+        }
+    }
+
+    private static bool TryGeneration(string root, string? generation)
+    {
+        if (generation is null || !IsGenerationId(generation))
+            return false;
+        var directory = Path.Combine(root, GenerationsDirectoryName, generation);
+        return File.Exists(Path.Combine(directory, IndexFileName))
+            && File.Exists(Path.Combine(directory, SignatureFileName));
+    }
+
+    private static bool IsGenerationId(string value) =>
+        value.Length == GenerationIdLength
+        && value.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    private static string SourceLabel(string source)
+    {
+        var trimmed = source.TrimEnd(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var name = Path.GetFileName(trimmed);
+        return string.IsNullOrWhiteSpace(name) ? "feed" : name;
     }
 
     private static async Task<LoadedFeed> LoadAsync(
@@ -591,42 +747,6 @@ public static class RecipePackFeedInstaller
                 && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0);
     }
 
-    private static void Swap(string staging, string destination, string data)
-    {
-        var backup = Path.Combine(
-            data, ".recipe-packs-old-" + Guid.NewGuid().ToString("n"));
-        var moved = false;
-        try
-        {
-            if (Directory.Exists(destination))
-            {
-                Directory.Move(destination, backup);
-                moved = true;
-            }
-            Directory.Move(staging, destination);
-        }
-        catch
-        {
-            if (moved && !Directory.Exists(destination))
-            {
-                try
-                {
-                    Directory.Move(backup, destination);
-                }
-                catch (Exception exception) when (exception is IOException
-                    or UnauthorizedAccessException)
-                {
-                    // The previous feed is still intact at the backup path; the original failure
-                    // is the useful diagnostic and names the staging tree that was removed.
-                }
-            }
-            throw;
-        }
-
-        if (moved)
-            TryDeleteDirectory(backup);
-    }
-
     private static void TryDeleteDirectory(string path)
     {
         try
@@ -636,7 +756,7 @@ public static class RecipePackFeedInstaller
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // Best effort: a leftover backup or staging tree is reported by the next inspection,
+            // Best effort: a leftover temporary generation is reported by the next inspection,
             // never by turning a successful install into a failure.
         }
     }
@@ -678,6 +798,13 @@ public static class RecipePackFeedInstaller
         && value.All(character => char.IsAsciiLetterOrDigit(character)
             || character is '.' or '-' or '_')
         && PathSafety.TryFileStem(value, MaximumFileStem, out _);
+
+    private sealed record FeedState(
+        int Schema = 1,
+        string? Active = null,
+        string? Previous = null,
+        string? UpdatedUtc = null,
+        string? Source = null);
 
     private sealed record PackIndexDocument
     {

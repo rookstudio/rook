@@ -126,6 +126,79 @@ public sealed class SandboxedGuestProcessFactoryTests
     }
 
     [Fact]
+    public void BuildIncludesAdditionalResolvedRootsInCommandPlan()
+    {
+        using var fixture = new SandboxFixture();
+        fixture.PrepareModuleWorkerRelease();
+        var snapshot = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "module-snapshot")).FullName;
+        var primary = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-primary")).FullName;
+        var additional = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "store-additional")).FullName;
+        var state = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "module-state")).FullName;
+        var cache = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "module-cache")).FullName;
+        Assert.True(
+            ModuleSandboxGrants.TryParse("""
+                {
+                  "schemaVersion": 1,
+                  "state": [{ "name": "data", "maxBytes": 1048576 }],
+                  "cache": [{ "name": "scratch", "maxBytes": 1048576 }],
+                  "roots": [
+                    { "name": "kernel-store", "role": "content-store", "access": "write" }
+                  ]
+                }
+                """,
+                out var grants,
+                out var error),
+            error);
+        var guest = new SandboxGuestModule(
+            "fixture",
+            snapshot,
+            "Fixture.dll",
+            "Fixture.Entry",
+            grants!,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["kernel-store"] = primary,
+            },
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["data"] = state,
+                ["scratch"] = cache,
+            },
+            ImmutableArray.Create(state, cache))
+        {
+            ResolvedAdditionalRoots = new Dictionary<string, IReadOnlyList<string>>(
+                StringComparer.Ordinal)
+            {
+                ["kernel-store"] = [additional],
+            },
+        };
+        var executable = Path.Combine(additional, "tool");
+        File.WriteAllText(executable, "#!/bin/sh\necho guest-command\n");
+        SandboxFixture.MakeExecutable(executable);
+        var spec = new ProcessSessionSpec(
+            executable,
+            ["arg"],
+            additional,
+            new Dictionary<string, string>(StringComparer.Ordinal));
+        var factory = new SandboxedGuestProcessFactory(
+            fixture.HelperReleaseRoot,
+            captureSnapshot: SandboxTestSupport.AvailableSnapshot);
+
+        var result = factory.Build(guest, spec);
+
+        Assert.True(result.IsAllowed, Describe(result.Refusals));
+        var plan = Assert.IsType<SandboxedGuestProcess>(result.Process).Plan;
+        Assert.Contains(primary, plan.WritableRoots);
+        Assert.Contains(additional, plan.WritableRoots);
+        Assert.Equal(additional, plan.WorkingDirectory);
+    }
+
+    [Fact]
     public void RejectsGuestPathsOutsideGrantedRoots()
     {
         using var fixture = new SandboxFixture();

@@ -138,9 +138,13 @@ supported.
   there is no module or guest toggle, and changes apply on startup or the next generation, never
   per invocation. `sandbox.grants.json` is a signed capability declaration for guest execution,
   not a module-selected mode and not an authority grant; official and third-party packages are
-  accepted with or without it. `usage: http` credential grants are
-  host-resolved header bindings; `usage: launch`/`usage: tool` remain declaration-only/unsupported
-  in the guest profile. A grants-bearing module runs in the guest only when placement policy
+  accepted with or without it. `usage: http` credentials are host-resolved header bindings;
+  `usage: launch` and `usage: tool` credentials are host-resolved secret-looking settings with
+  distinct bounded placeholders: `launch` injects `LaunchSecretMaterial` into approved launch
+  workflows (merged with account material), `tool` substitutes placeholders in
+  `process-session.start` arguments/environment with censoring and post-substitution validation;
+  values never enter guest configuration/bootstrap or replies, and `launchable.process-start`
+  does not inject credentials. A grants-bearing module runs in the guest only when placement policy
   selects the guest and its fingerprint is approved; missing Linux controls fail closed with
   `sandbox.unavailable` and never fall back in-process.
   Official packages without grants are accepted in transition in-process only (not force-guest
@@ -272,12 +276,17 @@ supported.
   snapshot approves the bytes, role, RID, contract/API, descriptor, file tree and dependency
   closure. The verified cache/watermark lives under `trust/official-addons/<channel>/`; missing,
   corrupt or expired evidence disables only the add-on branch while bundled modules continue. The
-  explicit foreground `rl module official refresh`
-  command and signed-registry install/update/rollback store path exist, but no background refresh
-  scheduler is registered yet; withdrawal takes effect on the next generation/startup, not in
-  already-executed code. Guest placement also has these current limits: no in-flight storage or
-  cgroup filesystem quota (state/cache budgets are checked before and after dispatch only, so
-  concurrent writes can overrun until the next check); the native helper command mode used for guest
+  daemon scheduler optionally refreshes the official add-on inventory periodically (default every
+  6 h; first pass waits the larger of the scheduler initial delay and interval; disabled when the
+  interval is non-positive or the generation provides no refresh service; failures are logged and
+  do not disrupt content-update scheduling). The explicit foreground `rl module official refresh`
+  command and signed-registry install/update/rollback store path remain; withdrawal still takes
+  effect on the next generation/startup, not in already-executed code. Guest placement also has
+  these current limits: no OS filesystem or cgroup quota — state/cache byte budgets are accounting
+  checks before dispatch, periodically during dispatch (30 s default, injectable), at host-call
+  boundaries including `process-session.wait`, and after dispatch/failure; an overrun cancels the
+  in-flight dispatch with `sandbox.storage-limit`, but concurrent writes between checks can still
+  overrun the declared limit; the native helper command mode used for guest
   process sessions has a restricted syscall allowlist with no network sockets and no `kill(2)`, so some JVM
   or tool features may fail, and its qualification smoke needs a delegated cgroup service; guest
   HTTP streaming has a 2 GiB cumulative response cap and a per-chunk idle timeout; HTTP credential
@@ -285,8 +294,13 @@ supported.
   optional prefix (missing required, invalid, unknown-origin or overlapping same-header bindings
   fail closed; `optional: true` skips missing), inject only for matching granted origins per
   request/redirect hop and never expose the value to the guest; `usage: launch` and `usage: tool`
-  credential grants remain unsupported (no injection path; required ones refused, optional ones
-  skipped); account launch material requires a selected/authorized account and manifest-declared
+  grants require a declared secret-looking host setting, distinct bounded placeholder and known
+  origin (missing required/invalid/undeclared/duplicate fail closed; `optional: true` skips
+  missing); launch grants inject placeholders through `LaunchSecretMaterial` into approved launch
+  workflows (merged with account launch material) and tool grants substitute placeholders in
+  `process-session.start` arguments/environment, censor the resolved values and validate
+  post-substitution bounds; values never enter guest configuration/bootstrap or replies, and
+  `launchable.process-start` does not inject credentials; account launch material requires a selected/authorized account and manifest-declared
   capability and returns only explicitly non-secret visible facts; large share payloads and
   documents use host-owned chunked blob staging under the unchanged 48 KiB inner request and 64 KiB
   host-call envelopes, and guest share apply receives host-derived one-shot dispatch consent only
@@ -299,11 +313,14 @@ supported.
   `extensionPoints` declarations and generates typed provider/client adapters with payload
   validation for their named operations, while the generic lane still carries bounded opaque strict
   JSON and `sandbox.grants.json` `exports` is not a generic contract-enforcement mechanism;
-  selected-file dispatch consent requires fully-qualified CLI paths (a relative CLI path is not
-  covered even when a module normalizes it inside the guest); pre-release in-process module state
+  selected-file dispatch consent uses exact normalized host paths; the CLI resolves relative
+  `ParamControl.File`/`ParamControl.Directory` values to absolute paths against the host cwd
+  before dispatch, while daemon-originated relative invocations still lack client-cwd consent
+  and are not covered; pre-release in-process module state
   and pre-split library stores are not migrated — there are no users yet and the project starts
   clean, so old state is neither imported nor auto-upgraded; and there is no background
-  grant/refresh scheduler beyond the current explicit commands. Sunrise, SS14, the HoYo family (Genshin, Honkai,
+  grant/revocation scheduler beyond the periodic official add-on inventory refresh and explicit
+  commands. Sunrise, SS14, the HoYo family (Genshin, Honkai,
   HSR, ZZZ), RimWorld, Terraria, Minecraft, Hytale and DRG carry signed grants and guest tests.
   In-process official code remains trusted and can technically bypass API conventions; the guest
   placement is the enforced boundary. Persistent guest setup roots require explicit module settings
@@ -319,12 +336,15 @@ supported.
   contract lane with `ExtensionOperationScope`; `force-guest` refuses/skips it, so DRG pak
   operations fail closed there while the main guest module still loads. `drg-mint` is an
   independent optional package contributing through `drg/integration@2` without modifying DRG
-  source; it is not a component of `drg`. Minecraft guest mode cannot see
-  additional content-store roots beyond `kernel-store` or ambient Prism discovery outside
-  `RL_PRISM_INSTANCES`; Hytale guest mode only reaches its declared fixed origins and refuses
-  arbitrary mirror hostnames. DRG guest mode supports the declared public mod.io origins and
-  explicit `RL_DRG_DIR`/Steam root settings; local mod files outside granted roots and arbitrary
-  third-party URLs fail closed, and state/cache grants are 1 GiB each. Per-module unsandboxed
+  source; it is not a component of `drg`. Minecraft guest mode reaches additional content-store
+  roots configured through `KernelWorkspace.AdditionalStoreRoots` (`RL_KERNEL_STORE_ROOTS`) under
+  the approved `kernel-store` grant (included in consent fingerprint and host/worker/process
+  scopes) but no ambient Prism discovery outside `RL_PRISM_INSTANCES`; Hytale guest mode only
+  reaches its declared fixed origins and refuses arbitrary mirror hostnames. DRG guest mode
+  supports the declared public mod.io origins and explicit `RL_DRG_DIR`/Steam root settings;
+  local mod files are passed explicitly with `--file` and host-staged through `ISelectedFileAccess`
+  into module staging (raw local paths in `sources` are rejected when that seam is present);
+  arbitrary third-party URLs fail closed, and state/cache grants are 1 GiB each. Per-module unsandboxed
   grants exist in CLI/API/backend and desktop UI. One module
   generation uses one collectible `AssemblyLoadContext`, so
   modules can share private dependencies; unloading is all-or-nothing and in-process modules in one
@@ -333,9 +353,13 @@ supported.
   the old context in the same process. A one-shot CLI process exits instead. The unload is a GC
   boundary, not a guarantee that an object graph with an external root disappears; on Windows a
   DLL mapped by the old generation can still prevent an in-place update until collection completes.
-  Registry installs and updates resolve dependency ranges, prefer an installed version that
-  satisfies every range and otherwise upgrade an out-of-range installed dependency to a compatible
-  offer. The lockfile is an explicit restore snapshot, not a general-purpose package manager.
+  Registry resolution uses a deterministic bounded backtracking constraint solver (10,000
+  candidate steps) that tracks installed/provided versions as candidates alongside signed offers
+  and fails if no single version satisfies every range. Signed offers requiring a newer
+  `minHostApi` stay structurally valid but are hidden per candidate with a registry warning
+  instead of invalidating the whole registry; updates also enforce unchanged installed
+  dependency ranges and validate reverse dependents before staging. The lockfile is an explicit
+  restore snapshot, not a general-purpose package manager.
 - The account provider modules declare game-session capabilities; Microsoft advertises the Minecraft
   Java session flavor. A different game needs its own capability/provider contract.
 - Recipes is provider-driven for loader families and package sources; its pack contract is public,
@@ -433,14 +457,16 @@ supported.
   when the active transfer ends and resume starts from the part. The queue is explicit, not a
   daemon scheduler.
 - The mapped archive installer (`rl content archive plan|apply`) is neutral and mapping-driven: a
-  caller supplies the root, archive-prefix mappings and headless choices. It extracts zip/tar under
-  the normal archive limits and hands the selected files to the deployment engine. 7z and RAR are
-  refused at plan time (7z is read through SharpCompress under the same limits; RAR remains an
-  explicit refusal). `rl content archive fomod` parses `fomod/ModuleConfig.xml` with explicit
-  headless group choices and evaluates flag and game-version dependencies. `fomod-apply` verifies
-  the plan hash and writes the selected sources through the deployment engine. A file dependency
-  needs an installed-file inventory and is reported as unresolved rather than guessed; a FOMOD
-  condition that needs that inventory is not applied.
+  caller supplies the root, archive-prefix mappings and headless choices. It extracts zip/tar/7z
+  under the normal archive limits and hands the selected files to the deployment engine; RAR is
+  refused at the container header (7z is read through SharpCompress under the same limits).
+  `rl content archive fomod` parses `fomod/ModuleConfig.xml` with explicit headless group choices
+  and evaluates flag and game-version dependencies. `fomod-apply` verifies the plan hash and
+  writes the selected sources through the deployment engine. Archive/FOMOD planning accepts an
+  optional read-only `IInstalledFileInventory`; a file dependency resolves only from explicit
+  Missing/Inactive/Active/Unknown observations, and an absent inventory or Unknown observation
+  warns and stays unresolved rather than guessing (a condition needing it is not applied).
+  Recipes supplies an inventory from the current profile plus the observed game tree.
 - Install is a
   delegated `IContentApply`: the game owns the closure and package mutation, and a game without the
   capability returns `content.no-apply`. A game that also exposes `IContentDeployment` gets the
@@ -536,17 +562,20 @@ supported.
   stores schema-2 `loadOrder`, exposes `recipe mods order` and the platform `ReorderAsync`/`SortAsync`
   edits, and lets the family render its own order file during activation. A family without that
   capability refuses order edits. Each package also records its install rule, mod type, headless
-  `group=value` choices and plan hash. Providers get a compiled FOMOD/manual helper rather than
-  rebuilding those parsers. `IBackupGame` covers the local launcher layout and `ICaptureSource`
+  `group=value` choices and plan hash. Providers get a compiled FOMOD/manual helper over the
+  neutral planner (FOMOD file dependencies use the optional inventory) rather than rebuilding
+  those parsers. `IBackupGame` covers the local launcher layout and `ICaptureSource`
   covers Steam's screenshot folder; there is still no verified game save root or netplay endpoint,
   so `ISaveGame`/`INetplayGame` are not claimed. Classic MelonLoader, UnityModManager, Northstar,
   GDWeave and Shimloader descriptors and rules ship; curated packs cover Backpack Hero, A Dance
   of Fire and Ice, Palworld and twelve more Shimloader games, WEBFISHING and Northstar.
   Compiled deployment callers can opt into the engine's per-file winner policy, and Recipes
   materializes the profile winner and shadows the losers. A separately
-  shipped signed feed is managed as immutable generations with
-  `rl recipe packs check/update/rollback`; activation is restart-scoped because cards are composed
-  at module load. Thunderstore has no reviewed game-version compatibility source, so recipes
+  shipped signed feed lives in one immutable generation store
+  (`<data>/recipe-packs/generations/<index-sha256>/` selected by `feed.json`) written by both
+  `rl feed install` and `rl recipe packs check/update/rollback`; flat legacy feeds are ignored
+  without migration, old generations are not pruned automatically, and activation is
+  restart-scoped because cards are composed at module load. Thunderstore has no reviewed game-version compatibility source, so recipes
   truthfully reports the `latest` policy and keeps exact pins, loader requirements and file
   verification as its safety net (`FR-0119`).
 - Steam and Library home cards are dynamic: each module registers an `IGameStatusProvider` on the
@@ -563,15 +592,16 @@ supported.
   persistent setup roots require explicit module settings rather than ambient home discovery:
   RimWorld uses `RL_RIMWORLD_DIR`, `RL_RIMWORLD_CONFIG` and `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT`;
   Terraria uses `RL_TERRARIA_DATA` and `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT`; Minecraft uses
-  `RL_PRISM_INSTANCES` for Prism discovery and cannot reach additional kernel store roots beyond
-  `kernel-store`; Hytale uses `RL_HYTALE_ROOT`, `RL_HYTALE_GAME_DIR` and `RL_HYTALE_USER_DATA` and
+  `RL_PRISM_INSTANCES` for Prism discovery and reaches additional content-store roots from
+  `RL_KERNEL_STORE_ROOTS` under the approved `kernel-store` grant; Hytale uses `RL_HYTALE_ROOT`, `RL_HYTALE_GAME_DIR` and `RL_HYTALE_USER_DATA` and
   only reaches its fixed declared origins; the HoYo family uses `RL_GENSHIN_DIR`, `RL_HONKAI_DIR`,
   `RL_HSR_DIR`, `RL_ZZZ_DIR` and `RL_HOYOPLAY_DIR`; DRG uses `RL_DRG_DIR`,
   `RELIB_STEAM_ROOT`/`RL_STEAM_ROOT` and only its declared mod.io origins. DRG's `drg-codec`
   host-trusted component loads in-process with the trusted package and is refused/skipped under
   `force-guest`; the independent `drg-mint` package follows its own identity's placement policy.
-  Guest DRG cannot read arbitrary local mod sources outside granted roots and fails
-  closed on arbitrary third-party URLs. A configured path outside the granted root is refused;
+  Guest DRG stages local mod files through host `--file` (`ISelectedFileAccess`) into module
+  staging; raw local paths in `sources` are rejected when that seam is present, and arbitrary
+  third-party URLs fail closed. A configured path outside the granted root is refused;
   this is a guest sandbox limitation, not an overridable environment lookup.
 - Sunrise's installer downloads and unpacks directly, and Steam-owned install/update/launch
   (Terraria, Valheim) is an external handoff. Those effects are not journalled, so kernel recovery

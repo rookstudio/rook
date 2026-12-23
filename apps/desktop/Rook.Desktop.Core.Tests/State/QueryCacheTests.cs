@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Reflection;
 using System.Threading.Channels;
 using FluentAssertions;
 using Re.Product.Api;
@@ -231,6 +233,68 @@ public sealed class QueryCacheTests
         (await rig.Cache.GetOrLoadAsync(descriptor, Load)).Should().Be("fresh");
         calls.Should().Be(2);
         rig.Cache.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Invalidation_churn_does_not_retain_per_key_bookkeeping()
+    {
+        await using var rig = await CreateRigAsync();
+        for (var index = 0; index < 4096; index++)
+            rig.Cache.Invalidate(new QueryKey("invalidate-churn", $"key-{index}"));
+
+        rig.Cache.Count.Should().Be(0);
+        var retainedEntries = typeof(QueryCache)
+            .GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Select(field => field.GetValue(rig.Cache))
+            .OfType<IDictionary>()
+            .Sum(dictionary => dictionary.Count);
+        retainedEntries.Should().Be(0,
+            "invalidated keys must not leave per-key bookkeeping behind once they are no longer cached or loading");
+    }
+
+    [Fact]
+    public async Task Manual_invalidate_prevents_replaced_flight_from_overwriting_new_load()
+    {
+        await using var rig = await CreateRigAsync();
+        var descriptor = new QueryDescriptor(
+            new QueryKey("overview", "replace-race"),
+            [],
+            AllDomains: true);
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        async Task<string> Load(CancellationToken ct)
+        {
+            var call = Interlocked.Increment(ref calls);
+            if (call == 1)
+            {
+                firstStarted.TrySetResult();
+                await firstRelease.Task.WaitAsync(ct);
+                return "stale";
+            }
+            secondStarted.TrySetResult();
+            await secondRelease.Task.WaitAsync(ct);
+            return "fresh";
+        }
+
+        var first = rig.Cache.GetOrLoadAsync(descriptor, Load).AsTask();
+        await firstStarted.Task.TimeoutAsync();
+        rig.Cache.Invalidate(descriptor.Key);
+        var second = rig.Cache.GetOrLoadAsync(descriptor, Load).AsTask();
+        await secondStarted.Task.TimeoutAsync();
+
+        firstRelease.TrySetResult();
+        (await first.TimeoutAsync()).Should().Be("stale");
+        rig.Cache.Count.Should().Be(0,
+            "the invalidated flight must not overwrite the cache while its replacement is loading");
+
+        secondRelease.TrySetResult();
+        (await second.TimeoutAsync()).Should().Be("fresh");
+        rig.Cache.Count.Should().Be(1);
+        (await rig.Cache.GetOrLoadAsync(descriptor, Load)).Should().Be("fresh");
+        calls.Should().Be(2);
     }
 
     [Fact]

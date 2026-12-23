@@ -207,6 +207,23 @@ public sealed class DiagnosticSessionSnapshotStoreTests : IDisposable
     }
 
     [Fact]
+    public void Write_releases_per_destination_lock_entries_after_completion()
+    {
+        var store = new DiagnosticSessionSnapshotStore(Path.Combine(_root, "lock-cleanup"));
+        store.Write(Snapshot("eco:example", "main"));
+        store.Write(Snapshot("eco:example", "main", exitCode: 2));
+        store.Write(Snapshot("eco:example", "other"));
+
+        var locks = (System.Collections.IDictionary)typeof(DiagnosticSessionSnapshotStore)
+            .GetField(
+                "InstanceWriteLocks",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .GetValue(null)!;
+        locks.Keys.Cast<string>().Should().NotContain(
+            key => key.StartsWith(store.Root, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Corrupt_oversized_or_mismatched_snapshots_read_as_null()
     {
         var store = new DiagnosticSessionSnapshotStore(Path.Combine(_root, "invalid"));

@@ -19,7 +19,8 @@ internal sealed class SandboxModuleDispatchLeases
 
     private static readonly ConcurrentDictionary<string, byte> ProcessLeases =
         new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> ProcessStateGates =
+    private static readonly object ProcessStateGateSync = new();
+    private static readonly Dictionary<string, ProcessStateGate> ProcessStateGates =
         new(StringComparer.Ordinal);
 
     private readonly string? _root;
@@ -176,11 +177,12 @@ internal sealed class SandboxModuleDispatchLeases
     {
         Directory.CreateDirectory(root);
         var lockPath = Path.Combine(root, StateLockFileName);
-        var gate = ProcessStateGates.GetOrAdd(
-            lockPath,
-            static _ => new SemaphoreSlim(1, 1));
-        if (!gate.Wait(TimeSpan.FromSeconds(5)))
+        var gate = RentProcessStateGate(lockPath);
+        if (!gate.Semaphore.Wait(TimeSpan.FromSeconds(5)))
+        {
+            ReturnProcessStateGate(lockPath, gate);
             throw new IOException("The sandbox dispatch lease state lock is busy.");
+        }
         try
         {
             var deadline = Environment.TickCount64 + 2000;
@@ -196,7 +198,7 @@ internal sealed class SandboxModuleDispatchLeases
                         FileShare.None,
                         1,
                         FileOptions.None);
-                    return new StateLock(stream, gate);
+                    return new StateLock(stream, lockPath, gate);
                 }
                 catch (IOException) when (Environment.TickCount64 < deadline)
                 {
@@ -207,9 +209,50 @@ internal sealed class SandboxModuleDispatchLeases
         }
         catch
         {
-            gate.Release();
+            ReleaseProcessStateGate(lockPath, gate);
             throw;
         }
+    }
+
+    private static ProcessStateGate RentProcessStateGate(string lockPath)
+    {
+        lock (ProcessStateGateSync)
+        {
+            if (!ProcessStateGates.TryGetValue(lockPath, out var gate))
+            {
+                gate = new ProcessStateGate();
+                ProcessStateGates.Add(lockPath, gate);
+            }
+            gate.References++;
+            return gate;
+        }
+    }
+
+    private static void ReleaseProcessStateGate(string lockPath, ProcessStateGate gate)
+    {
+        gate.Semaphore.Release();
+        ReturnProcessStateGate(lockPath, gate);
+    }
+
+    private static void ReturnProcessStateGate(string lockPath, ProcessStateGate gate)
+    {
+        var dispose = false;
+        lock (ProcessStateGateSync)
+        {
+            if (--gate.References == 0)
+            {
+                ProcessStateGates.Remove(lockPath);
+                dispose = true;
+            }
+        }
+        if (dispose)
+            gate.Semaphore.Dispose();
+    }
+
+    private sealed class ProcessStateGate
+    {
+        internal readonly SemaphoreSlim Semaphore = new(1, 1);
+        internal int References;
     }
 
     private static string LeaseKey(string operation, string step)
@@ -220,7 +263,10 @@ internal sealed class SandboxModuleDispatchLeases
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 
-    private sealed class StateLock(FileStream stream, SemaphoreSlim gate) : IDisposable
+    private sealed class StateLock(
+        FileStream stream,
+        string lockPath,
+        ProcessStateGate gate) : IDisposable
     {
         private int _disposed;
 
@@ -228,8 +274,14 @@ internal sealed class SandboxModuleDispatchLeases
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
-            stream.Dispose();
-            gate.Release();
+            try
+            {
+                stream.Dispose();
+            }
+            finally
+            {
+                ReleaseProcessStateGate(lockPath, gate);
+            }
         }
     }
 

@@ -138,6 +138,35 @@ public sealed class AssetPackageInstallerTests : IDisposable
             .Which.Code.Should().Be(AssetPackageErrorCodes.UnsafePath);
     }
 
+    [Fact]
+    public async Task PackageLocksAreReleasedAfterInstallRefusalAndRemove()
+    {
+        var assetsRoot = Path.Combine(_root, "assets");
+        var archive = WriteZip(
+            "lock-release.zip",
+            ("assets.json", """
+                {"schemaVersion":1,"id":"theme.release","version":"1.0.0","kind":"theme",
+                 "displayName":"Release","entry":"theme.json"}
+                """),
+            ("theme.json", """{"colors":{"primary":"#FFFFFF"}}"""));
+        var installer = new AssetPackageInstaller(assetsRoot);
+        var digest = await Sha256Async(archive);
+
+        await installer.InstallAsync(archive, digest);
+        var duplicate = () => installer.InstallAsync(archive, digest);
+        (await duplicate.Should().ThrowAsync<AssetPackageException>())
+            .Which.Code.Should().Be(AssetPackageErrorCodes.AlreadyInstalled);
+        installer.Remove("theme.release").Should().BeTrue();
+
+        var locks = (System.Collections.IDictionary)typeof(AssetPackageInstaller)
+            .GetField(
+                "AssetLocks",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .GetValue(null)!;
+        locks.Keys.Cast<string>().Should().NotContain(key =>
+            key.StartsWith(installer.Root + "\0", StringComparison.Ordinal));
+    }
+
     private string WriteZip(string name, params (string Name, string Content)[] entries)
     {
         var path = Path.Combine(_root, name);

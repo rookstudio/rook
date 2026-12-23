@@ -515,6 +515,79 @@ public sealed class SandboxModuleDispatcherTests
             var activeDirectory = Path.Combine(stateRoot, "active");
             if (Directory.Exists(activeDirectory))
                 Directory.EnumerateFiles(activeDirectory).Should().BeEmpty();
+            var statePrefix = Path.GetFullPath(stateRoot) + Path.DirectorySeparatorChar;
+            StaticMap(typeof(SandboxModuleDispatchLeases), "ProcessStateGates")
+                .Keys.Cast<string>().Should().NotContain(
+                    key => key.StartsWith(statePrefix, StringComparison.Ordinal));
+            StaticMap(typeof(SandboxModuleDispatchLeases), "ProcessLeases")
+                .Keys.Cast<string>().Should().NotContain(
+                    key => key.StartsWith(statePrefix, StringComparison.Ordinal));
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public void DispatchLeaseStateGatesAreRemovedAfterEachStateRootUse()
+    {
+        var firstRoot = Directory.CreateTempSubdirectory("rook-lease-gate-a-").FullName;
+        var secondRoot = Directory.CreateTempSubdirectory("rook-lease-gate-b-").FullName;
+        try
+        {
+            var first = new SandboxModuleDispatchLeases(firstRoot);
+            using (first.Acquire("worker.gate", "step-1"))
+            {
+                first.IsActive("worker.gate", "step-1").Should().BeTrue();
+                using (first.Acquire("worker.gate-2", "step-1"))
+                    first.IsActive("worker.gate-2", "step-1").Should().BeTrue();
+            }
+            first.IsActive("worker.gate", "step-1").Should().BeFalse();
+            first.CleanupStaleOrphans();
+
+            var second = new SandboxModuleDispatchLeases(secondRoot);
+            using (second.Acquire("worker.gate", "step-1"))
+                second.IsActive("worker.gate", "step-1").Should().BeTrue();
+            second.CleanupStaleOrphans();
+
+            var gates = StaticMap(typeof(SandboxModuleDispatchLeases), "ProcessStateGates");
+            var firstPrefix = Path.GetFullPath(firstRoot) + Path.DirectorySeparatorChar;
+            var secondPrefix = Path.GetFullPath(secondRoot) + Path.DirectorySeparatorChar;
+            gates.Keys.Cast<string>().Should().NotContain(key =>
+                key.StartsWith(firstPrefix, StringComparison.Ordinal)
+                || key.StartsWith(secondPrefix, StringComparison.Ordinal));
+        }
+        finally
+        {
+            TryDelete(firstRoot);
+            TryDelete(secondRoot);
+        }
+    }
+
+    [Fact]
+    public void DomainLockGatesAreRemovedAfterReleaseAndTimeout()
+    {
+        var root = Directory.CreateTempSubdirectory("rook-domain-gates-").FullName;
+        try
+        {
+            var first = new SandboxDomainLockCoordinator(root, TimeSpan.FromMilliseconds(500));
+            var second = new SandboxDomainLockCoordinator(root, TimeSpan.FromMilliseconds(50));
+            var held = first.Acquire(["a.domain", "b.domain"]).Scope;
+            held.Should().NotBeNull();
+            var blocked = second.Acquire(["a.domain"]);
+            blocked.Succeeded.Should().BeFalse();
+            blocked.Refusal!.Reason.Should().Be(SandboxRevocationRefusalReason.Busy);
+            held!.Dispose();
+            using (var reacquired = first.Acquire(["a.domain", "b.domain"]).Scope)
+                reacquired.Should().NotBeNull();
+
+            var gates = StaticMap(typeof(SandboxDomainLockCoordinator), "ProcessGates");
+            var lockRoot = Path.Combine(
+                Path.GetFullPath(root),
+                SandboxRevocationPaths.DirectoryName) + Path.DirectorySeparatorChar;
+            gates.Keys.Cast<string>().Should().NotContain(
+                key => key.StartsWith(lockRoot, StringComparison.Ordinal));
         }
         finally
         {
@@ -703,6 +776,13 @@ public sealed class SandboxModuleDispatcherTests
         mapped.Code.Should().Be("ledger.reuse");
         mapped.Message.Should().Contain("already completed");
     }
+
+    private static System.Collections.IDictionary StaticMap(Type type, string fieldName) =>
+        (System.Collections.IDictionary)type
+            .GetField(
+                fieldName,
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .GetValue(null)!;
 
     private static Task<TReply> CreateHostCalls<TCall, TReply>(
         TCall call,

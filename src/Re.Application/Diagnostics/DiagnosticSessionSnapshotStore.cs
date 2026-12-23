@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -71,7 +70,8 @@ internal sealed class DiagnosticSessionSnapshotStore
     internal const int MaximumActionCharacters = 128;
     internal const int MaximumIdentifierCharacters = 128;
 
-    private static readonly ConcurrentDictionary<string, object> InstanceWriteLocks =
+    private static readonly object InstanceWriteLockSync = new();
+    private static readonly Dictionary<string, InstanceWriteLock> InstanceWriteLocks =
         new(StringComparer.Ordinal);
     private static readonly TimeSpan SnapshotLockTimeout = TimeSpan.FromSeconds(5);
 
@@ -271,36 +271,73 @@ internal sealed class DiagnosticSessionSnapshotStore
         var prepared = Prepare(snapshot);
         var bytes = SerializeWithinBudget(ref prepared);
         var destination = PathFor(prepared.GameId, prepared.InstanceId);
-        lock (InstanceWriteLocks.GetOrAdd(destination, static _ => new object()))
+        var writeLock = RentInstanceWriteLock(destination);
+        try
         {
-            EnsureRootDirectory();
-            var lockExisted = DiagnosticPathSafety.ExistsOrIsLink(SnapshotLockPath);
-            using var crossProcess = AcquireSnapshotLock(SnapshotLockTimeout);
-            EnsureOrdinalInitializedForWrite(lockExisted);
-            var existing = Read(prepared.GameId, prepared.InstanceId);
-            if (existing is not null && IsOlder(prepared, existing))
-                return;
-            if (DiagnosticPathSafety.HasReparsePoint(_root, _root))
-                throw new IOException("The diagnostics snapshot directory is a link.");
-            if (File.Exists(destination)
-                && DiagnosticPathSafety.HasReparsePoint(destination, _root))
+            lock (writeLock.Sync)
             {
-                throw new IOException("The diagnostics snapshot file is a link.");
+                EnsureRootDirectory();
+                var lockExisted = DiagnosticPathSafety.ExistsOrIsLink(SnapshotLockPath);
+                using var crossProcess = AcquireSnapshotLock(SnapshotLockTimeout);
+                EnsureOrdinalInitializedForWrite(lockExisted);
+                var existing = Read(prepared.GameId, prepared.InstanceId);
+                if (existing is not null && IsOlder(prepared, existing))
+                    return;
+                if (DiagnosticPathSafety.HasReparsePoint(_root, _root))
+                    throw new IOException("The diagnostics snapshot directory is a link.");
+                if (File.Exists(destination)
+                    && DiagnosticPathSafety.HasReparsePoint(destination, _root))
+                {
+                    throw new IOException("The diagnostics snapshot file is a link.");
+                }
+                var temporary = Path.Combine(
+                    _root,
+                    "." + Path.GetFileName(destination) + "." + Guid.NewGuid().ToString("n") + ".tmp");
+                try
+                {
+                    WriteTemporaryFile(temporary, bytes);
+                    File.Move(temporary, destination, overwrite: true);
+                }
+                finally
+                {
+                    TryDelete(temporary);
+                }
+                Prune();
             }
-            var temporary = Path.Combine(
-                _root,
-                "." + Path.GetFileName(destination) + "." + Guid.NewGuid().ToString("n") + ".tmp");
-            try
-            {
-                WriteTemporaryFile(temporary, bytes);
-                File.Move(temporary, destination, overwrite: true);
-            }
-            finally
-            {
-                TryDelete(temporary);
-            }
-            Prune();
         }
+        finally
+        {
+            ReturnInstanceWriteLock(destination, writeLock);
+        }
+    }
+
+    private static InstanceWriteLock RentInstanceWriteLock(string destination)
+    {
+        lock (InstanceWriteLockSync)
+        {
+            if (!InstanceWriteLocks.TryGetValue(destination, out var entry))
+            {
+                entry = new InstanceWriteLock();
+                InstanceWriteLocks.Add(destination, entry);
+            }
+            entry.References++;
+            return entry;
+        }
+    }
+
+    private static void ReturnInstanceWriteLock(string destination, InstanceWriteLock entry)
+    {
+        lock (InstanceWriteLockSync)
+        {
+            if (--entry.References == 0)
+                InstanceWriteLocks.Remove(destination);
+        }
+    }
+
+    private sealed class InstanceWriteLock
+    {
+        internal readonly object Sync = new();
+        internal int References;
     }
 
     private FileStream AcquireSnapshotLock(TimeSpan timeout)

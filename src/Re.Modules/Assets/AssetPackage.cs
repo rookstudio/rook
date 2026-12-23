@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -89,7 +88,8 @@ public sealed class AssetPackageInstaller
         RejectLinks = true,
     };
 
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> AssetLocks = new(
+    private static readonly object AssetLockSync = new();
+    private static readonly Dictionary<string, AssetLockEntry> AssetLocks = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     private readonly string _root;
@@ -215,11 +215,13 @@ public sealed class AssetPackageInstaller
             var payload = await ReadPayloadAsync(entryPath, manifest, ct).ConfigureAwait(false);
 
             var gateKey = _root + "\0" + manifest.Id;
-            var gate = AssetLocks.GetOrAdd(gateKey, _ => new SemaphoreSlim(1, 1));
-            await gate.WaitAsync(ct).ConfigureAwait(false);
+            var gate = RentAssetLock(gateKey);
+            var acquired = false;
             string target;
             try
             {
+                await gate.Semaphore.WaitAsync(ct).ConfigureAwait(false);
+                acquired = true;
                 if (origin == DiagnosticAssetOrigins.Local
                     && DiagnosticAssetReceiptStore.Read(_root, manifest.Id) is
                     {
@@ -286,7 +288,9 @@ public sealed class AssetPackageInstaller
             }
             finally
             {
-                gate.Release();
+                if (acquired)
+                    gate.Semaphore.Release();
+                ReturnAssetLock(gateKey, gate);
             }
 
             return new AssetPackageInfo(
@@ -383,10 +387,12 @@ public sealed class AssetPackageInstaller
         }
 
         var gateKey = _root + "\0" + id;
-        var gate = AssetLocks.GetOrAdd(gateKey, _ => new SemaphoreSlim(1, 1));
-        gate.Wait();
+        var gate = RentAssetLock(gateKey);
+        var acquired = false;
         try
         {
+            gate.Semaphore.Wait();
+            acquired = true;
             if (!Directory.Exists(directory))
                 return false;
             if (IsReparsePoint(directory))
@@ -403,8 +409,45 @@ public sealed class AssetPackageInstaller
         }
         finally
         {
-            gate.Release();
+            if (acquired)
+                gate.Semaphore.Release();
+            ReturnAssetLock(gateKey, gate);
         }
+    }
+
+    private static AssetLockEntry RentAssetLock(string gateKey)
+    {
+        lock (AssetLockSync)
+        {
+            if (!AssetLocks.TryGetValue(gateKey, out var entry))
+            {
+                entry = new AssetLockEntry();
+                AssetLocks.Add(gateKey, entry);
+            }
+            entry.References++;
+            return entry;
+        }
+    }
+
+    private static void ReturnAssetLock(string gateKey, AssetLockEntry entry)
+    {
+        var dispose = false;
+        lock (AssetLockSync)
+        {
+            if (--entry.References == 0)
+            {
+                AssetLocks.Remove(gateKey);
+                dispose = true;
+            }
+        }
+        if (dispose)
+            entry.Semaphore.Dispose();
+    }
+
+    private sealed class AssetLockEntry
+    {
+        internal readonly SemaphoreSlim Semaphore = new(1, 1);
+        internal int References;
     }
 
     /// <summary>Marks one installed theme/locale package as the desktop's current selection. The

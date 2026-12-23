@@ -14,11 +14,9 @@ public sealed class QueryCache : IDisposable
     private readonly object _gate = new();
     private readonly Dictionary<QueryKey, IEntry> _entries = [];
     private readonly Dictionary<QueryKey, IInFlight> _inFlight = [];
-    private readonly Dictionary<QueryKey, long> _keyVersions = [];
     private readonly CancellationTokenSource _lifetime = new();
     private bool _disposed;
     private long _observedResetVersion;
-    private long _clearVersion;
 
     /// <summary>Creates a cache bound to a running state coordinator.</summary>
     public QueryCache(ApplicationStateCoordinator state)
@@ -101,7 +99,6 @@ public sealed class QueryCache : IDisposable
         lock (_gate)
         {
             _entries.Remove(key);
-            _keyVersions[key] = _keyVersions.GetValueOrDefault(key) + 1;
             _inFlight.Remove(key);
         }
     }
@@ -113,7 +110,6 @@ public sealed class QueryCache : IDisposable
         lock (_gate)
         {
             _entries.Clear();
-            _clearVersion++;
             _inFlight.Clear();
         }
     }
@@ -128,7 +124,6 @@ public sealed class QueryCache : IDisposable
             _disposed = true;
             _entries.Clear();
             _inFlight.Clear();
-            _keyVersions.Clear();
         }
         _state.DomainInvalidated -= OnDomainInvalidated;
         _state.CatalogChanged -= OnFullReset;
@@ -181,13 +176,6 @@ public sealed class QueryCache : IDisposable
                     ?? throw new InvalidOperationException(
                         "The state coordinator has no current stamp; start it before loading cached queries.");
                 var beforeReset = _state.ResetVersion;
-                long beforeClear;
-                long beforeKeyVersion;
-                lock (_gate)
-                {
-                    beforeClear = _clearVersion;
-                    beforeKeyVersion = _keyVersions.GetValueOrDefault(descriptor.Key);
-                }
                 T value;
                 try
                 {
@@ -214,9 +202,7 @@ public sealed class QueryCache : IDisposable
                     {
                         stale = true;
                     }
-                    else if (_clearVersion == beforeClear
-                        && _keyVersions.GetValueOrDefault(descriptor.Key) == beforeKeyVersion
-                        && _inFlight.TryGetValue(descriptor.Key, out var activeFlight)
+                    else if (_inFlight.TryGetValue(descriptor.Key, out var activeFlight)
                         && ReferenceEquals(activeFlight, flight))
                     {
                         _entries[descriptor.Key] = new Entry<T>(descriptor, beforeStamp, beforeReset, value);

@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace Re.Host.Sandbox;
 
 /// <summary>Canonical multi-domain lock coordinator. Distinct trust domains are always acquired
@@ -9,7 +7,8 @@ namespace Re.Host.Sandbox;
 /// across guest execution or other async work.</summary>
 internal sealed class SandboxDomainLockCoordinator
 {
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> ProcessGates =
+    private static readonly object ProcessGateSync = new();
+    private static readonly Dictionary<string, ProcessGate> ProcessGates =
         new(StringComparer.Ordinal);
 
     private readonly string _root;
@@ -57,12 +56,13 @@ internal sealed class SandboxDomainLockCoordinator
         foreach (var domain in distinct)
         {
             var lockPath = SandboxRevocationPaths.LockPath(_root, domain);
-            var gate = ProcessGates.GetOrAdd(lockPath, static _ => new SemaphoreSlim(1, 1));
+            var gate = RentProcessGate(lockPath);
             var remaining = deadline - Environment.TickCount64;
             if (remaining < 0)
                 remaining = 0;
-            if (!gate.Wait((int)Math.Min(remaining, int.MaxValue)))
+            if (!gate.Semaphore.Wait((int)Math.Min(remaining, int.MaxValue)))
             {
+                ReturnProcessGate(lockPath, gate);
                 Release(held);
                 return SandboxRevocationLockResult.Denied(new(
                     SandboxRevocationRefusalReason.Busy,
@@ -96,7 +96,7 @@ internal sealed class SandboxDomainLockCoordinator
             }
             catch (IOException)
             {
-                gate.Release();
+                ReleaseProcessGate(lockPath, gate);
                 Release(held);
                 return SandboxRevocationLockResult.Denied(new(
                     SandboxRevocationRefusalReason.Busy,
@@ -104,14 +104,20 @@ internal sealed class SandboxDomainLockCoordinator
             }
             catch (UnauthorizedAccessException)
             {
-                gate.Release();
+                ReleaseProcessGate(lockPath, gate);
                 Release(held);
                 return SandboxRevocationLockResult.Denied(new(
                     SandboxRevocationRefusalReason.Unavailable,
                     "revocation domain lock file is unavailable"));
             }
+            catch
+            {
+                ReleaseProcessGate(lockPath, gate);
+                Release(held);
+                throw;
+            }
 
-            held.Add(new HeldDomain(domain, gate, stream!));
+            held.Add(new HeldDomain(domain, lockPath, gate, stream!));
             _onAcquired?.Invoke(domain);
         }
 
@@ -121,17 +127,70 @@ internal sealed class SandboxDomainLockCoordinator
     private void Release(List<HeldDomain> held)
     {
         for (var index = held.Count - 1; index >= 0; index--)
-        {
-            var entry = held[index];
-            entry.Stream.Dispose();
-            entry.Gate.Release();
-            _onReleased?.Invoke(entry.Domain);
-        }
-
+            held[index].Release(_onReleased);
         held.Clear();
     }
 
-    internal readonly record struct HeldDomain(string Domain, SemaphoreSlim Gate, FileStream Stream);
+    private static ProcessGate RentProcessGate(string lockPath)
+    {
+        lock (ProcessGateSync)
+        {
+            if (!ProcessGates.TryGetValue(lockPath, out var gate))
+            {
+                gate = new ProcessGate();
+                ProcessGates.Add(lockPath, gate);
+            }
+            gate.References++;
+            return gate;
+        }
+    }
+
+    private static void ReleaseProcessGate(string lockPath, ProcessGate gate)
+    {
+        gate.Semaphore.Release();
+        ReturnProcessGate(lockPath, gate);
+    }
+
+    private static void ReturnProcessGate(string lockPath, ProcessGate gate)
+    {
+        var dispose = false;
+        lock (ProcessGateSync)
+        {
+            if (--gate.References == 0)
+            {
+                ProcessGates.Remove(lockPath);
+                dispose = true;
+            }
+        }
+        if (dispose)
+            gate.Semaphore.Dispose();
+    }
+
+    internal sealed class ProcessGate
+    {
+        internal readonly SemaphoreSlim Semaphore = new(1, 1);
+        internal int References;
+    }
+
+    internal readonly record struct HeldDomain(
+        string Domain,
+        string LockPath,
+        ProcessGate Gate,
+        FileStream Stream)
+    {
+        internal void Release(Action<string>? onReleased)
+        {
+            try
+            {
+                Stream.Dispose();
+            }
+            finally
+            {
+                SandboxDomainLockCoordinator.ReleaseProcessGate(LockPath, Gate);
+                onReleased?.Invoke(Domain);
+            }
+        }
+    }
 }
 
 /// <summary>Held multi-domain locks in canonical ascending order. Disposing releases them in
@@ -174,12 +233,7 @@ internal sealed class SandboxRevocationLockScope : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
         for (var index = _held.Count - 1; index >= 0; index--)
-        {
-            var entry = _held[index];
-            entry.Stream.Dispose();
-            entry.Gate.Release();
-            _onReleased?.Invoke(entry.Domain);
-        }
+            _held[index].Release(_onReleased);
     }
 }
 

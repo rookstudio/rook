@@ -46,6 +46,28 @@ internal static class ModulePackagingPolicy
         "Re.Steam",
     };
 
+    private static readonly HashSet<string> HostProvidedAssemblies = new(StringComparer.Ordinal)
+    {
+        "BouncyCastle.Cryptography",
+        "SharpCompress",
+        "System.IO.Hashing",
+        "Re.GameKit",
+        "Re.Sharing",
+    };
+
+    private static readonly string[] HostNativePrefixes =
+    [
+        "libSkiaSharp",
+        "SkiaSharp",
+        "libe_sqlite3",
+        "e_sqlite3",
+        "libAvaloniaNative",
+        "av_libglesv2",
+        "libHarfBuzzSharp",
+        "HarfBuzzSharp",
+        "SQLitePCLRaw",
+    ];
+
     /// <summary>The same token the official provenance script writes.</summary>
     public static string Classify(string name)
     {
@@ -74,13 +96,18 @@ internal static class ModulePackagingPolicy
         return "dependency";
     }
 
-    /// <summary>True for an assembly or native asset the host already provides.</summary>
+    /// <summary>True for an assembly the host or guest worker already provides.</summary>
     public static bool IsHostOwned(string name) => Classify(name) == "platform-contract";
 
+    /// <summary>True for a platform contract, a host dependency family or a shared implementation
+    /// assembly that the host publish or guest worker already ships.</summary>
+    public static bool IsHostProvided(string name) =>
+        IsHostOwned(name) || HostProvidedAssemblies.Contains(name);
+
+    /// <summary>True for a native or host-provided implementation asset the host already ships.
+    /// The caller decides whether the file sits at the package root or under a runtime alias;
+    /// matching is by name so those assets are found recursively.</summary>
     public static bool IsHostNative(string name) =>
-        name.StartsWith("libSkiaSharp", StringComparison.Ordinal)
-        || name.StartsWith("libe_sqlite3", StringComparison.Ordinal)
-        || name.Equals("e_sqlite3.dll", StringComparison.OrdinalIgnoreCase)
-        || name.StartsWith("SkiaSharp", StringComparison.OrdinalIgnoreCase)
-        || name.StartsWith("SQLitePCLRaw", StringComparison.OrdinalIgnoreCase);
+        HostNativePrefixes.Any(prefix =>
+            name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 }

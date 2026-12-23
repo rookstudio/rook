@@ -30,9 +30,9 @@ internal sealed record ModuleRegistryCheckResult(
 
 /// <summary>The offline publication gate for one child registry. It ties the source entry to the
 /// exact archive bytes and to the manifest and assembly inside it: id, version, kind and host API
-/// must agree; the archive must carry no host-owned assembly, PDB, XML or native host asset; every
-/// managed DLL must reference the host contract major; and the manifest signature must satisfy the
-/// supplied trust policy. The checker never loads package code.</summary>
+/// must agree; the archive must carry no host-provided assembly, PDB, XML or host native asset;
+/// every managed DLL must reference the host contract major; and the manifest signature must
+/// satisfy the supplied trust policy. The checker never loads package code.</summary>
 internal static class ModuleRegistryChecker
 {
     private const string ProvenanceFile = "provenance.json";
@@ -373,10 +373,12 @@ internal static class ModuleRegistryChecker
                 var name = Path.GetFileName(file);
                 var extension = Path.GetExtension(name);
                 if (extension.Equals(".dll", StringComparison.OrdinalIgnoreCase)
-                    && ModulePackagingPolicy.IsHostOwned(Path.GetFileNameWithoutExtension(name)))
+                    && ModulePackagingPolicy.IsHostProvided(
+                        Path.GetFileNameWithoutExtension(name)))
                 {
                     errors.Add(
-                        $"package carries host-owned assembly '{name}'; it must use the host copy.");
+                        $"package carries host-owned assembly '{name}'; host-provided "
+                        + "dependencies must use the host copy.");
                 }
 
                 if (ModulePackagingPolicy.IsHostNative(name))

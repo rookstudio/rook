@@ -80,8 +80,8 @@ checked numbers: [`compatibility-matrix.md`](compatibility-matrix.md).
 Pin the version tested (`0.1.0-pre`, assembly `5.0.0.0`, host contract 5). `Re.Module.Analyzers` is
 independent; rules/suppression in [`module-analyzers.md`](module-analyzers.md). `FetchView`,
 `FetchArt`, `ProductPresentation` and `Launcher*` payloads live in Contracts (no host/UI assembly for
-a status page); `Re.GameKit` ships in Sdk; Steam toolkit is at `rook-modules/libs/Re.Steam` via
-`$(ModulesRoot)`; both travel in packages.
+a status page); `Re.GameKit` is supplied by the host/guest worker; Steam toolkit is at
+`rook-modules/libs/Re.Steam` via `$(ModulesRoot)` and travels in packages.
 
 The release line publishes `Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing` and
 `Re.Module.Analyzers` at one version via `.github/workflows/sdk-release.yml` (`sdk-vX.Y.Z`, NuGet
@@ -264,8 +264,8 @@ on nuget.org; bundled feed is offline fallback. `scripts/check-sdk-template.sh` 
 `scripts/check-module-template.sh` proves detection, pack, verify, install, execution; `gate.sh` runs
 both. Module project excludes `tests/**/*.cs`. Commands: `rl module check <dir> --tests --load`,
 `rl module pack <dir> --key publisher.pem`, `rl module verify <archive> --trust-key <pub> --trust-mode pinned`;
-`check` is the source gate, `pack` strips host-owned assemblies/writes `provenance.json`/signs v6 and
-writes the archive, `verify` is the consumer gate.
+`check` is the source gate, `pack` strips host-provided assemblies and host-native SQLite/Skia
+assets, writes `provenance.json`/signs v6 and writes the archive, `verify` is the consumer gate.
 
 Manifest must be exact schema 5 with required `schemaVersion`, `id`, `assembly`, `entry`; schemas
 1–4 refused. Example: `{"schemaVersion":5,"packageFormat":2,"id":"external-sample",
@@ -309,9 +309,10 @@ lock: audit evidence, not a grant; loader never consults it.
 Checklist: build against contract 5 (`minHostApi: 5`, `schemaVersion: 5`, `packageFormat: 2`,
 `contributes.games`/`requires`); keep conformance empty in CI; add fake-service acceptance journey;
 ship only `module.json`, assembly + private deps; run `scripts/check-module-provenance.sh --strip
-<publish-root>` (removes platform-contract copies, writes `provenance.json`, fails on differing
-shared assemblies; `Re.Steam`/`Re.GameKit` stay module-local but copies must match); ship `sha256`,
-`signature`, `signatureAlgorithm` for redeployable packages and verify pinned.
+<publish-root>` (removes host-provided assemblies and host-native SQLite/Skia assets, writes
+`provenance.json`, fails on differing shared assemblies; `Re.Steam` stays module-local but copies
+must match); ship `sha256`, `signature`, `signatureAlgorithm` for redeployable packages and verify
+pinned.
 
 ```bash
 rl module list

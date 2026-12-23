@@ -1,4 +1,7 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using FluentAssertions;
 using Re.Module.Sdk;
 using Re.Product;
@@ -611,6 +614,591 @@ public sealed class LauncherModuleLoaderTests
         }
     }
 
+    [Fact]
+    public void PersistentSnapshotObjectStoreDeduplicatesFilesAcrossGenerations()
+    {
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var cacheRoot = tree.PathFor("cache");
+        var objectsDirectory = Path.Combine(cacheRoot, ".objects");
+
+        using (var first = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            first.Errors.Should().BeEmpty(string.Join("; ", first.Errors));
+            first.Modules.Should().ContainSingle();
+        }
+
+        var objectFiles = Directory.GetFiles(objectsDirectory);
+        objectFiles.Should().NotBeEmpty("every regular snapshot file has a content-addressed object");
+        objectFiles.All(path =>
+        {
+            var name = Path.GetFileName(path);
+            return name.Length == 64
+                && name.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
+        }).Should().BeTrue("object names are lower-case SHA-256 digests");
+        var firstGeneration = Directory.GetDirectories(Path.Combine(cacheRoot, "external-sample")).Single();
+        File.Exists(firstGeneration + ".objects.json").Should().BeTrue(
+            "a ready snapshot keeps its object reference sidecar");
+        using (var sidecar = System.Text.Json.JsonDocument.Parse(
+                   File.ReadAllText(firstGeneration + ".objects.json")))
+        {
+            sidecar.RootElement.GetProperty("version").GetInt32().Should().Be(1);
+            sidecar.RootElement.GetProperty("objects").GetArrayLength().Should().Be(objectFiles.Length);
+        }
+
+        var firstSnapshotBytes = SnapshotBytes(firstGeneration);
+        var objectBytes = objectFiles.Sum(path => new FileInfo(path).Length);
+        objectBytes.Should().BeLessThanOrEqualTo(firstSnapshotBytes);
+        foreach (var file in Directory.EnumerateFiles(
+                     firstGeneration, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(firstGeneration, file);
+            File.ReadAllBytes(file).Should().Equal(
+                File.ReadAllBytes(Path.Combine(moduleDirectory, relative)));
+        }
+
+        var objectsBefore = objectFiles.Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal);
+        File.SetLastWriteTimeUtc(
+            Path.Combine(moduleDirectory, "module.json"),
+            DateTime.UtcNow.AddMinutes(5));
+        using (var second = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            second.Errors.Should().BeEmpty(string.Join("; ", second.Errors));
+            second.Modules.Should().ContainSingle();
+        }
+
+        var generations = Directory.GetDirectories(Path.Combine(cacheRoot, "external-sample"));
+        generations.Should().HaveCount(2, "a changed fingerprint keeps the previous generation");
+        Directory.GetFiles(objectsDirectory).Select(Path.GetFileName)
+            .Should().BeEquivalentTo(
+                objectsBefore,
+                "an unchanged file in a new generation reuses its object instead of writing a duplicate");
+        var totalSnapshotBytes = SnapshotBytes(Path.Combine(cacheRoot, "external-sample"));
+        (objectBytes * 2).Should().BeLessOrEqualTo(
+            totalSnapshotBytes,
+            "two generations store the same payload bytes while the object store keeps one copy");
+    }
+
+    [Fact]
+    public void PersistentSnapshotObjectStoreSharesDuplicatesAcrossModules()
+    {
+        using var tree = new TempTree();
+        var modulesRoot = tree.PathFor("modules");
+        var firstDirectory = Path.Combine(modulesRoot, "a-external");
+        CopySample(firstDirectory);
+        var secondDirectory = Path.Combine(modulesRoot, "b-conflict");
+        CopySample(secondDirectory);
+        var manifestPath = Path.Combine(secondDirectory, "module.json");
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(
+            File.ReadAllText(manifestPath))!.AsObject();
+        manifest["id"] = "external-conflict";
+        manifest["entry"] = "Re.Sample.ExternalModule.ConflictingPluginModule";
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+        var cacheRoot = tree.PathFor("cache");
+
+        using var loaded = LauncherModuleLoader.Load(
+            modulesRoot, new ModuleServices(), snapshotCacheRoot: cacheRoot);
+
+        loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+        loaded.Modules.Should().HaveCount(2);
+        var generations = new[] { "external-sample", "external-conflict" }
+            .Select(id => Directory.GetDirectories(Path.Combine(cacheRoot, id)).Single())
+            .ToArray();
+        var assemblyDigest = Sha256Hex(File.ReadAllBytes(
+            Path.Combine(firstDirectory, "Re.Sample.ExternalModule.dll")));
+        File.Exists(Path.Combine(cacheRoot, ".objects", assemblyDigest)).Should().BeTrue(
+            "the duplicate engine assembly is stored once under its content digest");
+        foreach (var generation in generations)
+        {
+            File.ReadAllText(generation + ".objects.json").Should().Contain(assemblyDigest);
+            File.ReadAllBytes(Path.Combine(generation, "Re.Sample.ExternalModule.dll"))
+                .Should().Equal(File.ReadAllBytes(
+                    Path.Combine(firstDirectory, "Re.Sample.ExternalModule.dll")));
+        }
+        var firstFileCount = Directory.GetFiles(
+            generations[0], "*", SearchOption.AllDirectories).Length;
+        Directory.GetFiles(Path.Combine(cacheRoot, ".objects")).Length
+            .Should().BeLessThan(
+                firstFileCount * 2,
+                "duplicate files across two modules point at one shared object");
+    }
+
+    [Fact]
+    public void PersistentSnapshotObjectStorePreservesExecutableMode()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var executable = Path.Combine(moduleDirectory, "net", "rook-net");
+        Directory.CreateDirectory(Path.GetDirectoryName(executable)!);
+        File.WriteAllText(executable, "#!/bin/sh\necho rook\n");
+        var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        File.SetUnixFileMode(executable, mode);
+        var cacheRoot = tree.PathFor("cache");
+
+        using var loaded = LauncherModuleLoader.Load(
+            tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot);
+
+        loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+        var generation = Directory.GetDirectories(
+            Path.Combine(cacheRoot, "external-sample")).Single();
+        File.GetUnixFileMode(Path.Combine(generation, "net", "rook-net")).Should().Be(mode);
+        var digest = Sha256Hex(File.ReadAllBytes(executable));
+        File.GetUnixFileMode(Path.Combine(cacheRoot, ".objects", digest)).Should().Be(mode);
+    }
+
+    [Fact]
+    public void SnapshotObjectIsAnImmutableCopyNotASourceHardlink()
+    {
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var payload = Path.Combine(moduleDirectory, "payload.txt");
+        File.WriteAllText(payload, "source-bytes");
+        var cacheRoot = tree.PathFor("cache");
+
+        using (var loaded = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+        }
+
+        var generation = Directory.GetDirectories(
+            Path.Combine(cacheRoot, "external-sample")).Single();
+        var digest = Sha256Hex("source-bytes");
+        var objectPath = Path.Combine(cacheRoot, ".objects", digest);
+        File.Exists(objectPath).Should().BeTrue();
+        File.WriteAllText(payload, "rebuilt-source");
+
+        File.ReadAllText(objectPath).Should().Be("source-bytes",
+            "a rebuilt source directory must not mutate a cached object");
+        File.ReadAllText(Path.Combine(generation, "payload.txt")).Should().Be("source-bytes");
+    }
+
+    [Fact]
+    public void WarmPersistentSnapshotHitDoesNotRewriteObjectsOrSidecar()
+    {
+        using var tree = new TempTree();
+        CopySample(tree.PathFor("modules/external-sample"));
+        var cacheRoot = tree.PathFor("cache");
+        using (var first = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            first.Errors.Should().BeEmpty(string.Join("; ", first.Errors));
+        }
+
+        var generation = Directory.GetDirectories(
+            Path.Combine(cacheRoot, "external-sample")).Single();
+        var sidecar = generation + ".objects.json";
+        var objects = Directory.GetFiles(Path.Combine(cacheRoot, ".objects"));
+        var stamp = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        var sidecarBytes = File.ReadAllBytes(sidecar);
+        File.SetLastWriteTimeUtc(sidecar, stamp);
+        foreach (var obj in objects)
+            File.SetLastWriteTimeUtc(obj, stamp);
+
+        using (var second = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            second.Errors.Should().BeEmpty(string.Join("; ", second.Errors));
+            second.Modules.Should().ContainSingle();
+        }
+
+        File.GetLastWriteTimeUtc(sidecar).Should().Be(stamp);
+        File.ReadAllBytes(sidecar).Should().Equal(sidecarBytes);
+        foreach (var obj in objects)
+            File.GetLastWriteTimeUtc(obj).Should().Be(stamp);
+        Directory.GetDirectories(Path.Combine(cacheRoot, "external-sample"))
+            .Should().ContainSingle();
+    }
+
+    [Fact]
+    public void WarmPersistentSnapshotHitUsesFingerprintCacheAndRepairsCorruptCache()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var cacheRoot = tree.PathFor("cache");
+        var moduleRoot = Path.Combine(cacheRoot, "external-sample");
+        var cachePath = Path.Combine(moduleRoot, ".fingerprints.json");
+
+        using (var first = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            first.Errors.Should().BeEmpty(string.Join("; ", first.Errors));
+            first.Modules.Should().ContainSingle();
+        }
+
+        File.Exists(cachePath).Should().BeTrue(
+            "a filled snapshot persists its metadata-signature to fingerprint mapping");
+        string metadataSignature;
+        string fingerprint;
+        using (var document = System.Text.Json.JsonDocument.Parse(
+                   File.ReadAllText(cachePath)))
+        {
+            var root = document.RootElement;
+            root.GetProperty("version").GetInt32().Should().Be(1);
+            metadataSignature = root.GetProperty("metadataSignature").GetString()!;
+            fingerprint = root.GetProperty("fingerprint").GetString()!;
+        }
+        metadataSignature.Should().MatchRegex("^[0-9a-f]{64}$");
+        fingerprint.Should().MatchRegex("^[0-9a-f]{64}$");
+        fingerprint.Should().Be(LauncherModuleLoader.ModuleFingerprint(
+            moduleDirectory, new List<string>()));
+        var generation = Directory.GetDirectories(moduleRoot).Single();
+
+        var stamp = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        var cachedBytes = File.ReadAllBytes(cachePath);
+        File.SetLastWriteTimeUtc(cachePath, stamp);
+        using (var warm = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            warm.Errors.Should().BeEmpty(string.Join("; ", warm.Errors));
+            warm.Modules.Should().ContainSingle();
+        }
+        File.GetLastWriteTimeUtc(cachePath).Should().Be(stamp,
+            "a warm hit reuses the cached fingerprint without recomputing or rewriting the sidecar");
+        File.ReadAllBytes(cachePath).Should().Equal(cachedBytes);
+        Directory.GetDirectories(moduleRoot).Should().ContainSingle().Which.Should().Be(generation);
+
+        File.WriteAllText(cachePath, "{ not json");
+        using (var repaired = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            repaired.Errors.Should().BeEmpty(string.Join("; ", repaired.Errors));
+            repaired.Modules.Should().ContainSingle();
+        }
+        File.GetLastWriteTimeUtc(cachePath).Should().BeAfter(stamp);
+        using (var document = System.Text.Json.JsonDocument.Parse(
+                   File.ReadAllText(cachePath)))
+        {
+            var root = document.RootElement;
+            root.GetProperty("version").GetInt32().Should().Be(1);
+            root.GetProperty("metadataSignature").GetString().Should().Be(metadataSignature);
+            root.GetProperty("fingerprint").GetString().Should().Be(fingerprint);
+        }
+
+        var staleFingerprint = new string('a', 64);
+        if (staleFingerprint == fingerprint)
+            staleFingerprint = new string('b', 64);
+        var staleCache = System.Text.Json.Nodes.JsonNode.Parse(
+            File.ReadAllText(cachePath))!.AsObject();
+        staleCache["fingerprint"] = staleFingerprint;
+        File.WriteAllText(cachePath, staleCache.ToJsonString());
+        using (var stale = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            stale.Errors.Should().BeEmpty(string.Join("; ", stale.Errors));
+            stale.Modules.Should().ContainSingle();
+        }
+        using (var document = System.Text.Json.JsonDocument.Parse(
+                   File.ReadAllText(cachePath)))
+        {
+            document.RootElement.GetProperty("fingerprint").GetString().Should().Be(fingerprint,
+                "a cache entry whose snapshot generation is not ready is recomputed and repaired");
+        }
+        Directory.GetDirectories(moduleRoot).Should().ContainSingle(
+            "corrupt and stale cache entries fall back to the exact fingerprint");
+    }
+
+    [Fact]
+    public void SameSizeSameMtimeContentRewriteInvalidatesCachedFingerprint()
+    {
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var payload = Path.Combine(moduleDirectory, "payload.txt");
+        File.WriteAllText(payload, "aaaa");
+        var payloadStamp = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(payload, payloadStamp);
+        var cacheRoot = tree.PathFor("cache");
+        var moduleRoot = Path.Combine(cacheRoot, "external-sample");
+        var cachePath = Path.Combine(moduleRoot, ".fingerprints.json");
+
+        using (var first = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            first.Errors.Should().BeEmpty(string.Join("; ", first.Errors));
+            first.Modules.Should().ContainSingle();
+        }
+        if (!OperatingSystem.IsLinux())
+        {
+            File.WriteAllText(payload, "bbbb");
+            File.SetLastWriteTimeUtc(payload, payloadStamp);
+            using var exactFallback = LauncherModuleLoader.Load(
+                tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot);
+            exactFallback.Errors.Should().BeEmpty(string.Join("; ", exactFallback.Errors));
+            Directory.GetDirectories(moduleRoot).Should().HaveCount(2,
+                "platforms without cached ctime fall back to hashing the exact contents");
+            return;
+        }
+
+        string firstFingerprint;
+        using (var document = System.Text.Json.JsonDocument.Parse(
+                   File.ReadAllText(cachePath)))
+        {
+            firstFingerprint = document.RootElement.GetProperty("fingerprint").GetString()!;
+        }
+        // Coarse filesystem timestamps can share a tick with the initial write, so advance
+        // before rewriting to ensure ctime strictly moves while size and mtime stay fixed.
+        Thread.Sleep(50);
+        File.WriteAllText(payload, "bbbb");
+        File.SetLastWriteTimeUtc(payload, payloadStamp);
+        File.GetLastWriteTimeUtc(payload).Should().Be(payloadStamp);
+        new FileInfo(payload).Length.Should().Be(4);
+
+        using (var second = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            second.Errors.Should().BeEmpty(string.Join("; ", second.Errors));
+            second.Modules.Should().ContainSingle();
+        }
+        Directory.GetDirectories(moduleRoot).Should().HaveCount(2,
+            "ctime/inode metadata catches content changes that preserve size and mtime");
+        string secondFingerprint;
+        using (var document = System.Text.Json.JsonDocument.Parse(
+                   File.ReadAllText(cachePath)))
+        {
+            secondFingerprint = document.RootElement.GetProperty("fingerprint").GetString()!;
+        }
+        secondFingerprint.Should().NotBe(firstFingerprint);
+        secondFingerprint.Should().Be(LauncherModuleLoader.ModuleFingerprint(
+            moduleDirectory, new List<string>()));
+    }
+
+    [Fact]
+    public void FingerprintCacheStillVerifiesSnapshotTrust()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var manifestPath = Path.Combine(moduleDirectory, "module.json");
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(
+            File.ReadAllText(manifestPath))!.AsObject();
+        var assemblyName = manifest["assembly"]!.GetValue<string>();
+        manifest["sha256"] = ModuleTrustVerifier.ComputeSha256(
+            Path.Combine(moduleDirectory, assemblyName));
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+        var cacheRoot = tree.PathFor("cache");
+        var moduleRoot = Path.Combine(cacheRoot, "external-sample");
+        var cachePath = Path.Combine(moduleRoot, ".fingerprints.json");
+
+        using (var first = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            first.Errors.Should().BeEmpty(string.Join("; ", first.Errors));
+            first.Modules.Should().ContainSingle();
+        }
+
+        var firstGeneration = Directory.GetDirectories(moduleRoot).Single();
+        string cachedFingerprint;
+        using (var document = System.Text.Json.JsonDocument.Parse(
+                   File.ReadAllText(cachePath)))
+        {
+            cachedFingerprint = document.RootElement.GetProperty("fingerprint").GetString()!;
+        }
+        var tamperedFingerprint = new string('c', 64);
+        if (tamperedFingerprint == cachedFingerprint)
+            tamperedFingerprint = new string('d', 64);
+        var tamperedGeneration = Path.Combine(moduleRoot, tamperedFingerprint);
+        CopyDirectory(firstGeneration, tamperedGeneration);
+        var tamperedAssembly = Path.Combine(tamperedGeneration, assemblyName);
+        WaitForWritable(tamperedAssembly);
+        var bytes = File.ReadAllBytes(tamperedAssembly);
+        bytes[0] ^= 0xff;
+        File.WriteAllBytes(tamperedAssembly, bytes);
+        File.WriteAllText(tamperedGeneration + ".ready", tamperedFingerprint);
+
+        var cacheNode = System.Text.Json.Nodes.JsonNode.Parse(
+            File.ReadAllText(cachePath))!.AsObject();
+        cacheNode["fingerprint"] = tamperedFingerprint;
+        File.WriteAllText(cachePath, cacheNode.ToJsonString());
+
+        using (var second = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            second.Modules.Should().BeEmpty(
+                "the cached fingerprint selects a ready generation but never skips snapshot trust");
+            second.Errors.Should().Contain(error =>
+                error.Contains("digest mismatch", StringComparison.Ordinal));
+        }
+        Directory.Exists(firstGeneration).Should().BeTrue();
+    }
+
+    [Fact]
+    public void PruneRemovesOldGenerationObjectsAndSidecars()
+    {
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var payload = Path.Combine(moduleDirectory, "payload.txt");
+        File.WriteAllText(payload, "generation-one");
+        var cacheRoot = tree.PathFor("cache");
+
+        using (var first = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            first.Errors.Should().BeEmpty(string.Join("; ", first.Errors));
+        }
+        var generationOne = Directory.GetDirectories(
+            Path.Combine(cacheRoot, "external-sample")).Single();
+        File.SetLastWriteTimeUtc(generationOne, DateTime.UtcNow.AddHours(-3));
+        var objectOne = Path.Combine(cacheRoot, ".objects", Sha256Hex("generation-one"));
+        File.Exists(objectOne).Should().BeTrue();
+        File.SetLastWriteTimeUtc(objectOne, DateTime.UtcNow.AddHours(-2));
+
+        File.WriteAllText(payload, "generation-two");
+        using (var second = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            second.Errors.Should().BeEmpty(string.Join("; ", second.Errors));
+        }
+        var generationTwo = Directory.GetDirectories(
+                Path.Combine(cacheRoot, "external-sample"))
+            .Single(path => !string.Equals(path, generationOne, StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(generationTwo, DateTime.UtcNow.AddHours(-2));
+        var objectTwo = Path.Combine(cacheRoot, ".objects", Sha256Hex("generation-two"));
+        File.Exists(objectTwo).Should().BeTrue();
+        File.SetLastWriteTimeUtc(objectTwo, DateTime.UtcNow.AddHours(-2));
+        File.Exists(objectOne).Should().BeTrue("generation-one is still the kept previous snapshot");
+
+        File.WriteAllText(payload, "generation-three");
+        using (var third = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            third.Errors.Should().BeEmpty(string.Join("; ", third.Errors));
+        }
+
+        Directory.Exists(generationOne).Should().BeFalse();
+        Directory.Exists(generationTwo).Should().BeTrue();
+        Directory.GetDirectories(Path.Combine(cacheRoot, "external-sample")).Should().HaveCount(2);
+        File.Exists(generationOne + ".objects.json").Should().BeFalse();
+        File.Exists(generationTwo + ".objects.json").Should().BeTrue();
+        File.Exists(objectOne).Should().BeFalse(
+            "the pruned generation's unreferenced object is collected");
+        File.Exists(objectTwo).Should().BeTrue(
+            "the kept previous generation still references its object");
+        File.Exists(Path.Combine(cacheRoot, ".objects", Sha256Hex("generation-three")))
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public void OrphanModuleCacheDirectoriesAndObjectsArePruned()
+    {
+        using var tree = new TempTree();
+        CopySample(tree.PathFor("modules/external-sample"));
+        var cacheRoot = tree.PathFor("cache");
+        using (var first = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            first.Errors.Should().BeEmpty(string.Join("; ", first.Errors));
+        }
+
+        var orphanModuleRoot = Path.Combine(cacheRoot, "removed-module");
+        var orphanGeneration = Path.Combine(orphanModuleRoot, "generation");
+        Directory.CreateDirectory(orphanGeneration);
+        File.WriteAllText(orphanGeneration + ".ready", "generation");
+        var orphanDigest = Sha256Hex("orphan-payload");
+        var orphanObject = Path.Combine(cacheRoot, ".objects", orphanDigest);
+        File.WriteAllText(orphanObject, "orphan-payload");
+        File.SetLastWriteTimeUtc(orphanObject, DateTime.UtcNow.AddHours(-2));
+        File.WriteAllText(
+            orphanGeneration + ".objects.json",
+            $"{{\"version\":1,\"objects\":[\"{orphanDigest}\"]}}");
+        var hidden = Path.Combine(cacheRoot, ".hidden-keep");
+        Directory.CreateDirectory(hidden);
+        File.WriteAllText(Path.Combine(hidden, "keep.txt"), "keep");
+
+        using (var second = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            second.Errors.Should().BeEmpty(string.Join("; ", second.Errors));
+            second.Modules.Should().ContainSingle();
+        }
+
+        Directory.Exists(cacheRoot).Should().BeTrue("the configured cache root is never deleted");
+        Directory.Exists(orphanModuleRoot).Should().BeFalse();
+        Directory.Exists(orphanGeneration).Should().BeFalse();
+        File.Exists(orphanObject).Should().BeFalse();
+        Directory.Exists(Path.Combine(cacheRoot, "external-sample")).Should().BeTrue(
+            "a module still present in a supplied root keeps its cache");
+        Directory.Exists(hidden).Should().BeTrue("hidden cache directories are skipped");
+        Directory.Exists(Path.Combine(cacheRoot, ".objects")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void PersistentSnapshotRefusesSymbolicLinkInModuleTree()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        File.CreateSymbolicLink(Path.Combine(moduleDirectory, "linked.bin"), "module.json");
+        var cacheRoot = tree.PathFor("cache");
+
+        using var loaded = LauncherModuleLoader.Load(
+            tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot);
+
+        loaded.Modules.Should().BeEmpty();
+        loaded.Errors.Should().Contain(error => error.Contains("symbolic link", StringComparison.Ordinal));
+        Directory.Exists(Path.Combine(cacheRoot, "external-sample")).Should().BeFalse();
+        Directory.Exists(Path.Combine(cacheRoot, ".objects")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void PersistentSnapshotRefusesFifoInModuleTreeWithoutBlocking()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var fifo = Path.Combine(moduleDirectory, "pipe.bin");
+        try
+        {
+            MkFifo(fifo, 0x180).Should().Be(0, "the harness needs a real FIFO");
+            var cacheRoot = tree.PathFor("cache");
+
+            using var loaded = LauncherModuleLoader.Load(
+                tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot);
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error =>
+                error.Contains("not a regular file", StringComparison.Ordinal));
+            Directory.Exists(Path.Combine(cacheRoot, "external-sample")).Should().BeFalse();
+            Directory.Exists(Path.Combine(cacheRoot, ".objects")).Should().BeFalse();
+        }
+        finally
+        {
+            try { File.Delete(fifo); } catch (IOException) { }
+        }
+    }
+
+    private static string Sha256Hex(string value) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private static string Sha256Hex(byte[] value) =>
+        Convert.ToHexStringLower(SHA256.HashData(value));
+
+    private static long SnapshotBytes(string directory) =>
+        Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Sum(path => new FileInfo(path).Length);
+
+    [DllImport("libc", SetLastError = true, EntryPoint = "mkfifo")]
+    private static extern int MkFifo(string path, int mode);
+
     private static ModuleManifest Manifest(
         string id,
         string[]? afterOptional = null) => new()
@@ -665,6 +1253,24 @@ public sealed class LauncherModuleLoaderTests
         foreach (var file in Directory.GetFiles(source))
         {
             File.Copy(file, Path.Combine(directory, Path.GetFileName(file)), overwrite: true);
+        }
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var directory in Directory.EnumerateDirectories(
+                     source, "*", SearchOption.AllDirectories))
+        {
+            Directory.CreateDirectory(Path.Combine(
+                destination, Path.GetRelativePath(source, directory)));
+        }
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            File.Copy(
+                file,
+                Path.Combine(destination, Path.GetRelativePath(source, file)),
+                overwrite: false);
         }
     }
 

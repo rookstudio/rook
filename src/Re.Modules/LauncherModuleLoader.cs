@@ -520,7 +520,7 @@ public sealed class LauncherModuleSet : IDisposable
 /// <summary>Loads trusted startup modules from a directory of manifests. The platform has no
 /// compile-time reference to a module assembly; a module owns its commands, ecosystem plugin and
 /// product services.</summary>
-public static class LauncherModuleLoader
+public static partial class LauncherModuleLoader
 {
     // The sharing decision lives in ModuleAssemblySharing below. It is not part of the load flow:
     // both the scan-time diagnostic and the load context read the same predicate.
@@ -639,10 +639,15 @@ public static class LauncherModuleLoader
         var manifests = new List<ModuleManifest>();
         var candidateDirectories = new List<string>();
         var externalGuestDirectories = new HashSet<string>(StringComparer.Ordinal);
+        var discoveredModuleIds = snapshotCacheRoot is not null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : null;
+        var anyModuleRootExists = false;
         foreach (var root in roots)
         {
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
                 continue;
+            anyModuleRootExists = true;
 
             foreach (var directory in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
             {
@@ -651,6 +656,13 @@ public static class LauncherModuleLoader
                     continue;
 
                 candidateDirectories.Add(directory);
+                if (discoveredModuleIds is not null)
+                {
+                    var directoryName = Path.GetFileName(
+                        Path.TrimEndingDirectorySeparator(directory));
+                    if (!string.IsNullOrEmpty(directoryName))
+                        discoveredModuleIds.Add(directoryName);
+                }
             }
         }
 
@@ -862,6 +874,13 @@ public static class LauncherModuleLoader
                 }
                 foreach (var (_, directory) in active)
                 {
+                    if (discoveredModuleIds is not null)
+                    {
+                        var directoryName = Path.GetFileName(
+                            Path.TrimEndingDirectorySeparator(directory));
+                        if (!string.IsNullOrEmpty(directoryName))
+                            discoveredModuleIds.Add(directoryName);
+                    }
                     var match = officialAddonAuthority.CheckDirectory(
                         directory,
                         policy,
@@ -889,6 +908,7 @@ public static class LauncherModuleLoader
                             addError: true);
                         continue;
                     }
+                    discoveredModuleIds?.Add(manifest.Id);
                     if (!string.Equals(manifest.Id, match.Entry.Id, StringComparison.Ordinal))
                     {
                         RecordOfficialAddonRefusal(
@@ -1011,6 +1031,16 @@ public static class LauncherModuleLoader
 
         if (StartupTrace.IsEnabled)
             StartupTrace.Mark($"loader: manifests {manifests.Count}");
+        if (discoveredModuleIds is not null)
+        {
+            foreach (var manifest in manifests)
+                discoveredModuleIds.Add(manifest.Id);
+            if (anyModuleRootExists
+                && PruneOrphanSnapshotModules(snapshotCacheRoot, discoveredModuleIds) > 0)
+            {
+                GarbageCollectSnapshotObjects(snapshotCacheRoot!);
+            }
+        }
         if (manifests.Count == 0)
             return result;
         if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
@@ -1208,19 +1238,18 @@ public static class LauncherModuleLoader
                 continue;
             }
 
-            // A persistent snapshot is keyed by the source tree's metadata fingerprint. On a ready
-            // cache hit the copied bytes are verified below (trust, ABI, dependencies) every
-            // command, while the source directory is not re-verified: any source change alters the
-            // fingerprint and misses the cache, so the source checks run before the copy on a fill.
-            // This keeps the fast path to one metadata fingerprint plus the snapshot admission.
+            // A persistent snapshot is keyed by the source tree's content fingerprint, and a
+            // metadata-to-fingerprint sidecar lets a warm hit reuse it without re-reading source
+            // bytes. On a ready cache hit the copied bytes are verified below (trust, ABI,
+            // dependencies) every command, while the source directory is not re-verified: any
+            // source change alters the metadata signature and misses the cache, so the source
+            // checks run before the copy on a fill.
             string? readySnapshot = null;
             if (snapshotCacheRoot is not null)
             {
                 probeErrors!.Clear();
-                var fingerprint = ModuleFingerprint(manifest.Directory, probeErrors);
-                if (fingerprint is not null)
-                    readySnapshot = ReadyPersistentSnapshotPath(
-                        manifest.Id, snapshotCacheRoot, fingerprint);
+                readySnapshot = ResolveReadyPersistentSnapshot(
+                    manifest, snapshotCacheRoot, probeErrors);
             }
 
             string? snapshot;
@@ -1289,6 +1318,8 @@ public static class LauncherModuleLoader
                 {
                     // Re-fingerprint after the source checks so the snapshot key names the exact
                     // source tree that passed them, not a tree inspected before verification.
+                    var fillMetadataSignature =
+                        ComputeSnapshotMetadataSignature(manifest.Directory);
                     var fillFingerprint = ModuleFingerprint(
                         manifest.Directory, result.Errors);
                     if (fillFingerprint is null)
@@ -1296,7 +1327,15 @@ public static class LauncherModuleLoader
                     snapshot = FillPersistentSnapshot(
                         manifest, snapshotCacheRoot, fillFingerprint, result.Errors, out var filled);
                     if (filled)
+                    {
                         cacheFills++;
+                        UpdateSnapshotFingerprintCache(
+                            snapshotCacheRoot,
+                            manifest.Id,
+                            manifest.Directory,
+                            fillMetadataSignature,
+                            fillFingerprint);
+                    }
                 }
                 if (snapshot is null)
                     continue;
@@ -3005,6 +3044,9 @@ public static class LauncherModuleLoader
     /// <summary>Admits one module into a persistent snapshot generation after the source checks
     /// passed. A cache root keeps the snapshot keyed by the module directory's exact file metadata,
     /// so a subsequent command reuses the same bytes instead of cloning the whole tree again.
+    /// Regular files are content-addressed under the cache root's hidden object store and each
+    /// snapshot file hard-links to its object (copy fallback when linking is refused), so duplicate
+    /// module payloads share one object's bytes while remaining one verified snapshot tree.
     /// Symlinked directories and FIFOs are refused; a symlinked regular file is copied as bytes,
     /// never as a link.</summary>
     private static string? FillPersistentSnapshot(
@@ -3016,27 +3058,45 @@ public static class LauncherModuleLoader
     {
         filled = false;
         string? temporary = null;
+        string? readyTemporary = null;
+        var movedFinal = false;
+        string? sidecar = null;
         try
         {
-            var moduleRoot = Path.Combine(Path.GetFullPath(cacheRoot), manifest.Id);
+            var fullCacheRoot = Path.GetFullPath(cacheRoot);
+            var moduleRoot = Path.Combine(fullCacheRoot, manifest.Id);
             var final = Path.Combine(moduleRoot, fingerprint);
             var ready = final + ".ready";
+            sidecar = final + SnapshotObjectsSidecarSuffix;
 
             // Permission hardening belongs to creation. A cache hit must not mkdir/chmod the same
             // two paths on every command.
             Directory.CreateDirectory(moduleRoot);
             RestrictDirectory(moduleRoot);
+            var objectsDirectory = EnsureSnapshotObjectsDirectory(fullCacheRoot);
             temporary = Path.Combine(
                 moduleRoot,
                 "." + fingerprint + "." + Guid.NewGuid().ToString("n") + ".tmp");
-            CopySnapshot(manifest.Directory, temporary);
+            var referencedObjects = new HashSet<string>(StringComparer.Ordinal);
+            var hardlinkAll = string.IsNullOrWhiteSpace(manifest.Signature)
+                && manifest.Files is null
+                && manifest.SignatureVersion is null;
+            CopySnapshot(
+                manifest.Directory,
+                temporary,
+                objectsDirectory,
+                referencedObjects,
+                manifest.Directory,
+                manifest.Assembly,
+                hardlinkAll);
             RestrictDirectory(temporary);
-            var readyTemporary = ready + "." + Guid.NewGuid().ToString("n") + ".tmp";
+            readyTemporary = ready + "." + Guid.NewGuid().ToString("n") + ".tmp";
             File.WriteAllText(readyTemporary, fingerprint);
             try
             {
                 Directory.Move(temporary, final);
                 temporary = null;
+                movedFinal = true;
             }
             catch (IOException) when (Directory.Exists(final))
             {
@@ -3050,10 +3110,35 @@ public static class LauncherModuleLoader
                     filled = true;
                     return final;
                 }
-                TryDeleteFile(readyTemporary);
+                if (readyTemporary is not null)
+                    TryDeleteFile(readyTemporary);
+                readyTemporary = null;
                 return EphemeralSnapshot(manifest, errors);
             }
-            File.Move(readyTemporary, ready, overwrite: true);
+            try
+            {
+                // The sidecar must exist before the readiness marker: a concurrent collector sees
+                // a ready snapshot only after its referenced object set is durable.
+                AtomicFile.WriteJson(
+                    sidecar,
+                    new SnapshotObjectReferences(
+                        1,
+                        referencedObjects.Order(StringComparer.Ordinal).ToArray()));
+                File.Move(readyTemporary!, ready, overwrite: true);
+                readyTemporary = null;
+            }
+            catch
+            {
+                if (movedFinal)
+                {
+                    LauncherModuleSet.TryDeleteDirectory(final);
+                    TryDeleteFile(sidecar);
+                }
+                if (readyTemporary is not null)
+                    TryDeleteFile(readyTemporary);
+                readyTemporary = null;
+                throw;
+            }
             filled = true;
             PruneSnapshotCache(moduleRoot, final);
             return final;
@@ -3064,6 +3149,8 @@ public static class LauncherModuleLoader
         {
             if (temporary is not null)
                 LauncherModuleSet.TryDeleteDirectory(temporary);
+            if (readyTemporary is not null)
+                TryDeleteFile(readyTemporary);
             // A cache directory that cannot be written must not make an otherwise valid module
             // unloadable: fall back to the ephemeral path and let the next run retry the cache.
             return EphemeralSnapshot(manifest, errors);
@@ -3135,6 +3222,7 @@ public static class LauncherModuleLoader
                 LauncherModuleSet.TryDeleteDirectory(directory.FullName);
                 TryDeleteFile(directory.FullName + ".ready");
                 TryDeleteFile(directory.FullName + ".identities.json");
+                TryDeleteFile(directory.FullName + SnapshotObjectsSidecarSuffix);
             }
 
             foreach (var ready in Directory.EnumerateFiles(moduleRoot, "*.ready"))
@@ -3145,6 +3233,22 @@ public static class LauncherModuleLoader
                 if (!Directory.Exists(snapshot))
                     TryDeleteFile(ready);
             }
+            foreach (var suffix in new[] { ".identities.json", SnapshotObjectsSidecarSuffix })
+            {
+                foreach (var sidecar in Directory.EnumerateFiles(moduleRoot, "*" + suffix))
+                {
+                    var snapshot = sidecar[..^suffix.Length];
+                    if (!string.Equals(snapshot, current, StringComparison.Ordinal)
+                        && !Directory.Exists(snapshot))
+                    {
+                        TryDeleteFile(sidecar);
+                    }
+                }
+            }
+
+            var cacheRoot = Path.GetDirectoryName(moduleRoot);
+            if (cacheRoot is not null)
+                GarbageCollectSnapshotObjects(cacheRoot);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -3364,7 +3468,24 @@ public static class LauncherModuleLoader
         string? LinkTarget,
         int Mode);
 
-    private static void CopySnapshot(string source, string destination)
+    private static void CopySnapshot(string source, string destination) =>
+        CopySnapshot(
+            source,
+            destination,
+            objectsDirectory: null,
+            referencedObjects: null,
+            sourceRoot: source,
+            entryAssembly: null,
+            hardlinkAll: false);
+
+    private static void CopySnapshot(
+        string source,
+        string destination,
+        string? objectsDirectory,
+        HashSet<string>? referencedObjects,
+        string sourceRoot,
+        string? entryAssembly,
+        bool hardlinkAll)
     {
         Directory.CreateDirectory(destination);
         foreach (var entry in Directory.EnumerateFileSystemEntries(source))
@@ -3380,16 +3501,41 @@ public static class LauncherModuleLoader
             }
             if (attributes.HasFlag(FileAttributes.Directory))
             {
-                CopySnapshot(entry, target);
+                CopySnapshot(
+                    entry,
+                    target,
+                    objectsDirectory,
+                    referencedObjects,
+                    sourceRoot,
+                    entryAssembly,
+                    hardlinkAll);
                 continue;
             }
 
             RegularFile.EnsureRegularNoFollow(entry);
-            // The snapshot is an ephemeral admission copy, deleted when the process exits; its
-            // durability is irrelevant. File.Copy uses the runtime's native copy path (and can use
-            // copy_file_range), avoiding a user-space buffer plus a per-file fsync. That fsync was
-            // the dominant startup cost for modules carrying native assets.
-            File.Copy(entry, target, overwrite: false);
+            if (objectsDirectory is null || referencedObjects is null)
+            {
+                // The snapshot is an ephemeral admission copy, deleted when the process exits; its
+                // durability is irrelevant. File.Copy uses the runtime's native copy path (and can use
+                // copy_file_range), avoiding a user-space buffer plus a per-file fsync. That fsync was
+                // the dominant startup cost for modules carrying native assets.
+                File.Copy(entry, target, overwrite: false);
+                continue;
+            }
+            var rootRelative = Path.GetRelativePath(sourceRoot, entry).Replace('\\', '/');
+            var entryRelative = entryAssembly?.Replace('\\', '/');
+            var allowHardlink = hardlinkAll
+                && (entryRelative is null
+                    || !string.Equals(
+                        rootRelative,
+                        entryRelative,
+                        StringComparison.OrdinalIgnoreCase));
+            CopySnapshotThroughObjectStore(
+                entry,
+                target,
+                objectsDirectory,
+                referencedObjects,
+                allowHardlink);
         }
     }
 

@@ -87,6 +87,7 @@ public sealed class ModuleDesktopCompanionTests
     [InlineData("""{"schemaVersion":1,"surfaceId":"other.page","entry":"Sample.Desktop.Page","assembly":"Sample.Desktop.dll","dependencies":["Sample.Controls.dll"]}""", "namespace")]
     [InlineData("""{"schemaVersion":1,"surfaceId":"external-sample.page","entry":"Sample.Desktop.Page","assembly":"../Sample.Desktop.dll","dependencies":["Sample.Controls.dll"]}""", "assembly")]
     [InlineData("""{"schemaVersion":1,"surfaceId":"external-sample.page","entry":"Sample.Desktop.Page","assembly":"Avalonia.Controls.dll","dependencies":["Sample.Controls.dll"]}""", "host-owned")]
+    [InlineData("""{"schemaVersion":1,"surfaceId":"external-sample.page","entry":"Sample.Desktop.Page","assembly":"Sample.Desktop.dll","dependencies":["BouncyCastle.Cryptography.dll"]}""", "host-owned")]
     [InlineData("""{"schemaVersion":1,"surfaceId":"external-sample.page","entry":"Sample.Desktop.Page","assembly":"Sample.Desktop.dll","dependencies":["Sample.Desktop.dll"]}""", "duplicate")]
     [InlineData("""{"schemaVersion":1,"surfaceId":"external-sample.page","entry":"Sample.Desktop.Page","assembly":"Sample.Desktop.dll","dependencies":["Missing.dll"]}""", "signed files")]
     [InlineData("""{"schemaVersion":1,"surfaceId":"external-sample.page","entry":"Sample.Desktop.Page","assembly":"Sample.Desktop.dll","dependencies":["Sample.Controls.dll"],"extra":1}""", "unknown property")]

@@ -76,7 +76,8 @@ internal static class ModuleDesktopCompanionReader
                     if (name.Length is <= 4 or > 255 || !name.EndsWith(".dll", StringComparison.Ordinal)
                         || name[0] is '.' or '-' || name.Contains("..", StringComparison.Ordinal)
                         || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '.' or '-'))
-                        || ModulePackagingPolicy.IsHostOwned(name[..^4]) || ModulePackagingPolicy.IsHostNative(name))
+                        || ModulePackagingPolicy.IsHostProvided(name[..^4])
+                        || ModulePackagingPolicy.IsHostNative(name))
                         throw new InvalidDataException($"Unsafe or host-owned desktop assembly '{name}'.");
                     if (!files.TryAdd(name, SignedFile(manifest, name).Sha256.ToLowerInvariant()))
                         throw new InvalidDataException($"Desktop descriptor contains duplicate assembly '{name}'.");

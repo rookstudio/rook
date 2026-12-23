@@ -272,17 +272,14 @@ internal sealed partial class ModuleManagementOperations
                 : $"linux-{architecture}";
     }
 
-    private static void StripPackage(string moduleDirectory)
+    internal static void StripPackage(string moduleDirectory)
     {
         foreach (var assembly in Directory.EnumerateFiles(
                      moduleDirectory, "*.dll", SearchOption.AllDirectories))
         {
             var name = Path.GetFileNameWithoutExtension(assembly);
-            if (ModulePackagingPolicy.IsHostOwned(name)
-                || name.StartsWith("SQLitePCLRaw.", StringComparison.Ordinal))
-            {
+            if (ModulePackagingPolicy.IsHostProvided(name))
                 File.Delete(assembly);
-            }
         }
 
         foreach (var file in Directory.EnumerateFiles(

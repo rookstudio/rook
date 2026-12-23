@@ -59,6 +59,40 @@ public sealed class ModuleRegistryCheckerTests
     }
 
     [Fact]
+    public void RefusesAHostProvidedDependencyInsideTheArchive()
+    {
+        using var tree = new TempTree();
+        var registry = WriteRegistry(
+            tree,
+            extraFiles: ["BouncyCastle.Cryptography.dll"]);
+
+        var result = ModuleRegistryChecker.Check(
+            registry,
+            new ModuleTrustPolicy(),
+            requireSignature: false);
+
+        result.Valid.Should().BeFalse();
+        result.Error.Should().Contain("host-owned");
+    }
+
+    [Fact]
+    public void RefusesARecursiveHostNativeAssetInsideTheArchive()
+    {
+        using var tree = new TempTree();
+        var registry = WriteRegistry(
+            tree,
+            extraFiles: ["runtimes/browser-wasm/nativeassets/net9.0/e_sqlite3.a"]);
+
+        var result = ModuleRegistryChecker.Check(
+            registry,
+            new ModuleTrustPolicy(),
+            requireSignature: false);
+
+        result.Valid.Should().BeFalse();
+        result.Error.Should().Contain("host native asset");
+    }
+
+    [Fact]
     public void RefusesAnUnreferencedArchive()
     {
         using var tree = new TempTree();
@@ -130,7 +164,8 @@ public sealed class ModuleRegistryCheckerTests
         string entryVersion = "1.0.0",
         bool addHostOwnedAssembly = false,
         string[]? after = null,
-        int contractVersion = ModuleContract.Version)
+        int contractVersion = ModuleContract.Version,
+        string[]? extraFiles = null)
     {
         const string id = "acme.extension";
         var registry = tree.PathFor("registry");
@@ -188,6 +223,12 @@ public sealed class ModuleRegistryCheckerTests
             }));
         if (addHostOwnedAssembly)
             File.WriteAllBytes(Path.Combine(module, "Re.Module.Contracts.dll"), [0x4d, 0x5a]);
+        foreach (var extra in extraFiles ?? [])
+        {
+            var path = Path.Combine(module, extra.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, [0x4d, 0x5a]);
+        }
 
         var archive = Path.Combine(packages, $"{id}-1.0.0.tar.gz");
         ModuleManagementOperations.CreateArchive(archive, stage, id);

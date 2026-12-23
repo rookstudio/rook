@@ -43,7 +43,7 @@ status    ~581 ms  (game cards and stats; command median)
 
 | Operation | Where | Quantity | Notes |
 |---|---|---:|---|
-| Manifest scan/fingerprint | `LauncherModuleLoader.Load`, `ModuleFingerprint` | 18 manifests, ~170 source files | Every command; metadata fingerprint recomputed, ready snapshot skips source copy and source-side checks |
+| Manifest scan/fingerprint | `LauncherModuleLoader.Load`, `ModuleFingerprint` | 18 manifests, ~170 source files | Every command; Linux `statx` metadata signature + `.fingerprints.json` resolves the cached exact content fingerprint without source reads; ready snapshot skips source copy and source-side checks |
 | Assembly load + `Register` | `LauncherModuleLoader` | 18 assemblies, ~100–190 ms | Recipes, DRG, Thunderstore, Proton dominate (cold JIT + I/O) |
 | Plugin resolution/activation | `Re.Host.PluginHost` | ~45 plugins | Commands are declarations on active plugins |
 | CLI catalog | `Re.Cli.ReCliApplication` | ~250 static commands | Route/descriptor validation + group synthesis (~17 ms) |
@@ -60,12 +60,13 @@ status    ~581 ms  (game cards and stats; command median)
 Read-only commands still open SQLite read-write (repair/quarantine paths), but do not create the
 process-session dir, adopt the ledger, flush a module snapshot or take the daily DB snapshot. The
 daily restore point is created before the first mutation; pure reads leave it untouched. `chmod`
-runs only when a mode is wrong. The only read-only deletion is discarding obsolete recipes pack-cache
-files for the current module build.
+runs only when a mode is wrong. Only rebuildable caches are deleted: obsolete recipes pack-cache
+files for the current module build and module-snapshot GC (unreferenced objects, metadata/fingerprint
+sidecars and orphan module cache directories).
 
 ## Decisions
 
-- **Persistent fingerprinted module snapshots.** Source metadata is fingerprinted every command; source-side trust/ABI/dependency checks run when filling a snapshot, while the ready snapshot's own checks still run every command. Only the copy is reused; a source edit with unchanged size/mtime remains a documented fast-path risk. Ephemeral snapshots are deleted on unload and exit.
+- **Content-addressed module snapshots with cached content fingerprints.** Persistent snapshots remain keyed by the exact source content fingerprint, but a hidden `.fingerprints.json` sidecar in each module cache root maps a metadata signature to that cached fingerprint. On Linux the signature covers size, mtime, ctime, mode, inode and device via `statx`, so warm commands avoid reading source file bytes; stale/corrupt sidecars and other platforms fall back to exact hashing. Snapshot trust/ABI/dependency verification still runs every command, while source-side checks run only when filling a snapshot. Snapshot files live in a content-addressed object store; a fill links objects into the generation (reflink, hardlink, or copy fallback), deduping unchanged bytes across modules and generations. GC removes unreferenced objects and metadata sidecars, keeps the current and previous generation, and prunes sidecars for removed generations and orphan module cache directories; the cache is rebuildable. ctime/inode changes catch content rewrites that preserve size and mtime; an edit preserving size, mtime, ctime, inode and device remains the fast-path caveat. Ephemeral snapshots are deleted on unload and exit.
 - **Memoize read-only evidence, never admission decisions.** Steam VDF trees, process names, deployment proofs, pack art and feed state are display/planning inputs; signature, revocation, ABI and deep-verify paths are not cached.
 - **Batch reads at the surface.** `status` reads play stats once and projects cards; a broken ledger drops stats, never a card.
 - **Skip work with no consumer.** Doctor skips store walk without a capacity target; catalog packs without a local install skip loader inspection; untracked deployment files are not hashed on shallow scans.

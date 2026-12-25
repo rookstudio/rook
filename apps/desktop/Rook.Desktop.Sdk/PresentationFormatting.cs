@@ -52,6 +52,23 @@ public static class Presentation
             ? at.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)
             : string.Empty;
 
+    /// <summary>Formats a raw game source token for display. Launcher-owned sources get plain
+    /// labels; other all-lowercase identifiers get an initial capital while already-cased names
+    /// pass through unchanged. Blank values yield null.</summary>
+    public static string? SourceLabel(string? source)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+            return null;
+        var value = source.Trim();
+        if (value == "local")
+            return "On this PC";
+        if (value == "module")
+            return "Rook";
+        return value.Any(char.IsUpper)
+            ? value
+            : char.ToUpperInvariant(value[0]) + value[1..];
+    }
+
     /// <summary>Formats a byte count deterministically.</summary>
     public static string Bytes(long value) => value switch
     {

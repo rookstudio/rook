@@ -10,6 +10,8 @@ public sealed class PathSafetyTests
     [InlineData("a/./b", "a/b")]
     [InlineData("a//b", "a/b")]
     [InlineData("space name/file.txt", "space name/file.txt")]
+    [InlineData("textures/~icons.png", "textures/~icons.png")]
+    [InlineData("a/~/b", "a/~/b")]
     public void NormalizesSafeRelativePaths(string input, string expected)
     {
         PathSafety.TryRelative(input, out var normalized).Should().BeTrue();
@@ -21,6 +23,9 @@ public sealed class PathSafetyTests
     [InlineData("/absolute")]
     [InlineData("C:/windows")]
     [InlineData("~/home")]
+    [InlineData("~icons.png")]
+    [InlineData("./~home")]
+    [InlineData("textures/~icons/../../escape")]
     [InlineData("a/../b")]
     [InlineData("a:b")]
     [InlineData("a\0b")]

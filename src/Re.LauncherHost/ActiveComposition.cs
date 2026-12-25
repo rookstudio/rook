@@ -265,14 +265,15 @@ internal static class ActiveComposition
         // Passive help reads this bounded static surface without composing the host again. The snapshot
         // reuses the surface just built for this run and binds to the published catalog generation; a
         // failed capture or write leaves the active command and the previous snapshot untouched.
-        ActiveCompositionCapture.Publish(
-            paths,
-            admittedSurface,
-            groups,
-            modules.GameCommandRoots,
-            modules.Modules.Count,
-            catalogSnapshot?.Generation,
-            moduleTrust.Mode.ToString());
+        if (!modules.IsCommandSubset)
+            ActiveCompositionCapture.Publish(
+                paths,
+                admittedSurface,
+                groups,
+                modules.GameCommandRoots,
+                modules.Modules.Count,
+                catalogSnapshot?.Generation,
+                moduleTrust.Mode.ToString());
         StartupTrace.Mark("catalog");
         var exitCode = await app.RunAsync(args);
 

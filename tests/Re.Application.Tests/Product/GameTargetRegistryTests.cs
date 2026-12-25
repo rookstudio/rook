@@ -225,6 +225,59 @@ public sealed class GameTargetRegistryTests
         targets.Should().ContainSingle().Which.Id.Should().Be("valid");
     }
 
+    [Fact]
+    public async Task ProjectedLifecycleGameAdvertisesCreationBeforeItsFirstTarget()
+    {
+        var statuses = new GameStatusRegistry();
+        statuses.Add(new UnpublishedLifecycleGame());
+        var registry = new GameTargetRegistry(statuses);
+
+        var target = await registry.FindAsync("eco:unpublished-lifecycle", "install");
+
+        target.Should().NotBeNull();
+        target!.Rules.CanCreate.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ProjectedOrdinaryGameDoesNotAdvertiseCreation()
+    {
+        var statuses = new GameStatusRegistry();
+        statuses.Add(new UnpublishedGame());
+        var registry = new GameTargetRegistry(statuses);
+
+        var target = await registry.FindAsync("eco:unpublished", "install");
+
+        target.Should().NotBeNull();
+        target!.Rules.CanCreate.Should().BeFalse();
+    }
+
+    private sealed class UnpublishedLifecycleGame : IGameStatus, IGameTargetLifecycle
+    {
+        public string Id => "eco:unpublished-lifecycle";
+        public string DisplayName => "Unpublished lifecycle";
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(
+                Id, DisplayName, Ready: true, Summary: "ready", Steps: []));
+
+        public Task<GameTarget> CreateTargetAsync(
+            GameTargetCreateRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task DeleteTargetAsync(string targetId, CancellationToken ct = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class UnpublishedGame : IGameStatus
+    {
+        public string Id => "eco:unpublished";
+        public string DisplayName => "Unpublished";
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(
+                Id, DisplayName, Ready: true, Summary: "ready", Steps: []));
+    }
+
     private sealed class LifecycleGame : IGameStatus, IGameTargetLifecycle
     {
         public string Id => "eco:lifecycle";

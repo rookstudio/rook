@@ -20,7 +20,9 @@ shares framework and SDK identities with the host. A bundled view takes preceden
 ## Consequences
 
 A native view has the user's permissions. The load context is for dependency identity, **not a
-sandbox**. It cannot stop malicious code, recover from process termination or revoke code that
+sandbox**. Data-only surfaces and their reviewed forms are not native views and need no session
+approval; a form's plan-bound `ConsentGrant` authorizes one reviewed change, not code execution or a
+persistent grant. It cannot stop malicious code, recover from process termination or revoke code that
 already ran. Approval lives only in the current session; no hot replacement, auto-start or
 persistent grant. Restart Desktop to return to standard controls. A missing, rejected or
 incompatible entry leaves the data route available. Changes to backend execution authority

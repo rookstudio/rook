@@ -213,7 +213,11 @@ public sealed record OperationPrompt(
     IReadOnlyList<PromptOption>? Options = null,
     int? DefaultIndex = null,
     IReadOnlyList<string>? Lines = null,
-    bool RequiresAnswer = true);
+    bool RequiresAnswer = true)
+{
+    /// <summary>Package access prompt. Each line contains a heading and its newline-separated scope.</summary>
+    public bool IsModuleAccess { get; init; }
+}
 
 /// <summary>One answer to a pending prompt.</summary>
 public sealed record PromptAnswer(

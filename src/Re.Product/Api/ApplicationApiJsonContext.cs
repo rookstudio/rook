@@ -4,6 +4,7 @@ using Re.Application;
 using Re.Application.Doctor;
 using Re.Module.Sdk;
 using Re.Product;
+using Re.Vocab.Core;
 
 namespace Re.Product.Api;
 
@@ -27,6 +28,11 @@ namespace Re.Product.Api;
 [JsonSerializable(typeof(ModuleSurface))]
 [JsonSerializable(typeof(SurfaceSection))]
 [JsonSerializable(typeof(SurfaceItem))]
+[JsonSerializable(typeof(SurfaceForm))]
+[JsonSerializable(typeof(SettingField))]
+[JsonSerializable(typeof(SurfaceFormRequest))]
+[JsonSerializable(typeof(SurfaceExchangeRequest))]
+[JsonSerializable(typeof(SurfaceExchangeResult))]
 [JsonSerializable(typeof(SurfacePackage))]
 [JsonSerializable(typeof(SurfaceInstallRequest))]
 [JsonSerializable(typeof(SurfaceCatalog))]

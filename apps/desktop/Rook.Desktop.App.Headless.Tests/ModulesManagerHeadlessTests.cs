@@ -1,6 +1,3 @@
-using System.Reflection;
-using System.Text.RegularExpressions;
-using System.Windows.Input;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -8,6 +5,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FluentAssertions;
 using Re.Module.Sdk;
+using Re.Product;
 using Re.Product.Api;
 using Rook.Desktop.App.Headless.Tests.Support;
 using Rook.Desktop.App.ViewModels;
@@ -152,6 +150,12 @@ public sealed class ModulesManagerHeadlessTests
     public async Task Modules_manager_renders_installed_and_registry_matrix_with_groups_facts_and_badges()
     {
         var api = new ScriptedApplicationApi();
+        var card = WorkspaceTestData.Card("store:42", displayName: "Night train") with
+        {
+            Source = GameCardSources.Store,
+            ExternalIdentity = new GameExternalIdentity("store-app", "42"),
+        };
+        api.GetOverview = (_, _) => Task.FromResult(WorkspaceTestData.SnapshotAt([card], Stamp));
         var sampleGame = Module(
             "sample-game",
             version: "1.2.0",
@@ -246,7 +250,7 @@ public sealed class ModulesManagerHeadlessTests
                     "optional-pack",
                     "1.0.0",
                     "Optional Pack",
-                    optional: true),
+                    optional: true, tags: ["store-app.42"]),
                 Offer(
                     "available-pack",
                     "1.5.0",
@@ -276,17 +280,13 @@ public sealed class ModulesManagerHeadlessTests
             modules => modules.InstalledModules.Count == 3);
         var modules = host.ViewModel.Modules;
 
-        modules.CanMutate.Should().BeFalse();
         modules.CanManageUnsandboxed.Should().BeTrue();
-        modules.ReadOnlyNotice.Should().Contain(ApiErrorCodes.CapabilityUnavailable);
-        modules.ReadOnlyNotice.Should().Contain("Generic module install, update, remove and rollback");
-        modules.ReadOnlyNotice.Should().Contain("unsandboxed");
         modules.InstalledGroups.Select(group => group.Key).Should().Equal("bundled", "registry");
         modules.InstalledGroups[0].Title.Should().Be("Bundled modules");
         modules.InstalledGroups[0].Modules.Select(item => item.Id)
             .Should().Equal("sample-game", "bundled-broken");
         modules.InstalledGroups[0].CountText.Should().Be("2 modules");
-        modules.InstalledGroups[1].Title.Should().Be("Installed from registry");
+        modules.InstalledGroups[1].Title.Should().Be("Add-ons");
         modules.InstalledGroups[1].Modules.Select(item => item.Id)
             .Should().Equal("registry-mod");
         modules.InstalledGroups[1].CountText.Should().Be("1 module");
@@ -325,7 +325,9 @@ public sealed class ModulesManagerHeadlessTests
         sample.Games[0].Details.Should().Contain("roots: data");
         sample.Games[0].Details.Should().Contain("tools: java");
         sample.Badges.Select(badge => badge.Text).Should().Contain(
-            ["Signed · verified", "Health: Loaded", "Audit issues"]);
+            ["Signed · verified", "Health: Loaded"]);
+        sample.Badges.Should().NotContain(badge => badge.Text == "Audit issues",
+            "the inventory audit is not a failure of each installed package");
 
         var broken = modules.InstalledModules[1];
         broken.IsDuplicate.Should().BeTrue();
@@ -333,7 +335,7 @@ public sealed class ModulesManagerHeadlessTests
         broken.HasHealthErrors.Should().BeTrue();
         broken.HealthErrors.Should().Be("plugin crash");
         broken.Badges.Select(badge => badge.Text).Should().Contain(
-            ["Duplicate id", "Unsigned · unsigned", "Health: Failed (1 error)", "Audit issues"]);
+            ["Duplicate id", "Unsigned", "Health: Failed (1 error)"]);
 
         var registry = modules.InstalledModules[2];
         registry.IsBundled.Should().BeFalse();
@@ -342,23 +344,16 @@ public sealed class ModulesManagerHeadlessTests
         registry.HealthState.Should().BeEmpty();
         registry.CapabilitiesText.Should().Be("sample:registry");
         registry.Badges.Select(badge => badge.Text).Should().Contain(
-            ["Unsigned · unsigned", "Health not observed", "Audit issues"]);
+            ["Unsigned", "Health not observed"]);
 
         var installedView = FindModulesView(host);
         var installedTexts = RenderedTexts(installedView);
         installedTexts.Should().Contain(
         [
             "Module Manager",
-            "Module capabilities",
-            "Installed modules",
             "Bundled modules",
-            "Installed from registry",
-            "sample-game",
-            "Fixture Game (eco:fixture)",
-            "Capabilities",
-            "game:status, sample:launch",
-            "sample-theme",
-            "filesystem:read, network:play",
+            "Add-ons",
+            "Fixture Game",
             "Duplicate id",
             "Health: Failed (1 error)",
             "Audit issues",
@@ -366,12 +361,10 @@ public sealed class ModulesManagerHeadlessTests
             "bundled-broken",
             "registry-mod",
         ]);
-        installedTexts.Should().Contain(text => text.Contains(ApiErrorCodes.CapabilityUnavailable));
-        installedTexts.Should().Contain(text => text.Contains("steam: 42"));
         installedTexts.Should().Contain(text => text.Contains("trust store needs rotation"));
         installedTexts.Should().Contain(text => text.Contains("audit note"));
         var detailsButtons = installedView.GetVisualDescendants().OfType<Button>()
-            .Where(button => string.Equals(button.Content?.ToString(), "Details", StringComparison.Ordinal))
+            .Where(button => AutomationProperties.GetName(button)?.StartsWith("Inspect details for module ", StringComparison.Ordinal) == true)
             .ToArray();
         detailsButtons.Should().HaveCount(3);
         detailsButtons.Select(AutomationProperties.GetName).Should().Contain(
@@ -395,6 +388,14 @@ public sealed class ModulesManagerHeadlessTests
         var selectedTexts = RenderedTexts(installedView);
         selectedTexts.Should().Contain("Selected module");
         selectedTexts.Should().Contain("detail warning");
+        var details = installedView.GetVisualDescendants().OfType<Respect.Avalonia.UI.DetailCard>()
+            .Single(card => card.HeaderLabel == "Technical details");
+        details.IsExpanded = true;
+        await host.PumpAsync();
+        selectedTexts = RenderedTexts(installedView);
+        selectedTexts.Should().Contain(["Fixture Game (eco:fixture)", "Capabilities", "game:status, sample:launch",
+            "sample-theme", "filesystem:read, network:play"]);
+        selectedTexts.Should().Contain(text => text.Contains("steam: 42"));
 
         await modules.SelectTabAsync(ModulesTab.Registry);
         await host.PumpUntilAsync(() =>
@@ -402,10 +403,10 @@ public sealed class ModulesManagerHeadlessTests
             && modules.HasLoadedRegistry
             && modules.RegistryOffers.Count == 4);
         modules.RegistryGroups.Select(group => group.Title).Should().Equal(
-            "Default offers",
+            "Featured",
             "Tools",
-            "Optional offers",
-            "Available offers");
+            "Optional modules",
+            "More modules");
         modules.RegistryGroups[0].Offers.Select(offer => offer.Id)
             .Should().Equal("default-pack");
         modules.RegistryGroups[1].Offers.Select(offer => offer.Id)
@@ -465,32 +466,41 @@ public sealed class ModulesManagerHeadlessTests
         var registryTexts = RenderedTexts(installedView);
         registryTexts.Should().Contain(
         [
-            "Registry offers",
-            "Default offers",
+            "Featured",
             "Tools",
-            "Optional offers",
-            "Available offers",
+            "Optional modules",
+            "More modules",
             "Default Pack",
             "Tools Pack",
             "Optional Pack",
             "Available Pack",
-            "Default",
-            "Optional",
-            "Group: Tools",
             "Update available from 1.0.0",
-            "base ^1.0.0",
-            "sample-game ^1.0.0",
-            "extra",
-            "linux, windows",
-            "All platforms",
             "Fixture Registry",
             "fixture",
             "registry cache is stale",
             "child stale",
             "Hidden for platform",
             "3",
-            "None",
         ]);
+        await modules.ShowSuggestionsCommand.ExecuteAsync();
+        await host.PumpUntilAsync(() => modules.IsSuggested && modules.RegistryOffers.Count == 1);
+        modules.RegistryOffers.Single().Reason.Should().Be("For Night train");
+        modules.SearchText = "night TRAIN";
+        modules.RegistryOffers.Should().ContainSingle().Which.Id.Should().Be("optional-pack");
+        modules.SearchText = "absent";
+        modules.NoMatches.Should().BeTrue();
+        modules.SearchText = "";
+        modules.NoMatches.Should().BeFalse();
+        modules.RegistryOffers.Single().Id.Should().Be("optional-pack");
+        await modules.ShowUpdatesCommand.ExecuteAsync();
+        modules.RegistryOffers.Select(o => o.Id).Should().Equal("tools-pack");
+        modules.RegistryOffers.Single().Requirements.Should().Be("extra");
+        modules.SearchText = "tOOls-pAcK";
+        var update = modules.RegistryOffers.Should().ContainSingle().Subject;
+        update.UpdateAvailable.Should().BeTrue();
+        update.InstallCommand.Execute(null);
+        await host.PumpUntilAsync(() => host.ViewModel.ConsentDialog is not null);
+        host.ViewModel.ConsentDialog!.Title.Should().Be("Update Tools Pack");
     }
 
     [AvaloniaFact]
@@ -556,7 +566,7 @@ public sealed class ModulesManagerHeadlessTests
 
         var view = FindModulesView(host);
         await host.PumpAsync();
-        RenderedTexts(view).Should().Contain(["Health: failed", "Health: degraded", "Health: loaded"]);
+        RenderedTexts(view).Should().Contain(["Health: failed", "Health: degraded"]);
         var failedBadge = view.GetVisualDescendants().OfType<Border>()
             .Single(border => border.Child is TextBlock block && block.Text == "Health: failed");
         failedBadge.Classes.Should().Contain("error");
@@ -568,7 +578,7 @@ public sealed class ModulesManagerHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task Modules_manager_exposes_no_mutation_commands_or_fake_controls()
+    public async Task Installed_search_distinguishes_no_matches_from_an_empty_inventory()
     {
         var api = new ScriptedApplicationApi();
         api.QueryModules = (_, _) => Task.FromResult(new ModulesPage(
@@ -588,40 +598,12 @@ public sealed class ModulesManagerHeadlessTests
         await using var host = await NavigateModulesAsync(api);
         var modules = host.ViewModel.Modules;
 
-        modules.CanMutate.Should().BeFalse();
-        modules.CanManageUnsandboxed.Should().BeTrue();
-        var mutationPattern = new Regex(
-            "install(?!ed)|uninstall|update|disable|enable|remove|rollback|mutate",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        typeof(ModulesScreenViewModel).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(property => typeof(ICommand).IsAssignableFrom(property.PropertyType))
-            .Select(property => property.Name)
-            .Should().NotContain(name => mutationPattern.IsMatch(name));
-        typeof(ModulesScreenViewModel)
-            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(method => !method.IsSpecialName)
-            .Select(method => method.Name)
-            .Should().NotContain(name => mutationPattern.IsMatch(name));
-        typeof(ModuleInstalledItemViewModel).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(property => typeof(ICommand).IsAssignableFrom(property.PropertyType))
-            .Select(property => property.Name)
-            .Should().Equal(nameof(ModuleInstalledItemViewModel.SelectCommand));
-
-        var view = FindModulesView(host);
-        await host.PumpAsync();
-        var buttons = view.GetVisualDescendants().OfType<Button>().ToArray();
-        buttons.Should().NotBeEmpty();
-        foreach (var button in buttons)
-        {
-            var content = button.Content?.ToString() ?? string.Empty;
-            mutationPattern.IsMatch(content).Should().BeFalse(
-                $"the read-only module manager must not expose a generic mutation control named '{content}'");
-        }
-        RenderedTexts(view).Should().Contain("Module capabilities");
-        RenderedTexts(view).Should().Contain(
-            "Generic install, update, remove and enable/disable controls remain unavailable until the typed module mutation API exposes them. Per-module unsandboxed grant and revoke are available for the selected installed module through reviewed plan and consent; this screen never invokes a CLI fallback.");
-        RenderedTexts(view).Should().Contain(text => text.Contains(ApiErrorCodes.CapabilityUnavailable));
-        modules.SelectedModuleDetails.Should().BeNull();
+        modules.SearchText = "missing";
+        modules.NoMatches.Should().BeTrue();
+        modules.IsInstalledEmpty.Should().BeFalse();
+        modules.SearchText = "SAMPLE";
+        modules.NoMatches.Should().BeFalse();
+        modules.InstalledModules.Should().ContainSingle().Which.Id.Should().Be("sample-game");
     }
 
     [AvaloniaFact]
@@ -684,8 +666,7 @@ public sealed class ModulesManagerHeadlessTests
             await host.PumpAsync();
             RenderedTexts(view).Should().Contain("No installed modules.");
             modules.SelectedModuleDetails.Should().BeNull();
-            RenderedTexts(view).Should().Contain(
-                "Select Details on an installed module to inspect its full projection.");
+            modules.ShowDetails.Should().BeFalse();
         }
     }
 

@@ -96,6 +96,10 @@ public sealed record SharePreviewOptions(bool Replace = false)
 
     /// <summary>Manifest entry ids the preview would skip, or null for none.</summary>
     public IReadOnlyList<string>? Exclude { get; init; }
+
+    /// <summary>Whether the preview evaluates preserving local additions. Null follows the
+    /// existing record's persisted opt-in; true or false previews that exact choice.</summary>
+    public bool? PreserveLocalAdditions { get; init; }
 }
 
 /// <summary>The consent a caller grants for one import. A follow stores the exact source prefixes
@@ -114,7 +118,13 @@ public sealed record ShareImportOptions(
     IReadOnlyList<string>? Include = null,
     IReadOnlyList<string>? Exclude = null,
     string? ExpectedPlanId = null,
-    string? ExpectedRevisionId = null);
+    string? ExpectedRevisionId = null)
+{
+    /// <summary>Opt this received profile in to preserving genuine local additions across
+    /// updates. Same-feed re-imports keep the stored choice when this is false; a different feed
+    /// resets it unless set again.</summary>
+    public bool PreserveLocalAdditions { get; init; }
+}
 
 /// <summary>Game-neutral shared profiles over the adapters registered by game modules. It owns the
 /// code format, attachment custody, revisions, durable records, feeds and the safety rules; it knows
@@ -460,6 +470,15 @@ public sealed class ShareManager
                 + $"'{existing.Document.GameName}', not '{source.Document.GameName}'.");
         }
         Report("preview", $"{source.Document.GameName}: {source.Document.Name}");
+        var preserve = options.PreserveLocalAdditions
+            ?? existing?.PreserveLocalAdditions
+            ?? false;
+        if (preserve)
+        {
+            EnsurePreserveSupported(game);
+            if (existing is not null)
+                await EnsurePreserveTargetAsync(game, existing, ct).ConfigureAwait(false);
+        }
         var preview = await game.PreviewAsync(
             new SharePreviewRequest(
                 source.Document,
@@ -468,14 +487,17 @@ public sealed class ShareManager
             {
                 Include = options.Include,
                 Exclude = options.Exclude,
+                PreserveLocalAdditions = preserve,
+                Previous = existing?.Document,
             },
             ct).ConfigureAwait(false)
             ?? throw new ShareException(
                 ShareCodes.InvalidProfile,
                 $"{game.DisplayName} returned no preview.");
+        preview = WithCapabilities(game, preview);
         var planId = ShareCodec.ComputePlanId(
             source.Document, preview, existing?.LocalTarget, options.Replace,
-            options.Include, options.Exclude);
+            options.Include, options.Exclude, preserve);
         return new SharePreviewResult(
             source.Document,
             preview,
@@ -536,6 +558,10 @@ public sealed class ShareManager
             && !SameFeed(existing?.Feed, source.Feed);
         var consentPrefixes = ResolveImportConsent(document, options, existing, feedChanged);
         EnsureSelection(document, options.Include, options.Exclude);
+        var preserveLocalAdditions = options.PreserveLocalAdditions
+            || (!feedChanged && existing?.PreserveLocalAdditions == true);
+        if (preserveLocalAdditions)
+            EnsurePreserveSupported(game);
         if (existing is not null)
         {
             var comparison = Compare(existing.Document, document);
@@ -558,7 +584,11 @@ public sealed class ShareManager
                     "The incoming profile reuses a revision number with different content. "
                     + "Re-run with --force only if you trust the sender.");
             }
-            await EnsureNoLocalChangesAsync(existing, game, options.Force, ct).ConfigureAwait(false);
+            if (preserveLocalAdditions)
+                await EnsurePreserveTargetAsync(game, existing, ct).ConfigureAwait(false);
+            else
+                await EnsureNoLocalChangesAsync(existing, game, options.Force, ct)
+                    .ConfigureAwait(false);
         }
 
         var preview = await game.PreviewAsync(
@@ -569,23 +599,27 @@ public sealed class ShareManager
             {
                 Include = options.Include,
                 Exclude = options.Exclude,
+                PreserveLocalAdditions = preserveLocalAdditions,
+                Previous = existing?.Document,
             },
             ct).ConfigureAwait(false)
             ?? throw new ShareException(
                 ShareCodes.InvalidProfile,
                 $"{game.DisplayName} returned no preview.");
+        preview = WithCapabilities(game, preview);
         EnsureExpectedPlan(
             options,
             ShareCodec.ComputePlanId(
                 document, preview, existing?.LocalTarget, options.Replace,
-                options.Include, options.Exclude));
+                options.Include, options.Exclude, preserveLocalAdditions));
         if (!preview.CanApply)
+            throw PreviewRefusal(preview);
+        if (preview.RequiresUserData && !options.AllowUserData)
         {
             throw new ShareException(
-                ShareCodes.ApplyFailed,
-                preview.Conflicts.Count == 0
-                    ? preview.Summary
-                    : preview.Summary + " " + string.Join("; ", preview.Conflicts));
+                ShareCodes.WriteNotAllowed,
+                "This profile writes user-owned config files. Re-run with --allow-user-data "
+                + "after reviewing the preview.");
         }
 
         var stored = await _blobs.SaveAsync(document.Attachments, ct).ConfigureAwait(false);
@@ -627,6 +661,8 @@ public sealed class ShareManager
                     options.Exclude)
                 {
                     Sources = new ShareSourceConsent(false, consentPrefixes),
+                    PreserveLocalAdditions = preserveLocalAdditions,
+                    Previous = existing?.Document,
                 },
                 ct).ConfigureAwait(false);
             if (!applied.Succeeded || string.IsNullOrWhiteSpace(applied.LocalTargetId))
@@ -688,6 +724,7 @@ public sealed class ShareManager
                     ? PolicyNames.Track
                     : existing?.Policy ?? PolicyNames.Pinned,
                 AutoApply = options.AutoApply || (!feedChanged && existing?.AutoApply == true),
+                PreserveLocalAdditions = preserveLocalAdditions,
                 Fingerprint = fingerprint,
                 SourceKind = source.SourceKind,
                 ConsentSources = false,
@@ -789,6 +826,68 @@ public sealed class ShareManager
                 + string.Join(", ", missingSources)
                 + ". Review it and re-run 'rl share import' with --allow-sources "
                 + string.Join(",", missingSources) + ".");
+        }
+
+        if (record.PreserveLocalAdditions)
+        {
+            if (!SupportsLocalAdditions(game))
+            {
+                return new ShareCheckResult(
+                    record,
+                    ShareStatuses.PreserveConflict,
+                    remote.Document,
+                    $"{game.DisplayName} cannot safely preserve local additions. Turn the "
+                    + "opt-in off before updating.");
+            }
+            var localTarget = record.LocalTarget;
+            if (string.IsNullOrWhiteSpace(localTarget)
+                || string.IsNullOrEmpty(await game.FingerprintAsync(localTarget, ct)
+                    .ConfigureAwait(false)))
+            {
+                return new ShareCheckResult(
+                    record,
+                    ShareStatuses.PreserveConflict,
+                    remote.Document,
+                    "The local target is unknown or unreadable; refusing to preserve local "
+                    + "additions on an unknown target.");
+            }
+            var guarded = WithCapabilities(
+                game,
+                await game.PreviewAsync(
+                    new SharePreviewRequest(
+                        remote.Document, record.LocalTarget, record.ConsentReplace)
+                    {
+                        Include = record.Include,
+                        Exclude = record.Exclude,
+                        PreserveLocalAdditions = true,
+                        Previous = record.Document,
+                    },
+                    ct).ConfigureAwait(false)
+                    ?? throw new ShareException(
+                        ShareCodes.InvalidProfile,
+                        $"{game.DisplayName} returned no preview."));
+            if (!guarded.CanApply)
+            {
+                if (guarded.RefusalCode is ShareCodes.PreserveConflict
+                    or ShareCodes.PreserveUnsupported)
+                {
+                    return new ShareCheckResult(
+                        record,
+                        ShareStatuses.PreserveConflict,
+                        remote.Document,
+                        guarded.Conflicts.Count == 0
+                            ? guarded.Summary
+                            : string.Join("; ", guarded.Conflicts));
+                }
+                throw PreviewRefusal(guarded);
+            }
+            var kept = guarded.Files.Count(row => row.Change == ShareFileChanges.Preserve);
+            return new ShareCheckResult(
+                record,
+                ShareStatuses.UpdateAvailable,
+                remote.Document,
+                $"Revision {record.Document.Revision} -> {remote.Document.Revision}"
+                + (kept == 0 ? "." : $"; {kept} local addition(s) will be preserved."));
         }
 
         var localChanged = false;
@@ -903,9 +1002,14 @@ public sealed class ShareManager
             }
             catch (ShareException exception)
             {
+                var preserveConflict = exception.Code is ShareCodes.PreserveConflict
+                    or ShareCodes.PreserveUnsupported;
                 items.Add(new ShareSyncItem(
-                    record.Id, DisplayName(record), ShareStatuses.Failed,
-                    record.Document.Revision, $"{exception.Code}: {exception.Message}")
+                    record.Id,
+                    DisplayName(record),
+                    preserveConflict ? ShareStatuses.PreserveConflict : ShareStatuses.Failed,
+                    record.Document.Revision,
+                    $"{exception.Code}: {exception.Message}")
                 {
                     Code = exception.Code,
                 });
@@ -945,7 +1049,8 @@ public sealed class ShareManager
                          or ShareStatuses.LocalChanges
                          or ShareStatuses.ConsentRequired
                          or ShareStatuses.FeedOlder
-                         or ShareStatuses.RevisionConflict))
+                         or ShareStatuses.RevisionConflict
+                         or ShareStatuses.PreserveConflict))
             {
                 var record = records.First(candidate => candidate.Id == item.ProfileId);
                 await _store.SaveAsync(record with
@@ -992,6 +1097,62 @@ public sealed class ShareManager
             AutoApply = enabled,
             UpdatedAt = DateTimeOffset.UtcNow,
             LastError = null,
+        };
+        await _store.SaveAsync(updated, ct).ConfigureAwait(false);
+        return updated;
+    }
+
+    /// <summary>Whether the record's installed game adapter declares safe local-additions
+    /// preservation. A missing adapter or one without the declaration returns false.</summary>
+    public async Task<bool> SupportsLocalAdditionsAsync(
+        string reference, CancellationToken ct = default)
+    {
+        var record = await RequireAsync(reference, ct).ConfigureAwait(false);
+        return _games.Find(record.Document.GameId) is { } game
+            && SupportsLocalAdditions(game);
+    }
+
+    /// <summary>Whether the background timer may currently apply a newer revision to this
+    /// profile: it must be followed from a feed and the target's declared rules, isolation or
+    /// checkpoint capability must permit a background write.</summary>
+    public async Task<bool> AutoApplyAvailableAsync(
+        string reference, CancellationToken ct = default)
+    {
+        var record = await RequireAsync(reference, ct).ConfigureAwait(false);
+        if (record.Role != ShareRole.Followed
+            || record.Policy != PolicyNames.Track
+            || string.IsNullOrWhiteSpace(record.Feed))
+        {
+            return false;
+        }
+        return await AutoApplyAllowedAsync(record, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Turns explicit preservation of genuine local additions on or off for one followed
+    /// profile. Enabling requires an adapter that declares safe preservation and a readable local
+    /// target; it never opts in automatically.</summary>
+    public async Task<ShareRecord> SetPreserveLocalAdditionsAsync(
+        string reference, bool enabled, CancellationToken ct = default)
+    {
+        await using var lease = await AcquireAsync(ct).ConfigureAwait(false);
+        var record = await RequireAsync(reference, ct).ConfigureAwait(false);
+        if (record.Role != ShareRole.Followed)
+        {
+            throw new ShareException(
+                ShareCodes.ProfileNotFound,
+                $"'{DisplayName(record)}' is owned by this machine. Preserving local additions "
+                + "only applies to a received profile.");
+        }
+        if (enabled)
+        {
+            var game = RequireGame(record.Document);
+            EnsurePreserveSupported(game);
+            await EnsurePreserveTargetAsync(game, record, ct).ConfigureAwait(false);
+        }
+        var updated = record with
+        {
+            PreserveLocalAdditions = enabled,
+            UpdatedAt = DateTimeOffset.UtcNow,
         };
         await _store.SaveAsync(updated, ct).ConfigureAwait(false);
         return updated;
@@ -1056,24 +1217,34 @@ public sealed class ShareManager
         var snapshot = target.Document;
         var sourcePrefixes = ResolveUpdateConsent(record, snapshot);
         var game = RequireGame(snapshot);
+        var preserve = record.PreserveLocalAdditions;
+        if (preserve)
+        {
+            EnsurePreserveSupported(game);
+            await EnsurePreserveTargetAsync(game, record, ct).ConfigureAwait(false);
+        }
         var hydrated = await _blobs.HydrateAsync(snapshot, ct).ConfigureAwait(false);
         var preview = await game.PreviewAsync(
             new SharePreviewRequest(hydrated, record.LocalTarget, record.ConsentReplace)
             {
                 Include = record.Include,
                 Exclude = record.Exclude,
+                PreserveLocalAdditions = preserve,
+                Previous = record.Document,
             },
             ct).ConfigureAwait(false)
             ?? throw new ShareException(
                 ShareCodes.InvalidProfile,
                 $"{game.DisplayName} returned no preview.");
+        preview = WithCapabilities(game, preview);
         if (!preview.CanApply)
+            throw PreviewRefusal(preview);
+        if (preview.RequiresUserData && !record.ConsentUserData)
         {
             throw new ShareException(
-                ShareCodes.ApplyFailed,
-                preview.Conflicts.Count == 0
-                    ? preview.Summary
-                    : preview.Summary + " " + string.Join("; ", preview.Conflicts));
+                ShareCodes.WriteNotAllowed,
+                "This stored generation writes user-owned config files, but the follow never "
+                + "granted user-data consent.");
         }
 
         var checkpointId = await CheckpointAsync(
@@ -1100,6 +1271,8 @@ public sealed class ShareManager
                     record.Exclude)
                 {
                     Sources = new ShareSourceConsent(false, sourcePrefixes),
+                    PreserveLocalAdditions = preserve,
+                    Previous = record.Document,
                 },
                 ct).ConfigureAwait(false);
             if (!applied.Succeeded || string.IsNullOrWhiteSpace(applied.LocalTargetId))
@@ -1400,23 +1573,33 @@ public sealed class ShareManager
         await EnsureFeedIdentityAsync(record, remote, ct).ConfigureAwait(false);
         var sourcePrefixes = ResolveUpdateConsent(record, remote);
         var game = RequireGame(remote);
+        var preserve = record.PreserveLocalAdditions;
+        if (preserve)
+        {
+            EnsurePreserveSupported(game);
+            await EnsurePreserveTargetAsync(game, record, ct).ConfigureAwait(false);
+        }
         var preview = await game.PreviewAsync(
             new SharePreviewRequest(remote, record.LocalTarget, record.ConsentReplace)
             {
                 Include = record.Include,
                 Exclude = record.Exclude,
+                PreserveLocalAdditions = preserve,
+                Previous = record.Document,
             }, ct)
             .ConfigureAwait(false)
             ?? throw new ShareException(
                 ShareCodes.InvalidProfile,
                 $"{game.DisplayName} returned no preview.");
+        preview = WithCapabilities(game, preview);
         if (!preview.CanApply)
+            throw PreviewRefusal(preview);
+        if (preview.RequiresUserData && !record.ConsentUserData)
         {
             throw new ShareException(
-                ShareCodes.ApplyFailed,
-                preview.Conflicts.Count == 0
-                    ? preview.Summary
-                    : preview.Summary + " " + string.Join("; ", preview.Conflicts));
+                ShareCodes.WriteNotAllowed,
+                "This revision writes user-owned config files, but the follow never granted "
+                + "user-data consent. Re-import it with --allow-user-data.");
         }
         var stored = await _blobs.SaveAsync(remote.Attachments, ct).ConfigureAwait(false);
         var checkpointId = await CheckpointAsync(
@@ -1442,6 +1625,8 @@ public sealed class ShareManager
                     record.Exclude)
                 {
                     Sources = new ShareSourceConsent(false, sourcePrefixes),
+                    PreserveLocalAdditions = preserve,
+                    Previous = record.Document,
                 },
                 ct).ConfigureAwait(false);
             if (!applied.Succeeded || string.IsNullOrWhiteSpace(applied.LocalTargetId))
@@ -1512,6 +1697,45 @@ public sealed class ShareManager
             throw AsApplyFailure(exception, restore);
         }
     }
+
+    private static bool SupportsLocalAdditions(IShareGame game) =>
+        game is IShareGameLocalAdditions { SupportsLocalAdditions: true };
+
+    private static void EnsurePreserveSupported(IShareGame game)
+    {
+        if (!SupportsLocalAdditions(game))
+        {
+            throw new ShareException(
+                ShareCodes.PreserveUnsupported,
+                $"{game.DisplayName} cannot safely preserve local additions. Turn the opt-in off "
+                + "or update the game module.");
+        }
+    }
+
+    private static async Task EnsurePreserveTargetAsync(
+        IShareGame game, ShareRecord record, CancellationToken ct)
+    {
+        var target = record.LocalTarget;
+        if (string.IsNullOrWhiteSpace(target)
+            || string.IsNullOrEmpty(await game.FingerprintAsync(target, ct)
+                .ConfigureAwait(false)))
+        {
+            throw new ShareException(
+                ShareCodes.PreserveConflict,
+                $"The local target '{(string.IsNullOrWhiteSpace(target) ? "—" : target)}' "
+                + "is unknown or unreadable; refusing to update while preserving local additions.");
+        }
+    }
+
+    private static SharePreview WithCapabilities(IShareGame game, SharePreview preview) =>
+        preview with { PreserveLocalAdditionsSupported = SupportsLocalAdditions(game) };
+
+    private static ShareException PreviewRefusal(SharePreview preview) =>
+        new(
+            preview.RefusalCode ?? ShareCodes.ApplyFailed,
+            preview.Conflicts.Count == 0
+                ? preview.Summary
+                : preview.Summary + " " + string.Join("; ", preview.Conflicts));
 
     private async Task EnsureNoLocalChangesAsync(
         ShareRecord existing,

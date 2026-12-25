@@ -84,6 +84,8 @@ public sealed record ModuleSandboxGrants(
         foreach (var grant in Launchables)
         {
             var line = $"launchable {grant.Name} -> {grant.Target}";
+            if (grant.Store is not null)
+                line += $" {grant.Store}:{grant.AppId} {string.Join(" ", grant.Arguments)}".TrimEnd();
             if (grant.Schemes is { Count: > 0 } schemes)
                 line += $" with {string.Join(", ", schemes)}";
             lines.Add(Optional(line, grant.Optional));
@@ -175,7 +177,8 @@ public sealed record ModuleSandboxGrants(
     private static readonly string[] OriginFields = ["name", "host", "port", "pathPrefix", "optional"];
     private static readonly string[] CredentialFields =
         ["name", "origins", "usage", "optional", "header", "prefix", "setting", "placeholder"];
-    private static readonly string[] LaunchableFields = ["name", "target", "schemes", "optional"];
+    private static readonly string[] LaunchableFields =
+        ["name", "target", "schemes", "optional", "store", "appId", "gameRoot", "arguments"];
     private static readonly string[] EndpointFields = ["name", "access", "optional"];
     private static readonly string[] ExportFields = ["name", "kind", "maxBytes", "optional"];
 
@@ -265,6 +268,16 @@ public sealed record ModuleSandboxGrants(
         if (!TryParseList(root, "launchables", static grant => grant.Name, ParseLaunchable, out SandboxLaunchableGrant[] launchables, out error))
             return false;
         total += launchables.Length;
+        var boundRoots = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var launchable in launchables)
+        {
+            if (launchable.GameRoot is not { } name) continue;
+            if (!boundRoots.Add(name) || !roots.Any(root => root.Name == name && root.Role == "game"))
+            {
+                error = "A store gameRoot must refer to a distinct declared game root.";
+                return false;
+            }
+        }
         if (!CheckTotal(total, out error))
             return false;
 
@@ -720,6 +733,45 @@ public sealed record ModuleSandboxGrants(
 
         error = null;
         grant = new SandboxLaunchableGrant(name, target, schemes, optional);
+        if (item.TryGetProperty("store", out _) || item.TryGetProperty("appId", out _)
+            || item.TryGetProperty("gameRoot", out _) || item.TryGetProperty("arguments", out _))
+        {
+            if (target != "store-app"
+                || !TryReadRequiredString(item, "store", context, out var store, out error) || !IsName(store)
+                || !TryReadRequiredString(item, "appId", context, out var appId, out error)
+                || appId.Length > 128 || appId.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.')))
+            {
+                error ??= $"sandbox grants {context} requires a store-app with a store and appId.";
+                return false;
+            }
+            grant = grant with { Store = store, AppId = appId };
+            if (item.TryGetProperty("gameRoot", out var root))
+            {
+                if (!TryReadStringElement(root, "gameRoot", context, out var nameOfRoot, out error))
+                    return false;
+                grant = grant with { GameRoot = nameOfRoot };
+            }
+            if (item.TryGetProperty("arguments", out var args))
+            {
+                if (args.ValueKind != JsonValueKind.Array || args.GetArrayLength() is < 1 or > 16)
+                {
+                    error = $"sandbox grants {context} requires 1 to 16 fixed arguments.";
+                    return false;
+                }
+                var fixedArgs = new List<string>();
+                foreach (var arg in args.EnumerateArray())
+                {
+                    if (!TryReadStringElement(arg, "arguments", context, out var value, out error)
+                        || value.Length > 128 || value.Contains('*'))
+                    {
+                        error ??= $"sandbox grants {context} requires bounded literal arguments.";
+                        return false;
+                    }
+                    fixedArgs.Add(value);
+                }
+                grant = grant with { Arguments = fixedArgs };
+            }
+        }
         return true;
     }
 
@@ -1310,7 +1362,17 @@ public sealed record SandboxLaunchableGrant(
     string Name,
     string Target,
     IReadOnlyList<string>? Schemes = null,
-    bool Optional = false);
+    bool Optional = false)
+{
+    /// <summary>Admitted provider that constructs the exact store command.</summary>
+    public string? Store { get; init; }
+    /// <summary>Store-owned application identifier, never an executable path.</summary>
+    public string? AppId { get; init; }
+    /// <summary>Optional declared game root resolved to this installation after consent.</summary>
+    public string? GameRoot { get; init; }
+    /// <summary>Fixed game arguments to the provider, in order. No substitutions.</summary>
+    public IReadOnlyList<string> Arguments { get; init; } = [];
+}
 
 /// <summary>A declared endpoint grant with read or invoke access.</summary>
 public sealed record SandboxEndpointGrant(string Name, string Access, bool Optional = false);

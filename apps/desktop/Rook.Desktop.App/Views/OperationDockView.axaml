@@ -1,67 +1,103 @@
-<UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:ui="using:Respect.Avalonia.UI" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:Rook.Desktop.App.ViewModels"
-             x:Class="Rook.Desktop.App.Views.OperationDockView"
-             x:DataType="vm:OperationDockViewModel"
-             x:CompileBindings="True">
-  <ScrollViewer>
-    <StackPanel Margin="24,10" Spacing="8">
-      <StackPanel Orientation="Horizontal" Spacing="12">
-        <ui:Glyph Width="15" Height="15" Kind="Download" Foreground="{DynamicResource RespectMutedTextBrush}" />
-        <TextBlock Text="Operations" FontWeight="SemiBold" FontSize="13" />
-        <TextBlock Text="No tracked operations" IsVisible="{Binding !HasOperations}" Classes="caption" VerticalAlignment="Center" />
-      </StackPanel>
-      <ItemsControl ItemsSource="{Binding Items}" IsVisible="{Binding HasOperations}">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:Respect.Avalonia.UI" xmlns:sdk="using:Rook.Desktop.Sdk"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels" x:Class="Rook.Desktop.App.Views.OperationDockView"
+             x:DataType="vm:OperationDockViewModel" x:CompileBindings="True">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.live"><Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" /></Style>
+    <Style Selector="TextBlock.problem"><Setter Property="Foreground" Value="{DynamicResource RespectWarningBrush}" /></Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*" MaxHeight="404" RowSpacing="6">
+    <Grid ColumnDefinitions="Auto,*,Auto" Margin="4,2,10,2" ColumnSpacing="6" MinHeight="34">
+      <Button x:Name="BackButton" Classes="quiet icon" IsVisible="{Binding ShowDetails}" Click="Back" ToolTip.Tip="Back to activity">
+        <ui:Glyph Kind="Back" Width="17" Height="17" />
+      </Button>
+      <TextBlock Grid.Column="1" Text="Activity" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="18" />
+      <TextBlock Grid.Column="2" Text="{Binding LiveCount, StringFormat='{}{0} active'}" Classes="muted" FontSize="13"
+                 IsVisible="{Binding HasLive}" VerticalAlignment="Center" />
+    </Grid>
+    <StackPanel Grid.Row="1" IsVisible="{Binding !HasOperations}" Spacing="9" Margin="16,16,16,24">
+      <ui:Glyph Kind="Download" HorizontalAlignment="Center" Width="28" Height="28" Foreground="{DynamicResource RespectMutedTextBrush}" />
+      <TextBlock Text="No recent activity" HorizontalAlignment="Center" FontWeight="SemiBold" />
+      <TextBlock Text="Installs, updates and other tasks appear here." TextAlignment="Center" TextWrapping="Wrap" Classes="muted" FontSize="13" />
+    </StackPanel>
+    <ScrollViewer Grid.Row="1" IsVisible="{Binding !ShowDetails}" HorizontalScrollBarVisibility="Disabled">
+      <ItemsControl x:Name="Rows" ItemsSource="{Binding Activity}">
         <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:OperationItemViewModel">
-            <Border Classes="card" Margin="0,3">
-              <StackPanel Spacing="4">
-                <DockPanel>
-                  <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}"
-                          IsEnabled="{Binding CanCancel}" />
-                  <WrapPanel ItemSpacing="8" LineSpacing="4">
-                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Kind}" Classes="muted" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding FractionText}" Classes="muted" />
-                  </WrapPanel>
-                </DockPanel>
-                <ProgressBar Minimum="0" Maximum="1" Value="{Binding Fraction}" Height="8" />
-                <TextBlock Text="{Binding Stage}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding Stage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <TextBlock Text="{Binding LastCancelText}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding LastCancelText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <TextBlock Text="Cancellation requested" IsVisible="{Binding CancelRequested}" />
-                <TextBlock Text="History was truncated by the host." IsVisible="{Binding HistoryTruncated}" />
-                <TextBlock Text="Pending prompts were truncated by the host." IsVisible="{Binding PendingPromptsTruncated}" />
-                <TextBlock Text="{Binding ErrorText}" IsVisible="{Binding HasErrorText}" TextWrapping="Wrap" />
-                <ItemsControl ItemsSource="{Binding Logs}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:OperationLogLineViewModel">
-                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
-                        <TextBlock Text="{Binding Level}" Classes="muted" />
-                        <TextBlock Grid.Column="1" Text="{Binding Message}" TextWrapping="Wrap" />
-                      </Grid>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <ItemsControl ItemsSource="{Binding InformationalPrompts}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:InformationalPromptViewModel">
-                      <Border Classes="subtle" Margin="0,2">
-                        <StackPanel Spacing="2">
-                          <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
-                          <TextBlock Text="{Binding LinesText}" TextWrapping="Wrap" />
-                          <Button Content="Open link" Command="{Binding OpenUrlCommand}"
-                                  IsVisible="{Binding CanOpenUrl}" />
-                        </StackPanel>
-                      </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
-            </Border>
+          <DataTemplate x:DataType="vm:ActivityRow">
+            <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,11" Click="Inspect">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" RowDefinitions="Auto,Auto,Auto">
+                <Panel Grid.RowSpan="2" Width="36" Height="36" VerticalAlignment="Center">
+                  <ui:Glyph Kind="Activity" Width="20" Height="20" Foreground="{DynamicResource RespectMutedTextBrush}"
+                            IsVisible="{Binding Game, Converter={x:Static ObjectConverters.IsNull}}" />
+                  <sdk:GameArtwork DataContext="{Binding Game}" Slot="Tile" CornerRadius="9" DecodeWidth="80" />
+                </Panel>
+                <TextBlock Grid.Column="1" Text="{Binding Item.Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Item.Title}" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="2" Text="{Binding Item.ProgressText}" FontSize="13" VerticalAlignment="Center"
+                           Classes="muted" Classes.live="{Binding Item.IsLive}" Classes.problem="{Binding Item.NeedsAttention}" />
+                <ui:Glyph Grid.Column="3" Grid.RowSpan="2" Kind="ChevronRight" Width="15" Height="15" Foreground="{DynamicResource RespectMutedTextBrush}" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Scope}" Classes="muted" FontSize="13" TextTrimming="CharacterEllipsis"
+                           Margin="0,3,0,0" IsVisible="{Binding Scope, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <ProgressBar Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Height="4" Margin="0,9,0,0" Maximum="1" Value="{Binding Item.Fraction}"
+                             IsVisible="{Binding Item.IsLive}" IsIndeterminate="{Binding Item.Indeterminate}" />
+              </Grid>
+            </Button>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-    </StackPanel>
-  </ScrollViewer>
+    </ScrollViewer>
+    <ScrollViewer Grid.Row="1" x:Name="DetailScroll" IsVisible="{Binding ShowDetails}" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="10,6,12,10" Spacing="9" DataContext="{Binding Selected}" x:DataType="vm:ActivityRow">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+          <Panel Width="42" Height="42" IsVisible="{Binding Game, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <sdk:GameArtwork DataContext="{Binding Game}" Slot="Tile" CornerRadius="10" DecodeWidth="96" />
+          </Panel>
+          <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Item.Title}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="16" />
+            <TextBlock Text="{Binding Scope}" TextWrapping="Wrap" Classes="muted" IsVisible="{Binding Scope, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Item.ProgressText}" Classes.problem="{Binding Item.NeedsAttention}" />
+            <TextBlock Text="{Binding Item.TimeLabel}" FontSize="12" Classes="muted" />
+          </StackPanel>
+          <Button Grid.Column="1" Content="Cancel" Command="{Binding Item.CancelCommand}" IsVisible="{Binding Item.CanCancel}" />
+        </Grid>
+        <ProgressBar Maximum="1" Value="{Binding Item.Fraction}" Height="4" IsVisible="{Binding Item.IsLive}" IsIndeterminate="{Binding Item.Indeterminate}" />
+        <TextBlock Text="{Binding Item.Stage}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding Item.Stage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Text="{Binding Item.LastCancelText}" TextWrapping="Wrap" IsVisible="{Binding Item.LastCancelText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Text="{Binding Item.ErrorMessage}" IsVisible="{Binding Item.HasErrorText}" TextWrapping="Wrap" ToolTip.Tip="{Binding Item.ErrorText}" Classes="problem" />
+        <ItemsControl ItemsSource="{Binding Item.InformationalPrompts}" IsVisible="{Binding Item.HasInformationalPrompts}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:InformationalPromptViewModel">
+              <StackPanel Spacing="4" Margin="0,5">
+                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding LinesText}" TextWrapping="Wrap" />
+                <Button Content="Open link" Command="{Binding OpenUrlCommand}" IsVisible="{Binding CanOpenUrl}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="Some prompts are unavailable." IsVisible="{Binding Item.PendingPromptsTruncated}" Classes="muted" />
+        <ItemsControl ItemsSource="{Binding Item.Diagnostics}" IsVisible="{Binding Item.HasDiagnostics}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="sdk:DiagnosticRowViewModel">
+              <TextBlock Text="{Binding Message}" ToolTip.Tip="{Binding Code}" Classes="muted" FontSize="13" TextWrapping="Wrap" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="Earlier log entries are unavailable." IsVisible="{Binding Item.HistoryTruncated}" Classes="muted" />
+        <ItemsControl ItemsSource="{Binding Item.Logs}" IsVisible="{Binding Item.HasLogs}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:OperationLogLineViewModel">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,2">
+                <TextBlock Text="{Binding Level}" FontSize="12" Classes="muted" />
+                <TextBlock Grid.Column="1" Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

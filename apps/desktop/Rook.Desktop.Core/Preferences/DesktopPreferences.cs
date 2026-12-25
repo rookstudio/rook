@@ -2,9 +2,10 @@ using System.Text.Json.Serialization;
 
 namespace Rook.Desktop.Core.Preferences;
 
-/// <summary>Locally stored library view preferences (layout, ordering and pinned row keys).
-/// Favorites and named collections are owned by the module surface catalog; the legacy fields are
-/// only read for one-time, repeat-safe migration and are cleared on success.</summary>
+/// <summary>Locally stored library view preferences (view layout, sorting, density and pinned row
+/// keys). Favorites and named collections are owned by the module surface catalog; the legacy
+/// fields are only read for one-time, repeat-safe migration and are cleared on success. Shell
+/// customization (visibility, placement, folded groups) lives in <see cref="LayoutPreferences"/>.</summary>
 public sealed record LibraryPreferences
 {
     /// <summary>View layout token: <c>grid</c>, <c>portrait</c>, <c>list</c> or <c>table</c>.</summary>
@@ -31,21 +32,33 @@ public sealed record LibraryPreferences
     /// <summary>Fold the collection section in the expanded sidebar.</summary>
     public bool CollectionsCollapsed { get; set; }
 
-    /// <summary>Stable placement keys whose visibility differs from the module default.</summary>
-    public string[] VisibilityOverrides { get; set; } = [];
+    /// <summary>Legacy shell visibility overrides read from pre-split files and migrated into
+    /// <see cref="DesktopPreferences.Layout"/> on load. Never written back.</summary>
+    [JsonInclude]
+    [JsonPropertyName("visibilityOverrides")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string[]? LegacyVisibilityOverrides { get; set; }
 
-    /// <summary>Preferred order of shell contributions, independent of module availability.</summary>
-    public string[] PlacementOrder { get; set; } = [];
+    /// <summary>Legacy shell placement order read from pre-split files and migrated into
+    /// <see cref="DesktopPreferences.Layout"/> on load. Never written back.</summary>
+    [JsonInclude]
+    [JsonPropertyName("placementOrder")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string[]? LegacyPlacementOrder { get; set; }
 
-    /// <summary>Module groups folded in the expanded rail.</summary>
-    public string[] FoldedGroups { get; set; } = [];
+    /// <summary>Legacy folded shell groups read from pre-split files and migrated into
+    /// <see cref="DesktopPreferences.Layout"/> on load. Never written back.</summary>
+    [JsonInclude]
+    [JsonPropertyName("foldedGroups")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string[]? LegacyFoldedGroups { get; set; }
 
     /// <summary>Legacy favorite library row keys in display order, read only to migrate into a
     /// module catalog surface. Cleared after a successful import and never written by the UI.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Favorites { get; set; }
 
-    /// <summary>Pinned library row keys, in display order. Pins remain local shell layout state.</summary>
+    /// <summary>Pinned library row keys, in display order. Pins remain local library preferences.</summary>
     public string[] Pins { get; set; } = [];
 
     /// <summary>Legacy named collections mapping collection name to ordered row keys, read only to
@@ -58,20 +71,18 @@ public sealed record LibraryPreferences
     {
         var layout = Layout is "grid" or "portrait" or "list" or "table" ? Layout : "grid";
         var sort = Sort is "name" or "recent" or "time" ? Sort : "name";
-        var favorites = SanitizeLegacyKeys(Favorites);
-        var pins = SanitizeKeys(Pins);
-        var overrides = SanitizeKeys(VisibilityOverrides);
-        var order = SanitizeKeys(PlacementOrder);
-        var groups = SanitizeKeys(FoldedGroups);
+        var favorites = PreferenceSanitization.SanitizeLegacyKeys(Favorites);
+        var pins = PreferenceSanitization.SanitizeKeys(Pins);
         var collections = SanitizeLegacyCollections(Collections);
+        var hasLegacyLayout = LegacyVisibilityOverrides is not null
+            || LegacyPlacementOrder is not null
+            || LegacyFoldedGroups is not null;
         if (ReferenceEquals(layout, Layout)
             && ReferenceEquals(sort, Sort)
             && ReferenceEquals(favorites, Favorites)
             && ReferenceEquals(pins, Pins)
-            && ReferenceEquals(overrides, VisibilityOverrides)
-            && ReferenceEquals(order, PlacementOrder)
-            && ReferenceEquals(groups, FoldedGroups)
-            && ReferenceEquals(collections, Collections))
+            && ReferenceEquals(collections, Collections)
+            && !hasLegacyLayout)
         {
             return this;
         }
@@ -82,10 +93,10 @@ public sealed record LibraryPreferences
             Sort = sort,
             Favorites = favorites,
             Pins = pins,
-            VisibilityOverrides = overrides,
-            PlacementOrder = order,
-            FoldedGroups = groups,
             Collections = collections,
+            LegacyVisibilityOverrides = null,
+            LegacyPlacementOrder = null,
+            LegacyFoldedGroups = null,
         };
     }
 
@@ -104,11 +115,8 @@ public sealed record LibraryPreferences
             && FlatGrid == other.FlatGrid
             && PinsCollapsed == other.PinsCollapsed
             && CollectionsCollapsed == other.CollectionsCollapsed
-            && KeysEqual(VisibilityOverrides, other.VisibilityOverrides)
-            && KeysEqual(PlacementOrder, other.PlacementOrder)
-            && KeysEqual(FoldedGroups, other.FoldedGroups)
-            && KeysEqual(Favorites, other.Favorites)
-            && KeysEqual(Pins, other.Pins)
+            && PreferenceSanitization.KeysEqual(Favorites, other.Favorites)
+            && PreferenceSanitization.KeysEqual(Pins, other.Pins)
             && CollectionsEqual(Collections, other.Collections);
     }
 
@@ -124,52 +132,16 @@ public sealed record LibraryPreferences
         hash.Add(FlatGrid);
         hash.Add(PinsCollapsed);
         hash.Add(CollectionsCollapsed);
-        AddKeysHash(ref hash, VisibilityOverrides);
-        AddKeysHash(ref hash, PlacementOrder);
-        AddKeysHash(ref hash, FoldedGroups);
-        AddKeysHash(ref hash, Favorites);
-        AddKeysHash(ref hash, Pins);
+        PreferenceSanitization.AddKeysHash(ref hash, Favorites);
+        PreferenceSanitization.AddKeysHash(ref hash, Pins);
         if (Collections is not null)
             foreach (var pair in Collections)
             {
                 hash.Add(pair.Key, StringComparer.Ordinal);
-                AddKeysHash(ref hash, pair.Value);
+                PreferenceSanitization.AddKeysHash(ref hash, pair.Value);
             }
 
         return hash.ToHashCode();
-    }
-
-    private static string[] SanitizeKeys(string[]? keys)
-    {
-        if (keys is null || keys.Length == 0)
-            return [];
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        List<string>? output = null;
-        for (var index = 0; index < keys.Length; index++)
-        {
-            var key = keys[index];
-            if (string.IsNullOrWhiteSpace(key) || !seen.Add(key))
-            {
-                if (output is null)
-                {
-                    output = new List<string>(keys.Length);
-                    output.AddRange(keys.AsSpan(0, index));
-                }
-                continue;
-            }
-
-            output?.Add(key);
-        }
-
-        return output?.ToArray() ?? keys;
-    }
-
-    private static string[]? SanitizeLegacyKeys(string[]? keys)
-    {
-        if (keys is null || keys.Length == 0)
-            return null;
-        var sanitized = SanitizeKeys(keys);
-        return sanitized.Length == 0 ? null : sanitized;
     }
 
     private static Dictionary<string, string[]>? SanitizeLegacyCollections(
@@ -187,7 +159,7 @@ public sealed record LibraryPreferences
                 changed = true;
                 continue;
             }
-            var keys = SanitizeKeys(values);
+            var keys = PreferenceSanitization.SanitizeKeys(values);
             result.Add(name, keys);
             changed |= raw != name || values != keys;
         }
@@ -195,8 +167,6 @@ public sealed record LibraryPreferences
             return null;
         return changed ? result : collections;
     }
-
-    private static bool KeysEqual(string[]? left, string[]? right) => left.AsSpan().SequenceEqual(right);
 
     private static bool CollectionsEqual(
         Dictionary<string, string[]>? left,
@@ -212,20 +182,12 @@ public sealed record LibraryPreferences
         using var entries = right.GetEnumerator();
         foreach (var pair in left)
         {
-            if (!entries.MoveNext() || entries.Current.Key != pair.Key || !KeysEqual(pair.Value, entries.Current.Value))
+            if (!entries.MoveNext() || entries.Current.Key != pair.Key
+                || !PreferenceSanitization.KeysEqual(pair.Value, entries.Current.Value))
                 return false;
         }
 
         return true;
-    }
-
-    private static void AddKeysHash(ref HashCode hash, string[]? keys)
-    {
-        if (keys is null || keys.Length == 0)
-            return;
-        hash.Add(keys.Length);
-        foreach (var key in keys)
-            hash.Add(key, StringComparer.Ordinal);
     }
 }
 
@@ -245,6 +207,60 @@ public static class ShellPresentationModes
         string.Equals(mode?.Trim(), Play, StringComparison.OrdinalIgnoreCase)
             ? Play
             : Desktop;
+}
+
+/// <summary>Normalization for shell-owned appearance tokens independent of theme application.</summary>
+public static class ShellAppearance
+{
+    /// <summary>Outline-only glyph style token.</summary>
+    public const string LineGlyphStyle = "line";
+
+    /// <summary>Regular glyph style token and default.</summary>
+    public const string RegularGlyphStyle = "regular";
+
+    /// <summary>Duotone glyph style token.</summary>
+    public const string DuoGlyphStyle = "duo";
+
+    /// <summary>Ember accent token and default.</summary>
+    public const string EmberAccent = "ember";
+
+    /// <summary>Lagoon accent token.</summary>
+    public const string LagoonAccent = "lagoon";
+
+    /// <summary>Iris accent token.</summary>
+    public const string IrisAccent = "iris";
+
+    /// <summary>Rose accent token.</summary>
+    public const string RoseAccent = "rose";
+
+    /// <summary>Moss accent token.</summary>
+    public const string MossAccent = "moss";
+
+    /// <summary>Sky accent token.</summary>
+    public const string SkyAccent = "sky";
+
+    /// <summary>Normalizes glyph style tokens: <c>line</c>, <c>regular</c> or <c>duo</c>,
+    /// falling back to <see cref="RegularGlyphStyle"/> for invalid values.</summary>
+    public static string NormalizeGlyphStyle(string? glyphStyle) =>
+        glyphStyle?.Trim().ToLowerInvariant() switch
+        {
+            LineGlyphStyle => LineGlyphStyle,
+            DuoGlyphStyle => DuoGlyphStyle,
+            _ => RegularGlyphStyle,
+        };
+
+    /// <summary>Normalizes accent tokens: <c>ember</c>, <c>lagoon</c>, <c>iris</c>, <c>rose</c>,
+    /// <c>moss</c> or <c>sky</c>, falling back to <see cref="EmberAccent"/> for invalid values.</summary>
+    public static string NormalizeAccent(string? accent) =>
+        accent?.Trim().ToLowerInvariant() switch
+        {
+            LagoonAccent => LagoonAccent,
+            IrisAccent => IrisAccent,
+            RoseAccent => RoseAccent,
+            MossAccent => MossAccent,
+            SkyAccent => SkyAccent,
+            _ => EmberAccent,
+        };
 }
 
 /// <summary>Locally stored desktop UI preferences. These never contain credentials and are kept
@@ -273,14 +289,30 @@ public sealed record DesktopPreferences
     /// <summary>Whether the sidebar is collapsed.</summary>
     public bool SidebarCollapsed { get; init; }
 
-    /// <summary>Whether the operation dock is open.</summary>
-    public bool OperationDockOpen { get; init; } = true;
+    /// <summary>Whether effectful actions show the technical detailed review instead of the
+    /// default plain confirmation. Off by default.</summary>
+    public bool DetailedReview { get; init; }
 
     /// <summary>Theme identifier token (for example <c>system</c>, <c>dark</c>, <c>light</c>).</summary>
     public string ThemeId { get; init; } = "system";
 
+    /// <summary>Shell glyph style token: <c>line</c>, <c>regular</c> or <c>duo</c>.</summary>
+    public string SelectedGlyphStyle { get; init; } = ShellAppearance.RegularGlyphStyle;
+
+    /// <summary>Whether glyph transitions animate.</summary>
+    // A missing init-only bool is passed as false by the generated JSON constructor.
+    // Use a setter so pre-appearance profiles retain the enabled default.
+    public bool AnimateGlyphs { get; set; } = true;
+
+    /// <summary>Shell accent token: <c>ember</c>, <c>lagoon</c>, <c>iris</c>, <c>rose</c>,
+    /// <c>moss</c> or <c>sky</c>.</summary>
+    public string SelectedAccent { get; init; } = ShellAppearance.EmberAccent;
+
     /// <summary>Locale identifier token (for example <c>system</c> or <c>en</c>).</summary>
     public string Locale { get; init; } = "system";
+
+    /// <summary>Shell layout customization: visibility overrides, placement order and folded groups.</summary>
+    public LayoutPreferences Layout { get; init; } = new();
 
     /// <summary>Library view preferences.</summary>
     public LibraryPreferences Library { get; init; } = new();
@@ -295,6 +327,12 @@ public sealed record DesktopPreferences
         var windowState = WindowState is "normal" or "maximized" or "minimized"
             ? WindowState
             : "normal";
+        var library = Library ?? new LibraryPreferences();
+        var layout = (Layout ?? new LayoutPreferences()).Sanitize()
+            .MergeLegacy(
+                library.LegacyVisibilityOverrides,
+                library.LegacyPlacementOrder,
+                library.LegacyFoldedGroups);
         return this with
         {
             WindowWidth = width,
@@ -304,8 +342,11 @@ public sealed record DesktopPreferences
             LastRoute = string.IsNullOrWhiteSpace(LastRoute) ? null : LastRoute,
             PresentationMode = ShellPresentationModes.Normalize(PresentationMode),
             ThemeId = string.IsNullOrWhiteSpace(ThemeId) ? "system" : ThemeId,
+            SelectedGlyphStyle = ShellAppearance.NormalizeGlyphStyle(SelectedGlyphStyle),
+            SelectedAccent = ShellAppearance.NormalizeAccent(SelectedAccent),
             Locale = string.IsNullOrWhiteSpace(Locale) ? "system" : Locale,
-            Library = (Library ?? new LibraryPreferences()).Sanitize(),
+            Layout = layout,
+            Library = library.Sanitize(),
         };
     }
 }
@@ -314,5 +355,6 @@ public sealed record DesktopPreferences
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     WriteIndented = true)]
 [JsonSerializable(typeof(DesktopPreferences))]
+[JsonSerializable(typeof(LayoutPreferences))]
 [JsonSerializable(typeof(LibraryPreferences))]
 internal sealed partial class DesktopPreferencesJsonContext : JsonSerializerContext;

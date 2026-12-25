@@ -345,6 +345,18 @@ public sealed class GuestHostServiceBridgeTests
             .Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("198.18.0.72", "198.18.0.1", true)]
+    [InlineData("198.18.0.1", "198.18.0.1", false)]
+    [InlineData("198.18.0.2", "198.18.0.1", false)]
+    [InlineData("198.18.0.72", "192.168.1.1", false)]
+    [InlineData("169.254.169.254", "198.18.0.1", false)]
+    public void SyntheticDnsExcludesTunnelEndpointsAndPrivateNetworks(string answer, string local, bool allowed)
+    {
+        GuestHostServiceBridge.IsSyntheticPeer(IPAddress.Parse(answer), IPAddress.Parse(local), 30)
+            .Should().Be(allowed);
+    }
+
     [Fact]
     public async Task JavaInspectRequiresJavaInsideGrantedReadRoot()
     {

@@ -68,6 +68,14 @@ public partial class MainWindow : Window
 
     private void SelectSample(object? sender, RoutedEventArgs e) => SetDestination((NavigationItem)sender!);
 
+    private void SelectPageTab(object? sender, RoutedEventArgs e)
+    {
+        var selected = (PageTab)sender!;
+        PageAll.IsActive = selected == PageAll;
+        PageLocal.IsActive = selected == PageLocal;
+        PageMissing.IsActive = selected == PageMissing;
+    }
+
     private void SetDestination(NavigationItem destination)
     {
         Collection.IsCurrent = destination == Collection;

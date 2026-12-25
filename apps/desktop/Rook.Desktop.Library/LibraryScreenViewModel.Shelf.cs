@@ -63,23 +63,6 @@ public sealed partial class LibraryScreenViewModel
 
     public LibraryPreferences LayoutPreferences => _preferences;
 
-    public void CustomizeLayout(string[] visibility, string[] order) =>
-        Save(_preferences with { VisibilityOverrides = visibility, PlacementOrder = order }, project: false);
-
-    public void ResetLayout()
-    {
-        Save(_preferences with
-        {
-            VisibilityOverrides = [], PlacementOrder = [], FoldedGroups = [],
-            PinsCollapsed = false, CollectionsCollapsed = false,
-        }, project: false);
-        OnPropertyChanged(nameof(PinsExpanded));
-        OnPropertyChanged(nameof(CollectionsExpanded));
-    }
-
-    public void FoldGroup(string key) =>
-        Save(_preferences with { FoldedGroups = Toggle(_preferences.FoldedGroups, key) }, project: false);
-
     /// <summary>Collections including empty ones.</summary>
     public IReadOnlyList<LibraryCollection> Collections { get; private set; } = [];
     /// <summary>Number of entries before filtering.</summary>
@@ -148,7 +131,8 @@ public sealed partial class LibraryScreenViewModel
             };
             if (SourceFilter is null)
                 return status ?? string.Empty;
-            return status is null ? "Source: " + SourceFilter : $"{SourceFilter}  ·  {status}";
+            var source = Presentation.SourceLabel(SourceFilter) ?? SourceFilter;
+            return status is null ? "Source: " + source : $"{source}  ·  {status}";
         }
     }
     /// <summary>Label for the sort control.</summary>
@@ -195,6 +179,7 @@ public sealed partial class LibraryScreenViewModel
     IEnumerable<ILibraryFolder> ILibraryCatalog.Collections => Collections;
     bool ILibraryCatalog.Contains(string collection, string key) => Contains(collection, key);
     void ILibraryCatalog.ToggleFavorite(string key) => ToggleFavorite(key);
+    void ILibraryCatalog.AddGames() => FindGamesCommand.Execute(null);
 
     void ILibraryCatalog.ShowLibrary(string? search)
     {
@@ -353,12 +338,132 @@ public sealed partial class LibraryScreenViewModel
         return true;
     });
 
-    public void TogglePin(string key)
+    public void TogglePin(string key) => _ = ChangePin(key);
+
+    /// <summary>Places a pinnable game before a visible pinned game, or appends when
+    /// <paramref name="beforeKey"/> is null. Returns an undo action, or null when nothing changes.</summary>
+    public Action? PlacePin(string key, string? beforeKey)
     {
         if (!_catalog.TryGetValue(key, out var game) || !game.CanOpen)
+            return null;
+        if (string.Equals(beforeKey, key, StringComparison.Ordinal))
+            return null;
+        var visible = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var pin in _preferences.Pins)
+        {
+            if (!seen.Add(pin))
+                continue;
+            if (_catalog.TryGetValue(pin, out var row) && row.CanOpen)
+                visible.Add(pin);
+        }
+        if (beforeKey is not null && !visible.Contains(beforeKey, StringComparer.Ordinal))
+            return null;
+        var desired = visible.Where(item => !string.Equals(item, key, StringComparison.Ordinal)).ToList();
+        if (beforeKey is null)
+            desired.Add(key);
+        else
+            desired.Insert(desired.IndexOf(beforeKey), key);
+        if (desired.SequenceEqual(visible, StringComparer.Ordinal))
+            return null;
+        var current = _preferences.Pins;
+        var index = Array.IndexOf(current, key);
+        var pinned = index >= 0;
+        var nextKey = pinned && index + 1 < current.Length ? current[index + 1] : null;
+        var undo = CapturePinUndo(key, pinned, index, nextKey);
+        game.IsPinned = true;
+        ApplyPinKeys(PlacePinKey(current, key, beforeKey));
+        return undo;
+    }
+
+    /// <summary>Toggles pin membership for a pinnable game. Unpinning reports the stored position
+    /// so undo can restore it. Returns an undo action, or null when the game cannot be pinned.</summary>
+    public Action? ChangePin(string key)
+    {
+        if (!_catalog.TryGetValue(key, out var game) || !game.CanOpen)
+            return null;
+        var current = _preferences.Pins;
+        var index = Array.IndexOf(current, key);
+        var pinned = index >= 0;
+        var nextKey = pinned && index + 1 < current.Length ? current[index + 1] : null;
+        var undo = CapturePinUndo(key, pinned, index, nextKey);
+        game.IsPinned = !pinned;
+        string[] next;
+        if (pinned)
+            next = current.Where(item => !string.Equals(item, key, StringComparison.Ordinal)).ToArray();
+        else
+            next = [.. current, key];
+        ApplyPinKeys(next);
+        return undo;
+    }
+
+    private Action CapturePinUndo(string key, bool pinned, int index, string? nextKey) =>
+        () => RestorePin(key, pinned, index, nextKey);
+
+    private void RestorePin(string key, bool pinned, int index, string? nextKey)
+    {
+        var current = _preferences.Pins;
+        var row = _catalog.GetValueOrDefault(key);
+        string[] next;
+        if (!pinned)
+        {
+            next = current.Where(item => !string.Equals(item, key, StringComparison.Ordinal)).ToArray();
+            if (row is not null)
+                row.IsPinned = false;
+        }
+        else
+        {
+            var without = new List<string>(current.Length + 1);
+            foreach (var item in current)
+            {
+                if (!string.Equals(item, key, StringComparison.Ordinal))
+                    without.Add(item);
+            }
+            var insertAt = nextKey is null ? without.Count : without.IndexOf(nextKey);
+            if (nextKey is not null && insertAt < 0)
+                insertAt = Math.Clamp(index, 0, without.Count);
+            without.Insert(insertAt, key);
+            if (row is not null)
+                row.IsPinned = true;
+            next = without.ToArray();
+        }
+        if (SamePinKeys(current, next))
             return;
-        game.IsPinned = !game.IsPinned;
-        Save(_preferences with { Pins = Toggle(_preferences.Pins, key), PinsCollapsed = false }, project: false);
+        ApplyPinKeys(next);
+    }
+
+    private static string[] PlacePinKey(IReadOnlyList<string> current, string key, string? beforeKey)
+    {
+        var without = new List<string>(current.Count + 1);
+        foreach (var item in current)
+        {
+            if (!string.Equals(item, key, StringComparison.Ordinal))
+                without.Add(item);
+        }
+        var insertAt = beforeKey is null ? without.Count : without.IndexOf(beforeKey);
+        if (insertAt < 0)
+            insertAt = without.Count;
+        without.Insert(insertAt, key);
+        return without.ToArray();
+    }
+
+    private static bool SamePinKeys(IReadOnlyList<string> left, IReadOnlyList<string> right)
+    {
+        if (ReferenceEquals(left, right))
+            return true;
+        if (left.Count != right.Count)
+            return false;
+        for (var index = 0; index < left.Count; index++)
+        {
+            if (!string.Equals(left[index], right[index], StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    private void ApplyPinKeys(string[] next)
+    {
+        Save(_preferences with { Pins = next, PinsCollapsed = false }, project: false);
         UpdatePins();
         _pinsDirty = false;
         OnPropertyChanged(nameof(Pins));
@@ -372,9 +477,6 @@ public sealed partial class LibraryScreenViewModel
             : _preferences with { CollectionsCollapsed = CollectionsExpanded }, project: false);
         OnPropertyChanged(pins ? nameof(PinsExpanded) : nameof(CollectionsExpanded));
     }
-
-    private static string[] Toggle(string[] keys, string key) => keys.Contains(key)
-        ? keys.Where(item => item != key).ToArray() : [.. keys, key];
 
     public void ToggleDensity() => Save(_preferences with { Dense = !Dense });
     public void ToggleCaptions() => Save(_preferences with { CaptionsBelow = !CaptionsBelow });
@@ -558,13 +660,21 @@ public sealed partial class LibraryScreenViewModel
         var resolvedName = string.IsNullOrWhiteSpace(displayName) ? row.DisplayName : displayName;
         var resolvedCard = card ?? row.Game;
         if (previous.TryGetValue(row.Key, out var existing)
-            && ReferenceEquals(existing.CoreRow, row)
-            && existing.IsFavorite == favorite
-            && existing.IsPinned == pinned
-            && string.Equals(existing.DisplayName, resolvedName, StringComparison.Ordinal)
-            && string.Equals(existing.SurfaceEntryId, surfaceEntryId, StringComparison.Ordinal)
-            && (ReferenceEquals(existing.Card, resolvedCard) || Equals(existing.Card, resolvedCard)))
+            && existing.IsInstalled == row.IsInstalled
+            && existing.CanOpen == (resolvedCard is not null)
+            && existing.CanInstall == (row.IsAvailable && row.Offer is not null)
+            && existing.NavigationId == (resolvedCard?.GameId ?? row.NavigationGameId)
+            && existing.DisplayName == resolvedName && existing.SurfaceEntryId == surfaceEntryId
+            && Equals(existing.Artwork, resolvedCard?.Image)
+            && Equals(existing.Card?.Branding, resolvedCard?.Branding))
         {
+            // A fresh overview replaces DTOs, not the visual identity of every tile.
+            _favoritesDirty |= existing.IsFavorite != favorite;
+            _catalogDirty |= !ReferenceEquals(existing.CoreRow, row) || existing.IsPinned != pinned
+                || existing.IsFavorite != favorite || !Equals(existing.Card, resolvedCard);
+            existing.IsFavorite = favorite;
+            existing.IsPinned = pinned;
+            existing.Refresh(row, resolvedCard);
             return existing;
         }
         return new LibraryRowViewModel(
@@ -1245,8 +1355,7 @@ public sealed partial class LibraryScreenViewModel
     private IEnumerable<LibraryRowViewModel> VisibleRows(HashSet<string>? members)
     {
         LocalCount = MissingCount = 0;
-        foreach (var match in _matches.OrderBy(match =>
-                     _catalogOrder.TryGetValue(match.Key, out var order) ? order : int.MaxValue))
+        foreach (var match in _matches)
         {
             if (!_catalog.TryGetValue(match.Key, out var row) || !InScope(row, members) || !MatchesFilter(row))
                 continue;
@@ -1288,7 +1397,7 @@ public sealed partial class LibraryScreenViewModel
         }
         HasInstalledGames = _installed.Length > 0;
         IsEmpty = _core.IsInstalledEmpty || (_catalogSurface is not null && _catalog.Count == 0);
-        HasNoMatches = HasLoaded && !IsEmpty && !HasInstalledGames;
+        HasNoMatches = HasLoaded && !IsEmpty && !HasInstalledGames && _catalog.Count > 0;
         var favoritesChanged = _favoritesDirty;
         _favoritesDirty = false;
         var pinsChanged = _pinsDirty;

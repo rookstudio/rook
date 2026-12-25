@@ -1,0 +1,14 @@
+# FR-0196: Interactive module surfaces would have forked private host contracts
+- **Status:** fixed · **Severity:** p1 · **Area:** launcher/desktop · **Found:** 2026-12-23 · **Fixed:** 2026-12-23
+- **Guard:** test: rook/tests/Re.Application.Tests/Api/SurfaceFormApiTests.cs
+- **Guard:** test: rook/tests/Re.Application.Tests/Api/SurfaceApiTests.cs
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.App.Headless.Tests/GameWorkspaceTabsHeadlessTests.cs
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.App.Headless.Tests/PageControlsHeadlessTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Proton.Tests/ProtonModuleTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Proton.Tests/RookRunnerSurfaceTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Steam.Tests/SteamModuleTests.cs
+- **Source:** `rook/src/Re.Module.Contracts/Product/SurfaceContracts.cs`; `rook/apps/desktop/Respect.Avalonia.UI/PageControls.axaml`
+- **Symptom:** A module screen could show display rows and offers, but not a bounded edit or a game-workspace tab. Each new need would otherwise add its own host hook, review path and control style; Steam mapping and Rook runner selection are concrete cases.
+- **Cause:** The version-1 surface contract carried display rows, package offers and navigation links only. Adding edits or workspace entries as private host paths would put module knowledge and consent logic in the shell, and copying controls per screen would fork spacing, focus and theme.
+- **Resolution:** Extend `ModuleSurface` minimally with `SurfaceForm` (reusing `SettingField`), `ISurfaceFormProvider`/`ISurfaceFormApi` plan-bound consent, and `GameTab`/`GameMenu` placements. The host validates, plans, confirms, submits, invalidates and refreshes generically; providers retain semantics and storage. Proton's Steam mapping and optional `ILibraryProfileRunnerAuthority` profile forms prove the path without raw paths, executables or arguments. Public `Respect.Avalonia.UI` controls carry shared layout, tabs, cards and rows; data-only forms need no native-view session approval.
+- **Prevention:** `SurfaceFormApiTests` exercises schema bounds, canonical inputs, plan/hash binding, consent, stale/cancel refusal, no writes on read/plan and `surfaces` invalidation; `SurfaceApiTests` restricts tabs/menus to game-bearing sections. `GameWorkspaceTabsHeadlessTests` covers embedding, menu order/visibility/fallback and provider removal; `PageControlsHeadlessTests` covers responsive reflow, inherited data context, keyboard tabs, two-way cards and light/dark tokens. `ProtonModuleTests`, `RookRunnerSurfaceTests` and `SteamModuleTests` guard provider-side stale/invalid refusal, preserved profile fields, backed-up mapping writes and omission of game mounts for empty sections.

@@ -1,0 +1,251 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:Respect.Avalonia.UI">
+  <Style Selector="ui|PageHeader.headline">
+    <Setter Property="Margin" Value="0,0,0,20" />
+  </Style>
+  <Style Selector="ui|PageHeader.headline.withTabs">
+    <Setter Property="Margin" Value="0,0,0,12" />
+  </Style>
+  <Style Selector="ui|PageHeader.headline TextBlock.page-title">
+    <Setter Property="LineHeight" Value="40" />
+  </Style>
+  <Style Selector="ui|PageToolbar.catalog">
+    <Setter Property="Breakpoint" Value="820" />
+  </Style>
+  <Style Selector="ui|PageToolbar.catalog TextBox.search">
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <!-- Page navigation and scope are independent: an underline moves between pages,
+       a filled segment picks the data set the whole page is working with. -->
+  <Style Selector="Border.segments">
+    <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusXl}" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+  <Style Selector="Button.segment">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="13,6" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="FontSize" Value="13.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="ClipToBounds" Value="False" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel Background="Transparent" ClipToBounds="False">
+          <ui:SelectionMarker CornerRadius="{TemplateBinding CornerRadius}" Background="{DynamicResource RespectAccentTintBrush}" />
+          <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}"
+                            CornerRadius="{TemplateBinding CornerRadius}" BorderThickness="1"
+                            BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="Center" />
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^.icon">
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusMd}" />
+      <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="31" />
+      <Setter Property="Height" Value="28" />
+    </Style>
+    <Style Selector="^.icon ui|Glyph">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+    </Style>
+    <Style Selector="^:pressed">
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+    <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+    </Style>
+    <Style Selector="^.current /template/ ui|SelectionMarker">
+      <Setter Property="Active" Value="True" />
+    </Style>
+    <Style Selector="^.current /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+    <Style Selector="^:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+  </Style>
+  <!-- Intro panels keep the action first. The illustration yields its column to
+       the input when the page is narrow, or when there is already content. -->
+  <Style Selector="HeaderedContentControl.intake">
+    <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    <Setter Property="Padding" Value="28,26" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border CornerRadius="18" Background="{TemplateBinding Background}" BorderThickness="1"
+                BorderBrush="{TemplateBinding BorderBrush}" ClipToBounds="True">
+          <Panel Container.Name="intake" Container.Sizing="Width">
+            <Panel.Styles>
+              <ContainerQuery Name="intake" Query="max-width:740">
+                <Style Selector="ContentPresenter#Illustration"><Setter Property="IsVisible" Value="False" /></Style>
+              </ContainerQuery>
+            </Panel.Styles>
+            <DockPanel Margin="{TemplateBinding Padding}">
+              <ContentPresenter x:Name="Illustration" DockPanel.Dock="Right" Content="{TemplateBinding Header}"
+                                Margin="20,0,0,0" VerticalAlignment="Center" MaxWidth="288" MaxHeight="164" />
+              <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                HorizontalContentAlignment="Stretch" VerticalAlignment="Center" />
+            </DockPanel>
+          </Panel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^.compact">
+      <Setter Property="Padding" Value="20,18" />
+    </Style>
+    <Style Selector="^.compact /template/ ContentPresenter#Illustration">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+  </Style>
+  <Style Selector="HeaderedContentControl.intake TextBlock.lead">
+    <Setter Property="FontSize" Value="23" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="LetterSpacing" Value="-0.7" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="HeaderedContentControl.intake.compact TextBlock.lead">
+    <Setter Property="FontSize" Value="17" />
+    <Setter Property="LetterSpacing" Value="-0.3" />
+  </Style>
+  <Style Selector="HeaderedContentControl.intake TextBox, HeaderedContentControl.intake ComboBox, HeaderedContentControl.intake Button">
+    <Setter Property="MinHeight" Value="40" />
+  </Style>
+  <Style Selector="HeaderedContentControl.intake TextBox">
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="HeaderedContentControl.intake ComboBox">
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBlock.explanation">
+    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="LineHeight" Value="21" />
+  </Style>
+  <Style Selector="ui|PageToolbar, ui|ActionRow">
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+  </Style>
+  <Style Selector="ui|PageTab">
+    <Setter Property="Height" Value="50" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="FontSize" Value="13.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="ClipToBounds" Value="False" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel Background="Transparent" ClipToBounds="False">
+          <Border x:Name="KeyboardFocus" CornerRadius="{DynamicResource RespectRadiusMd}"
+                  Margin="-7,9" BorderThickness="1" IsHitTestVisible="False" />
+          <DockPanel VerticalAlignment="Center">
+            <TextBlock x:Name="CountLabel" DockPanel.Dock="Right" Text="{TemplateBinding Count}"
+                       VerticalAlignment="Center" FontSize="12" Margin="8,0,0,0"
+                       IsVisible="{Binding Text, RelativeSource={RelativeSource Self}, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              VerticalContentAlignment="Center" />
+          </DockPanel>
+          <ui:SelectionMarker Active="{TemplateBinding IsActive}" VerticalAlignment="Bottom" Height="3"
+                              CornerRadius="1.5" Background="{DynamicResource RespectAccentBrush}" />
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^[IsActive=True], ^:pointerover, ^:focus-visible">
+      <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+    </Style>
+    <Style Selector="^:focus-visible /template/ Border#KeyboardFocus">
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+    <Style Selector="^:pressed"><Setter Property="RenderTransform" Value="none" /></Style>
+    <Style Selector="^[IsActive=True] /template/ TextBlock#CountLabel">
+      <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+    <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.5" /></Style>
+  </Style>
+  <Style Selector="ui|DetailCard">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusXl}" />
+    <Setter Property="Padding" Value="16" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" ClipToBounds="True">
+          <Grid RowDefinitions="Auto,Auto">
+            <ToggleButton x:Name="PART_Toggle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          AutomationProperties.Name="{TemplateBinding HeaderLabel}" FocusAdorner="{x:Null}"
+                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+              <ToggleButton.Template>
+                <ControlTemplate>
+                  <Border x:Name="HitArea" BorderThickness="1" Padding="15,12">
+                    <ContentPresenter Content="{TemplateBinding Content}" HorizontalContentAlignment="Stretch" />
+                  </Border>
+                </ControlTemplate>
+              </ToggleButton.Template>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                <ContentPresenter Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                  VerticalContentAlignment="Center" HorizontalContentAlignment="Stretch" />
+                <ui:Glyph x:Name="Arrow" Grid.Column="1" Width="18" Height="18" VerticalAlignment="Center" />
+              </Grid>
+            </ToggleButton>
+            <Border Grid.Row="1" IsVisible="{TemplateBinding IsExpanded}" BorderThickness="0,1,0,0"
+                    BorderBrush="{DynamicResource RespectBorderBrush}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
+            </Border>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^[IsExpanded=True]">
+      <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    </Style>
+    <Style Selector="^ /template/ ui|Glyph#Arrow">
+      <Setter Property="Kind" Value="ChevronRight" />
+      <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+    </Style>
+    <Style Selector="^ /template/ ToggleButton#PART_Toggle /template/ Border#HitArea">
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="^[IsExpanded=True] /template/ ui|Glyph#Arrow">
+      <Setter Property="Kind" Value="ChevronDown" />
+      <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+    <Style Selector="^ /template/ ToggleButton#PART_Toggle:pointerover /template/ Border#HitArea">
+      <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+    </Style>
+    <Style Selector="^ /template/ ToggleButton#PART_Toggle:pressed">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="^ /template/ ToggleButton#PART_Toggle:pressed /template/ Border#HitArea">
+      <Setter Property="Background" Value="{DynamicResource RespectPressedBrush}" />
+    </Style>
+    <Style Selector="^[IsExpanded=True] /template/ ToggleButton#PART_Toggle /template/ Border#HitArea">
+      <Setter Property="CornerRadius" Value="12,12,0,0" />
+    </Style>
+    <Style Selector="^ /template/ ToggleButton#PART_Toggle:focus-visible /template/ Border#HitArea">
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+  </Style>
+</Styles>

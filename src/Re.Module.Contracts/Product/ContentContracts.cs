@@ -124,6 +124,21 @@ public sealed class ContentCapabilityException(string code, string message) : Ex
     public string Code { get; } = code;
 }
 
+/// <summary>Emphasis for a provider's classification. Never a grant or a trust decision.</summary>
+public enum ContentBadgeTone
+{
+    /// <summary>Informational.</summary>
+    Neutral,
+    /// <summary>A favorable classification.</summary>
+    Positive,
+    /// <summary>Review the consequences before changing the profile.</summary>
+    Caution,
+}
+
+/// <summary>Game-defined, filterable classification and its user-facing meaning.</summary>
+public sealed record ContentBadge(
+    string Label, string Description, ContentBadgeTone Tone = ContentBadgeTone.Neutral);
+
 /// <summary>One installed content entry in a profile. The entry carries what a surface needs to
 /// render and what a resolver needs to keep a pinned root; the game owns the file format and the
 /// actual deployment.</summary>
@@ -136,6 +151,9 @@ public sealed record ContentEntry(
     bool Enabled = true,
     bool Pinned = false)
 {
+    /// <summary>Classification of this installed entry, if known to the game.</summary>
+    public ContentBadge? Badge { get; init; }
+
     /// <summary>Stable dependency ids this entry needs, empty when the game does not publish them.</summary>
     public IReadOnlyList<string> Dependencies { get; init; } = [];
 
@@ -160,6 +178,13 @@ public sealed record ContentProfile(
     IReadOnlyList<ContentEntry> Entries,
     ContentPolicy Policy)
 {
+    /// <summary>What changing the sequence affects, including limits imposed by the runtime.</summary>
+    public string? OrderDescription { get; init; }
+
+    /// <summary>The active profile differs from the game files. Offer a reviewed deployment
+    /// through IContentDeployment before playing, never an implicit write on selection.</summary>
+    public bool RequiresDeployment { get; init; }
+
     /// <summary>Every source the profile declares, empty when the game has none to report.</summary>
     public IReadOnlyList<ContentSource> Sources { get; init; } = [];
 
@@ -188,7 +213,28 @@ public sealed record ContentProfile(
     /// <summary>Whether this is the active profile in a multi-profile game. A single-profile game
     /// leaves the default <c>true</c>.</summary>
     public bool IsActive { get; init; } = true;
+
+    /// <summary>Content categories the game exposes for this profile, each with the catalogs it
+    /// can browse. Empty when the game publishes no categories; a surface renders only what the
+    /// profile lists.</summary>
+    public IReadOnlyList<ContentCategory> Categories { get; init; } = [];
 }
+
+/// <summary>One content category a surface can show for a profile, such as mods, resource packs
+/// or shader packs. <see cref="Kind"/> is a stable content kind token; <see cref="Catalogs"/>
+/// names the outside catalogs the category can browse and why any is unavailable.</summary>
+public sealed record ContentCategory(
+    string Kind,
+    string Title,
+    IReadOnlyList<ContentCatalog> Catalogs);
+
+/// <summary>One catalog a category can browse. <see cref="Id"/> is the stable source token, the
+/// title is for display, and <see cref="UnavailableReason"/> is set when the catalog is listed
+/// but cannot be searched right now.</summary>
+public sealed record ContentCatalog(
+    string Id,
+    string Title,
+    string? UnavailableReason = null);
 
 /// <summary>What a game lets a surface change about its installed content. A game declares only
 /// what it really supports: some expose no order, some expose an enabled list without an order,
@@ -273,6 +319,9 @@ public sealed record ContentPackage(
     string? Source = null,
     string? Summary = null)
 {
+    /// <summary>Classification of this result before installation.</summary>
+    public ContentBadge? Badge { get; init; }
+
     /// <summary>Dependencies this package publishes, empty when the provider exposes none.</summary>
     public IReadOnlyList<ContentPackageDependency> Dependencies { get; init; } = [];
 

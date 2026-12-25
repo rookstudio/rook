@@ -1,6 +1,6 @@
-# External module SDK
-
 Status: current · Owner: rook · Read next: [game-module.md](game-module.md), [guest protocol](sandbox-protocol.md)
+
+# External module SDK
 
 `Re.Module.Contracts` owns the module entry contract (`ILauncherModule`, `IModuleConfiguration`,
 `ModuleCommandGroup`, `ModuleServices`, `ModuleOptions`, `ModuleContract`, assembly stamp),
@@ -178,6 +178,7 @@ in-process only (`guest.legacy-extension-point`). See [`sandbox-protocol.md`](sa
 
 - **Launch arguments:** `ApplicationLaunchRequest.Arguments` (≤256 entries, ≤4096 chars, no control) through `LaunchWorkflow`, bound to approved preview/consent.
 - **External handoff:** `IExternalHandoff.HandoffAsync(ExternalHandoffRequest, ct)` for declared `store-app`/`external-uri` targets; `Target`, optional `Arguments` (refused for URIs), lowercase `Scheme`/`Name` matching a `launchables` entry; result `Started`/`ErrorCode`/`Error`/`ProcessId`. In-process uses `LocalExternalHandoff` (no PATH search; absolute/host-allowlisted regular executables; blocked local/file/network schemes); guests use host proxy with one-shot consent.
+- **Store launches:** Bind a `store-app` launchable to `store` and `appId`. Declare a separate grant for each fixed `arguments` vector. The host compares the invocation with the admitted store's command; this does not grant general access to the client executable. For a writable install, `gameRoot` names a declared game root. The host resolves that app's directory for consent and provides its `StoreApp` metadata instead of mounting the entire containing library.
 - **Selected files:** `ISelectedFileAccess` `StageInputAsync(SelectedFileStageRequest(sourcePath, destinationRoot))` copies one regular host file into a fresh private path under a writable root → `StagedSelectedFile(Path, Bytes, Sha256)`; `ExportOutputAsync(SelectedFileExportRequest(sourcePath, destinationPath, Replace))` copies one guest file to an exact destination → `ExportedSelectedFile(Path, Bytes)`. Bounds 2 GiB/file, absolute paths, no links/special files, exact normalized match, no widening; guest consent from `ParamControl.File|Directory` (+ `ParamEffect.Write|Delete` for write), fully qualified paths only; directory staging uses `IImportStaging`.
 - **Credentials:** `grants.credentials[]` `usage: http` requires `header` (not transport/framing/`Content-*`) + secret-looking manifest `setting`, optional printable-ASCII `prefix`; injected per matching origin/redirect hop, never guest-visible; same-name guest headers refused; invalid/overlapping bindings fail closed (`optional: true` skips missing). `launch`/`tool` bind secret settings to distinct bounded placeholders; launch injects through approved workflows (merged with account material), tool substitutes/censors at `process-session.start`; `launchable.process-start` injects none. Details: [`security.md`](security.md).
 - **Account launch materials:** `IAccountLaunchWorkflow.LaunchAsync(ApplicationLaunchRequest, AccountLaunchMaterialRequest, ct)` in `Re.Application.Launching` (host assembly, not thin SDK). Request bounded (account ≤256, capability ≤128, ≤16 params ≤1024, ≤32 distinct placeholders ≤128 no whitespace/control); secret materials need placeholders (`session-material-missing`, `session-material-unmapped`). `AccountSessionValue` defaults `Secret: true`; only explicit `Secret: false` is visible. Host acquires/injects `LaunchSecretMaterial` placeholders at process boundary, returns `AccountLaunchResult(Launch, VisibleValues)`, disposes lease on every outcome. Guests use proxy `launch.workflow.account-launch` requiring selected/authorized account, manifest capability, broker support and one-shot consent; direct broker calls refused. See [`accounts.md`](accounts.md).
@@ -391,6 +392,10 @@ install for official add-ons/third-party signed offers and `QueryApplicationInst
 `RL_REGISTRY`/`--registry` override. Transport is https-only with redirects re-checked per hop;
 optional modules never selected implicitly; registry format/signing owned by
 `rook-registry/docs/registry.md`.
+
+Desktop discovers integrations before installing them. Use [signed discovery tags](../../rook-registry/docs/registry.md#discovery-links)
+for optional providers and exact store identities. Declare a dependency only when the module cannot
+work without it. Discovery does not replace checking runtime capabilities.
 
 Publisher signing (private key outside launcher): `scripts/sign-module.sh ./Re.Acme.Game
 publisher-private.pem`, then verify with `RL_MODULE_TRUST_MODE=pinned

@@ -7,13 +7,17 @@ using Rook.Desktop.Core.GameWorkspace;
 namespace Rook.Desktop.App.ViewModels;
 
 /// <summary>One target row with selection forwarding.</summary>
-public sealed class WorkspaceTargetViewModel
+public sealed class WorkspaceTargetViewModel : ObservableObject
 {
     /// <summary>Creates a target projection.</summary>
-    public WorkspaceTargetViewModel(GameTarget target, bool selected, Action<string> selectTarget)
+    public WorkspaceTargetViewModel(GameTarget target, bool selected, Action<string> selectTarget,
+        GameWorkspaceLayout? layout)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(selectTarget);
+        Target = target;
+        Layout = layout;
+        Subtitle = GameWorkspaceComposer.Subtitle(layout, target);
         Id = target.Id;
         Name = target.Name;
         Kind = target.Kind.ToString();
@@ -24,6 +28,22 @@ public sealed class WorkspaceTargetViewModel
         Detail = target.Detail ?? string.Empty;
         SelectCommand = new RelayCommand(() => selectTarget(Id));
     }
+
+    public GameTarget Target { get; }
+    public bool CanActivate => Target.Rules.CanSelect && !Active;
+    public bool CanMakeDefault => CanActivate && Playable;
+    public string ActivationLabel => Playable ? "Make default…" : "Activate…";
+    internal GameWorkspaceLayout? Layout { get; }
+    public bool Compact => Layout?.Shelf == GameShelfStyle.Compact;
+    public bool IsLaunchMode => GameWorkspaceComposer.IsLaunchMode(Target);
+    public bool Playable => GameWorkspaceComposer.CanPlay(Layout, Target);
+    public string Subtitle { get; }
+    public string Tooltip => IsLaunchMode ? $"{Name}  ·  {Detail}" : Active ? $"{Name}  ·  Active" : Name;
+    public bool Matches(string query) => Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || Layout?.Groupings.Any(g => GameWorkspaceComposer.Value(Target, g.Key)
+            .Contains(query, StringComparison.OrdinalIgnoreCase)) == true
+        || Id.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || Subtitle.Contains(query, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Target id.</summary>
     public string Id { get; }
@@ -44,7 +64,8 @@ public sealed class WorkspaceTargetViewModel
     public bool Installed { get; }
 
     /// <summary>Whether the workspace currently selects this target.</summary>
-    public bool IsSelected { get; }
+    private bool _selected;
+    public bool IsSelected { get => _selected; internal set => SetProperty(ref _selected, value); }
 
     /// <summary>Optional detail text.</summary>
     public string Detail { get; }
@@ -53,17 +74,8 @@ public sealed class WorkspaceTargetViewModel
     public ICommand SelectCommand { get; }
 }
 
-/// <summary>One content entry row.</summary>
-public sealed record WorkspaceContentEntryViewModel(
-    string Id,
-    string Name,
-    string Kind,
-    string Version,
-    bool Enabled,
-    string OrderText);
-
 /// <summary>One content profile row.</summary>
-public sealed class WorkspaceContentProfileViewModel
+public sealed partial class WorkspaceContentProfileViewModel
 {
     /// <summary>Creates a content profile projection.</summary>
     public WorkspaceContentProfileViewModel(
@@ -77,17 +89,11 @@ public sealed class WorkspaceContentProfileViewModel
         DisplayName = profile.DisplayName;
         GameVersion = profile.GameVersion ?? string.Empty;
         IsSelected = selected;
-        Entries = profile.Entries
-            .Select(entry => new WorkspaceContentEntryViewModel(
-                entry.Id,
-                entry.Name,
-                entry.Kind,
-                entry.Version ?? string.Empty,
-                entry.Enabled,
-                entry.Order is { } order ? order.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty))
-            .ToArray();
+        Profile = profile;
         SelectCommand = new AsyncRelayCommand(() => selectInstance(InstanceId));
     }
+
+    public ContentProfile Profile { get; }
 
     /// <summary>Instance id.</summary>
     public string InstanceId { get; }
@@ -102,7 +108,8 @@ public sealed class WorkspaceContentProfileViewModel
     public bool IsSelected { get; }
 
     /// <summary>Content entries.</summary>
-    public IReadOnlyList<WorkspaceContentEntryViewModel> Entries { get; }
+    public IReadOnlyList<WorkspaceContentEntryViewModel> Entries => _entries ??= ProjectEntries(Profile);
+    private IReadOnlyList<WorkspaceContentEntryViewModel>? _entries;
 
     /// <summary>Selects this instance and loads its deployment state.</summary>
     public ICommand SelectCommand { get; }
@@ -120,7 +127,7 @@ public sealed class WorkspaceCheckpointViewModel
         TargetName = checkpoint.TargetName;
         Reason = checkpoint.Reason;
         CreatedAt = Presentation.Timestamp(checkpoint.CreatedAt);
-        Summary = $"{checkpoint.Files} files · {Presentation.Bytes(checkpoint.Bytes)}";
+        Summary = $"{checkpoint.Files} {(checkpoint.Files == 1 ? "file" : "files")} · {Presentation.Bytes(checkpoint.Bytes)}";
         WarningsText = string.Join("; ", checkpoint.Warnings);
     }
 
@@ -160,7 +167,9 @@ public sealed class WorkspaceContentUpdateViewModel
         AvailableVersion = update.AvailableVersion ?? string.Empty;
         Available = update.Available;
         Due = update.Due;
-        Summary = update.Summary;
+        Summary = Mode == ContentUpdateModes.Manual && !Available
+            && CurrentVersion.Length == 0 && AvailableVersion.Length == 0
+            ? "Manual updates" : update.Summary;
         Warning = update.Warning ?? string.Empty;
     }
 
@@ -195,8 +204,8 @@ public sealed class WorkspaceContentUpdateViewModel
 /// <summary>One game fact row.</summary>
 public sealed record WorkspaceFactViewModel(string Key, string Value);
 
-/// <summary>UI-thread adapter for the read-only game workspace and launch handoff.</summary>
-public sealed class GameWorkspaceScreenViewModel : ObservableObject
+/// <summary>UI-thread projection of the game page and its game-owned capabilities.</summary>
+public sealed partial class GameWorkspaceScreenViewModel : ObservableObject
 {
     private readonly GameWorkspaceViewModel _core;
     private readonly Func<Task> _launchRequested;
@@ -258,6 +267,7 @@ public sealed class GameWorkspaceScreenViewModel : ObservableObject
         _requestRefresh = requestRefresh;
         _reportError = reportError;
         _errorFactory = errorFactory;
+        Basket = new CatalogBatch(this);
         Diagnostics = new InstanceDiagnosticsScreenViewModel(
             core.Diagnostics,
             requestRefresh,
@@ -671,8 +681,8 @@ public sealed class GameWorkspaceScreenViewModel : ObservableObject
     /// <summary>Copies current Core state into App properties. Always called on the UI thread.</summary>
     public void Refresh()
     {
-        var game = _core.Game;
         GameId = _core.GameId;
+        var game = Card;
         HasSelection = _core.HasSelection;
         GameTitle = game?.DisplayName ?? _core.GameId ?? string.Empty;
         GameSummary = game?.Summary ?? string.Empty;
@@ -691,31 +701,49 @@ public sealed class GameWorkspaceScreenViewModel : ObservableObject
             .Select(pair => new WorkspaceFactViewModel(pair.Key, pair.Value))
             .ToArray()
             ?? [];
-        Targets = _core.Targets
-            .Select(target => new WorkspaceTargetViewModel(
-                target,
-                string.Equals(target.Id, _core.SelectedTargetId, StringComparison.Ordinal),
-                SelectTarget))
-            .ToArray();
-        ContentProfiles = _core.ContentProfiles
-            .Select(profile => new WorkspaceContentProfileViewModel(
-                profile,
-                string.Equals(profile.InstanceId, _core.SelectedInstanceId, StringComparison.Ordinal),
-                SelectInstanceAsync))
-            .ToArray();
+        var layout = game?.Capabilities?.Workspace;
+        var targets = GameWorkspaceComposer.Shelf(layout, _core.Targets);
+        if (targets.Count != Targets.Count || targets.Where((target, i) =>
+                !ReferenceEquals(target, Targets[i].Target) || !ReferenceEquals(layout, Targets[i].Layout)).Any())
+            Targets = targets.Select(target =>
+                new WorkspaceTargetViewModel(target, target.Id == SelectedTargetId, SelectTarget, layout)).ToArray();
+        else
+            foreach (var target in Targets)
+                target.IsSelected = target.Id == SelectedTargetId;
+        SelectedTarget = Targets.FirstOrDefault(t => t.IsSelected);
+        var profiles = _core.ContentProfiles;
+        if (profiles.Count != ContentProfiles.Count || profiles.Where((profile, i) =>
+                !ReferenceEquals(profile, ContentProfiles[i].Profile)
+                || ContentProfiles[i].IsSelected != (profile.InstanceId == SelectedInstanceId)).Any())
+            ContentProfiles = profiles.Select(profile => new WorkspaceContentProfileViewModel(
+                profile, profile.InstanceId == SelectedInstanceId, SelectInstanceAsync)).ToArray();
+        // Never show or edit a different profile while the target's content page is loading.
+        SelectedProfile = layout is not null && SelectedTargetId != SelectedInstanceId
+            || ProfileMods && SelectedTarget?.Target.Kind != GameTargetKind.Profile
+            ? null : ContentProfiles.FirstOrDefault(p => p.IsSelected);
+        SyncCatalogContext();
+        RefreshContent();
         Checkpoints = _core.Checkpoints
+            .Where(checkpoint => checkpoint.GameId == GameId && checkpoint.TargetId == SelectedTargetId)
             .Select(checkpoint => new WorkspaceCheckpointViewModel(checkpoint))
             .ToArray();
         ContentUpdates = _core.ContentUpdates
+            .Where(update => !HasProfiles || string.IsNullOrEmpty(update.InstanceId) || update.InstanceId == SelectedInstanceId)
             .Select(update => new WorkspaceContentUpdateViewModel(update))
             .ToArray();
         TargetsError = _errorFactory(_core.TargetsError);
+        CheckpointError = _core.CheckpointsError?.Code == ApiErrorCodes.CapabilityUnavailable
+            ? null : _errorFactory(_core.CheckpointsError);
+        ContentError = _errorFactory(_core.IsContentProfilesUnavailable ? null : _core.ContentProfilesError)
+            ?? _errorFactory(_core.IsContentUpdatesUnavailable ? null : _core.ContentUpdatesError);
         var deployment = _core.DeploymentState;
         HasDeployment = deployment is not null;
-        DeploymentSummary = deployment is null
+        DeploymentSummary = deployment is null || (deployment.Files.Count == 0 && deployment.Warnings.Count == 0)
             ? string.Empty
-            : $"method {deployment.Method ?? "unknown"} · revision {deployment.Revision ?? "none"} · {deployment.Files.Count} files · {deployment.Warnings.Count} warnings";
-        DeploymentError = _errorFactory(_core.DeploymentError);
+            : string.Join("  ·  ", new[] { deployment.Method, $"{deployment.Files.Count} files",
+                deployment.Warnings.Count == 0 ? null : $"{deployment.Warnings.Count} warnings" }
+                .Where(value => !string.IsNullOrEmpty(value)));
+        DeploymentError = _core.IsDeploymentUnavailable ? null : _errorFactory(_core.DeploymentError);
         IsLoadingDeployment = _core.IsLoadingDeployment;
         HasLoadedDeployment = _core.HasLoadedDeployment;
         var preview = _core.LaunchPreview;

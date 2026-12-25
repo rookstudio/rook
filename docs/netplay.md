@@ -1,11 +1,16 @@
-# Netplay
-
 Status: current · Owner: rook · Read next: [cli.md](cli.md), [sharing.md](sharing.md)
+
+# Netplay
 
 Implemented: `rl party host|join`, custom relays (`--relay`/`ROOK_NET_RELAY`), daemon
 `--background` sessions, `party status|leave`, Rust `rook-net` iroh sidecar, `RLPARTY1` envelope,
-Minecraft LAN discovery, Quick Play, live stats and desktop Play-together panel. Provider:
-`rook-modules/modules/Re.Module.Netplay`; base launcher ships no game or netplay provider.
+optional outer `RLPARTYE1` profile attachment from the desktop companion, Minecraft LAN discovery,
+Quick Play, live stats and a native desktop Netplay view (`netplay.status`) with active sessions
+first, Join by invite, Host a game, invitation copy, status and stop. Provider:
+`rook-modules/modules/Re.Module.Netplay`; base launcher ships no game or netplay provider. The
+native view is an optional trusted companion of that module and appears only while the module is
+active; otherwise the host-rendered data surface keeps remembered sessions and reviewed host/stop
+forms. The Netplay provider is optional in [Nightly](install.md#rook-nightly).
 
 Linux TCP/UDP host/join is proven end to end. Windows x64 sidecar is cross-built with `cargo-xwin`,
 packaged beside the Linux binary and exercised by native Windows CI (local echo host/join); native
@@ -90,13 +95,29 @@ or dedicated autopilot is future opt-in.
 **Invite code.** `RLPARTY1:<base64url(gzip(canonical JSON))>`. v1 fields: session id, iroh endpoint
 ticket, game id, TCP/UDP ports, expiry, relay hints and per-session tunnel token. Protocol v2 is
 required with a UDP port; decoding requires valid UDP port for `udp`/`tcp+udp`, refuses `tcp` with
-UDP port and rejects control characters in session/game ids. Roster cap, password proof and
-`shareProfile` are planned/not present. Treat the code as a secret bearer capability until expiry;
-admission keys on stable endpoint id (approved reconnects; denied/kicked stays blocked).
+UDP port and rejects control characters in session/game ids. Roster cap and password proof are
+planned/not present. `RLPARTY1` itself is unchanged and carries no profile. Treat the code as a
+secret bearer capability until expiry; admission keys on stable endpoint id (approved reconnects;
+denied/kicked stays blocked).
 
-**Build sync.** Reuse `rl share`: party carries a short share-profile reference/feed URL, not the
-profile. Large modpack/world transfers bypass the relay (direct/self-hosted); 300 MB × six players
-is ~1.8 GB, more than a day of gameplay egress.
+**Optional attached profile.** Desktop may carry one sharing profile outside the invite in an
+outer `RLPARTYE1:<base64url(gzip(JSON))>` envelope:
+`{version:1, party:"RLPARTY1:…", profile:"<self-contained share code>", profileGameId?}`. Bounds
+are 196,608 envelope chars, 131,072 decompressed JSON bytes, 65,536 raw party chars, 49,152 profile
+chars and 128 chars for the optional game hint. The raw party is embedded and validated unchanged;
+the profile must be an opaque self-contained code (no control characters/whitespace, URL scheme,
+backslash, absolute/dot/home path or drive path), never a link or file path. The envelope is only
+a transport wrapper: it grants no install, network or profile authority, and CLI/daemon still
+accept raw `RLPARTY1` only. Desktop attaches a profile only when the user selects an owned Sharing
+profile on an active host card (default is No profile) and copies the invitation; it exports only
+that selected profile, wraps only after export succeeds, and writes nothing to the clipboard if
+export or wrapping fails. A profile code above the envelope bound cannot be attached; the refusal
+is shown and nothing is copied. See [Desktop Netplay](#desktop-netplay-netplaystatus).
+
+**Build sync.** Larger builds reuse `rl share` feeds/files outside the party code. The optional
+party attachment carries at most one self-contained profile code (bounded as above) and never a
+remote URL or file path; large modpack/world transfers stay off the relay (direct/self-hosted),
+because 300 MB × six players is ~1.8 GB, more than a day of gameplay egress.
 
 ## 4. Game support matrix
 
@@ -134,6 +155,56 @@ rl party approve|deny|kick SESSION GUEST
 rl party leave SESSION
 ```
 
+### Desktop Netplay (`netplay.status`)
+
+The trusted desktop companion from the optional Netplay module (build-time referenced by source
+Desktop builds, mounted only while the `netplay.status` surface is live) renders it as a native
+view; when the view is absent, disabled or cannot render the current snapshot, the host shows the
+data surface's overview and games sections with the same reviewed host and stop/clear forms. The
+view is source-built with the launcher; it is not a packaged standalone client. It never starts a
+sidecar, opens a listener or scans the network while displaying status.
+
+**Layout and flow.** Active and remembered sessions come first, with live/failed/not-running/unknown
+status, role, game, host port/UDP or the joined loopback address, and player count/latency only when
+the sidecar or host telemetry reports them. The Netplay sidebar link shows the live-session count as
+a badge and activity while initial loading, preview, join, copy or refresh is in flight. A live host
+session offers the profile selector (default **No profile**), **Copy invitation**, and the reviewed
+**Stop** action; a dead/failed row offers
+**Clear record**. With no live session the two front doors are **Join by invite** and **Host a
+game**; they stay available in compact form below active sessions so a running party never blocks
+starting or joining another. Hosting picks a supported game from the live adapter/status snapshot,
+then opens the reviewed host form (port, UDP, lifetime 1–1440 minutes; default port 0 detects the
+running world, UDP off, 120 minutes); confirming starts the background tunnel only, never the game
+client or admission control. Stop/clear uses the existing reviewed form item. Every read stays
+local; no invite code or control token appears in the surface snapshot, session exchange or
+status row.
+
+**Join by invite.** Paste a raw `RLPARTY1` invite or an outer `RLPARTYE1` envelope and preview it.
+Read-only `previewInvite` returns only session id, game id/name, host label, ports/protocol and
+expiry; endpoint tickets, tunnel tokens and raw codes stay out of previews and session lists. The
+preview is bound to a revision; joining reuses that exact revision, so a changed code or stale
+preview refuses before any provider work. An attached profile's game hint is compared with the
+party game (only an optional `eco:` prefix is ignored): a mismatch blocks Join. When Sharing is
+available, Join first calls Sharing's trusted receive exchange, which shows the normal Sharing
+preview and explicit consent; declining, cancelling or failing that review joins nothing and
+imports nothing. When Sharing is disabled or absent, the view warns and labels the button **Join
+without profile**, joining the raw party only. Desktop joining starts the background tunnel without
+launching a game (`launch=true` is refused as `netplay.launch-unsupported`); launch separately from
+the game workspace or CLI. No module or package is installed from an invite.
+
+**Private exchange surface.** `netplay.status` implements the optional private exchange with
+declared actions: read-only `previewInvite`, `sessions` (bounded to 64 rows; optional `gameId`
+filter), `games` (display names plus the snapshot host item) and `invite` (a sensitive direct reply
+with the live host's raw `RLPARTY1` code for explicit copy only); and effectful `join` declaring
+`network`, `process` and `write`. The host plans and reviews every effectful action with explicit
+consent; `invite`, `previewInvite` and `join` carry bounded inputs/revisions, and stale or
+tampered requests are refused. The desktop uses only the scoped `DesktopSurfaceContext.ExchangeAsync`
+and `Profiles` delegates, never daemon internals or another module's providers. If an older host
+exposes no exchange delegate, the data surface's host and stop/clear forms still work; join preview
+and copy report that the backend exchange is unavailable. Session summaries never contain invite
+codes or control tokens; only the direct `invite` reply and clipboard write carry the invite, and
+only after the user asks to copy.
+
 **Minecraft Quick Play.** Applies to 1.20+ releases/snapshots from `23w14a`, calendar releases
 (`26.1`, `26.3`, `26.1.1`) and calendar development builds; earlier 1.20–1.21.11 use
 `--server/--port`. ReLib owns version gating; the adapter never inherits an old port.
@@ -157,6 +228,8 @@ sessions end with Ctrl+C/`party leave`. Only the active host admits/controls pee
 - Admission control is loopback-only TCP authenticated by a per-session token (`--control-token`/`ROOK_NET_CONTROL_TOKEN`); token never appears in invite/stdout/status and logs censor it. Cannot enable admission without a token.
 - Only declared TCP/UDP ports are forwarded: no default route, LAN discovery, filesystem or daemon RPC. UDP framing over QUIC streams avoids a general IP tunnel/amplification surface.
 - TTL enforced by invite and sidecar; replay within TTL accepted by design; rotate by restarting host. Password proof planned; admission does not replace code secrecy.
+- Attached profiles ride outside `RLPARTY1` in the bounded `RLPARTYE1` envelope and are never applied silently: the recipient must preview and approve the party, then Sharing previews and requires explicit consent for the profile; refusal, cancellation or import failure joins nothing and imports nothing. URL/file-path forms are rejected in the envelope; only Sharing exports/imports under its own plan, source and local-additions rules. A missing game adapter is named, never installed from an invite.
+- Desktop status/session exchange replies contain no invite codes or control tokens. Only an explicit **Copy invitation** fetches the live host code through the sensitive read-only `invite` exchange and writes the clipboard after any selected profile exports and wraps successfully; failed export/wrap copies nothing.
 - QUIC/TLS is end-to-end; relays see ciphertext/metadata only. `ROOK_NET_RELAY_TOKEN` stays deployment config; invites carry hints, not tokens. Stats are local-operator only.
 - L2/L3 overlays are opt-in BYO and broaden exposure; use ACLs/firewall. Do not bundle ZeroTier's nonfree controller or embed iroh's project API key; do not use Steam SDR/EOS P2P for arbitrary apps. Test anti-cheat per game.
 
@@ -182,7 +255,7 @@ Windows job local host/join; read `party status` per game-hour.
 | Phase | Scope |
 |---|---|
 | 0 | ReLib Quick Play + version gate; launch tests — **implemented** |
-| 1 | Provider, `rook-net`, `RLPARTY1`, Minecraft LAN discovery/Quick Play, TCP+UDP CLI host/join, background sessions, status/leave, custom relays, stats, desktop panel, admission/revocation, reconnect — **implemented Linux + Windows CI sidecar; native Windows game run/live relay proof open** |
+| 1 | Provider, `rook-net`, `RLPARTY1`, Minecraft LAN discovery/Quick Play, TCP+UDP CLI host/join, background sessions, status/leave, custom relays, stats, native desktop view (`netplay.status`) with active-session priority, invitation copy and optional `RLPARTYE1` profile attachment, admission/revocation, reconnect — **implemented Linux + Windows CI sidecar; native Windows game run/live relay proof open** |
 | 2 | Self-hosted relay + token broker; Terraria/SS14 live proof; Valheim/RimWorld/Hytale dedicated adapters; e4mc/Auto LAN opt-in fallback |
 | 3 | Bedrock TCP+UDP forward + candidate advertisement; Hytale share-code rewrite; optional BYO ZeroTier L2; MC dedicated autopilot |
 

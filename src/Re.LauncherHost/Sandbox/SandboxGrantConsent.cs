@@ -46,7 +46,8 @@ internal interface IGuestGrantConsent
 /// decision. Non-interactive hosts fail closed unless the exact fingerprint was approved earlier.</summary>
 internal sealed class PromptSandboxGrantConsent(
     ProductPaths paths,
-    IPrompt? prompt) : IGuestGrantConsent
+    IPrompt? prompt,
+    Func<ModuleManifest, IReadOnlyList<string>, Task<bool>>? confirmAccess = null) : IGuestGrantConsent
 {
     internal const string StoreDirectoryName = "sandbox";
     internal const string StoreFileName = "grant-approvals.json";
@@ -102,7 +103,7 @@ internal sealed class PromptSandboxGrantConsent(
             return;
         }
 
-        if (prompt is null || !prompt.IsInteractive)
+        if (confirmAccess is null && (prompt is null || !prompt.IsInteractive))
         {
             throw new GuestModuleFailure(
                 "sandbox.grant-consent-required",
@@ -110,19 +111,20 @@ internal sealed class PromptSandboxGrantConsent(
                 + "for this profile before it can run.");
         }
 
-        var question = BuildQuestion(
+        var question = confirmAccess is null ? BuildQuestion(
             manifest,
             snapshotDirectory,
             grants,
             resolvedRoots,
             resolvedWritableRoots,
-            resolvedAdditionalRoots);
+            resolvedAdditionalRoots) : null;
         bool approved;
         try
         {
-            approved = Task.Run(() => prompt.ConfirmAsync(question, false, CancellationToken.None))
-                .GetAwaiter()
-                .GetResult();
+            approved = confirmAccess is null
+                ? Task.Run(() => prompt!.ConfirmAsync(question!, false, CancellationToken.None)).GetAwaiter().GetResult()
+                : confirmAccess(manifest, PermissionGroups(grants, resolvedRoots, resolvedWritableRoots,
+                    resolvedAdditionalRoots)).GetAwaiter().GetResult();
         }
         catch (OperationCanceledException)
         {
@@ -140,6 +142,52 @@ internal sealed class PromptSandboxGrantConsent(
 
         approvals[manifest.Id] = fingerprint;
         WriteApprovals(approvals);
+    }
+
+    private static IReadOnlyList<string> PermissionGroups(
+        ModuleSandboxGrants grants,
+        IReadOnlyDictionary<string, string> roots,
+        IReadOnlyDictionary<string, string> writable,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> additional)
+    {
+        var groups = new List<string>();
+        static string Note(bool optional) => optional ? " (optional)" : "";
+        static string Scope(string title, IEnumerable<string> names)
+        {
+            var list = names.Distinct(StringComparer.Ordinal).ToArray();
+            return list.Length switch
+            {
+                0 => title,
+                <= 2 => $"{title} · {string.Join(", ", list)}",
+                _ => $"{title} · {list[0]}, {list[1]} +{list.Length - 2}"
+            };
+        }
+        void Group(string title, IEnumerable<string> values)
+        {
+            var detail = string.Join('\n', values);
+            if (detail.Length != 0) groups.Add($"{title}\n{detail}");
+        }
+        Group(Scope("Folder access", grants.Roots.Select(g => g.Access)), grants.Roots.Select(g =>
+                $"{g.Name} · {g.Access} · {g.Role}{Note(g.Optional)}")
+            .Concat(roots.Select(r => $"{r.Key} · {Path.GetFullPath(r.Value)}"))
+            .Concat(additional.SelectMany(r => r.Value.Select(path => $"{r.Key} · {Path.GetFullPath(path)}"))));
+        Group(Scope("Connect to", grants.Origins.Select(g => g.Host)), grants.Origins.Select(g =>
+            $"{g.Name} · https://{g.Host}:{g.Port}{g.PathPrefix}{Note(g.Optional)}"));
+        Group(Scope("Use saved credentials", grants.Credentials.Select(g => g.Name)), grants.Credentials.Select(g =>
+            $"{g.Name} · {g.Usage} via {string.Join(", ", g.Origins)}{Note(g.Optional)}"));
+        Group(Scope("Start applications", grants.Launchables.Select(g => g.Target)), grants.Launchables.Select(g => $"{g.Name} · {g.Target}"
+            + (g.Store is null ? "" : $" · {g.Store}:{g.AppId} {string.Join(" ", g.Arguments)}".TrimEnd())
+            + (g.Schemes is { Count: > 0 } schemes ? $" · {string.Join(", ", schemes)}" : "") + Note(g.Optional)));
+        Group(Scope("Local connections", grants.Endpoints.Select(g => g.Name)),
+            grants.Endpoints.Select(g => $"{g.Name} · {g.Access}{Note(g.Optional)}"));
+        Group("Export files", grants.Exports.Select(g => $"{g.Name} · {g.Kind}"
+            + (g.MaxBytes is { } max ? $" · {max:N0} bytes" : "") + Note(g.Optional)));
+        var storage = grants.State.Sum(g => g.MaxBytes) + grants.Cache.Sum(g => g.MaxBytes);
+        Group(storage >= 1024 * 1024 ? $"Save data and cache · up to {Math.Ceiling(storage / 1048576d):N0} MiB"
+                : "Save data and cache", grants.State.Select(g => $"{g.Name} · {g.MaxBytes:N0} bytes")
+            .Concat(grants.Cache.Select(g => $"{g.Name} cache · {g.MaxBytes:N0} bytes"))
+            .Concat(writable.Select(r => $"{r.Key} · {Path.GetFullPath(r.Value)}")));
+        return groups;
     }
 
     private static string BuildQuestion(

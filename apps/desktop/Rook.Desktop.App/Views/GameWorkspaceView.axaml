@@ -1,6 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:ui="using:Respect.Avalonia.UI"
+             xmlns:api="using:Re.Product.Api"
              xmlns:sdk="using:Rook.Desktop.Sdk"
              xmlns:views="using:Rook.Desktop.App.Views"
              x:Class="Rook.Desktop.App.Views.GameWorkspaceView"
@@ -94,59 +96,164 @@
       </Grid>
     </DataTemplate>
   </UserControl.Resources>
-  <ScrollViewer>
-    <StackPanel Spacing="10">
-      <DockPanel>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
-          <Button Content="Refresh" Command="{Binding RefreshCommand}" />
-          <Button Content="Preview launch" Command="{Binding PreviewLaunchCommand}" />
-          <Button Classes="primary" Content="Launch..." Command="{Binding LaunchCommand}" IsEnabled="{Binding CanLaunch}" />
-        </StackPanel>
-        <TextBlock Text="{Binding GameTitle}" Classes="heading" TextWrapping="Wrap" />
-      </DockPanel>
-      <TextBlock Text="{Binding GameSummary}" TextWrapping="Wrap" />
-      <StackPanel Orientation="Horizontal" Spacing="10">
-        <TextBlock Text="{Binding GameInstallState}" FontWeight="SemiBold" />
-        <TextBlock Text="Ready" IsVisible="{Binding GameReady}" />
-        <TextBlock Text="{Binding SelectedTargetId}" Classes="muted" />
-        <TextBlock Text="{Binding SelectedInstanceId}" Classes="muted" />
-      </StackPanel>
-      <Border Classes="subtle" IsVisible="{Binding HasGameError}">
-        <views:ErrorDetailView DataContext="{Binding GameError}" />
-      </Border>
-      <TextBlock Text="Loading workspace..." IsVisible="{Binding IsLoadingWorkspace}" />
-
-      <Border Classes="card">
-        <StackPanel Spacing="6">
-          <TextBlock Text="Targets" FontWeight="SemiBold" />
-          <Border Classes="subtle" IsVisible="{Binding HasTargetsError}">
-            <views:ErrorDetailView DataContext="{Binding TargetsError}" />
+  <UserControl.Styles>
+    <Style Selector="Border.sheet">
+      <Setter Property="CornerRadius" Value="15" /><Setter Property="Padding" Value="20" />
+      <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" /><Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="TextBlock.section"><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontSize" Value="18" /></Style>
+    <Style Selector="TextBlock.detail"><Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" /><Setter Property="FontSize" Value="13" /></Style>
+    <Style Selector="Button.destination">
+      <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="10,11" /><Setter Property="CornerRadius" Value="10" />
+    </Style>
+  </UserControl.Styles>
+  <Panel Margin="0,14,0,0">
+    <Panel x:Name="HomePage" IsVisible="{Binding IsOverview}">
+    <ScrollViewer x:Name="PageScroll">
+      <Grid x:Name="OverviewGrid" ColumnDefinitions="*,320" RowDefinitions="*,Auto" ColumnSpacing="26">
+        <views:InstanceShelf x:Name="Shelf" IsVisible="{Binding ShowShelf}" />
+        <ScrollViewer x:Name="Inspector" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="14">
+          <Border Classes="sheet">
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <Panel IsVisible="{Binding ShowSelection}"><views:InstanceEmblem Width="48" Height="48" DataContext="{Binding SelectedTarget}" /></Panel>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                  <TextBlock Classes="section" Text="{Binding StatusHeading}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="detail" Text="{Binding SelectedTarget.Subtitle}" IsVisible="{Binding ShowSelection}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Grid>
+              <Button DataContext="{Binding SelectedTarget}" IsVisible="{Binding CanMakeDefault}" Click="Activate" Content="{Binding ActivationLabel}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              <ItemsControl ItemsSource="{Binding InstanceTools}" IsVisible="{Binding ShowInstanceTools}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:GameDestination">
+                    <Button Command="{Binding OpenCommand}" Padding="11,8">
+                      <StackPanel Orientation="Horizontal" Spacing="7">
+                        <ui:Glyph Kind="{Binding Icon}" Width="16" Height="16" />
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Border Height="1" Background="{DynamicResource RespectBorderBrush}" IsVisible="{Binding ShowSelection}" />
+              <StackPanel Spacing="6">
+                  <TextBlock Text="{Binding StatusTitle}" FontWeight="SemiBold" IsVisible="{Binding ShowSelection}" />
+                  <TextBlock Classes="detail" IsVisible="{Binding HasStatusDetail}" Text="{Binding StatusDetail}" TextWrapping="Wrap" />
+                </StackPanel>
+              <ItemsControl ItemsSource="{Binding SetupSteps}" IsVisible="{Binding ShowSteps}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="api:GameReadinessStep">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,6">
+                      <Panel Width="17" Height="17">
+                        <ui:Glyph Kind="Check" Width="17" Height="17" IsVisible="{Binding Done}" Foreground="{DynamicResource RespectPositiveBrush}" />
+                        <Border CornerRadius="7" Width="13" Height="13" IsVisible="{Binding !Done}" BorderThickness="1.5" BorderBrush="{DynamicResource RespectMutedTextBrush}" />
+                      </Panel>
+                      <TextBlock Grid.Column="1" Text="{Binding Label}" TextWrapping="Wrap" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Border IsVisible="{Binding HasGameError}"><views:ErrorDetailView DataContext="{Binding GameError}" /></Border>
+              <Border IsVisible="{Binding HasTargetsError}"><views:ErrorDetailView DataContext="{Binding TargetsError}" /></Border>
+              <Border IsVisible="{Binding HasContentError}"><views:ErrorDetailView DataContext="{Binding ContentError}" /></Border>
+              <Grid IsVisible="{Binding HasIdentity}" ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                <TextBlock Classes="detail" Text="Account" /><TextBlock Grid.Column="1" Text="{Binding Identity}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" />
+              </Grid>
+              <Button Classes="quiet destination" Margin="-9,-8,-9,-6" IsVisible="{Binding HasContent}" Click="GoToPage" Tag="content">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                  <ui:Glyph Kind="Modules" Width="19" Height="19" /><TextBlock Grid.Column="1" Text="{Binding ContentTitle}" FontWeight="SemiBold" />
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="Check issues" Foreground="{DynamicResource RespectWarningBrush}" IsVisible="{Binding HasIssues}" />
+                    <TextBlock Classes="detail" Text="{Binding ContentSummary}" MaxWidth="110" TextTrimming="CharacterEllipsis" IsVisible="{Binding !HasIssues}" />
+                    <ui:Glyph Kind="ChevronRight" Width="14" Height="14" />
+                  </StackPanel>
+                </Grid>
+              </Button>
+            </StackPanel>
           </Border>
-          <ItemsControl ItemsSource="{Binding Targets}">
+          <Border Classes="sheet" IsVisible="{Binding HasActivity}">
+            <StackPanel Spacing="16">
+              <TextBlock Classes="section" Text="Activity" />
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                <StackPanel Spacing="5"><TextBlock Classes="detail" Text="Last session" /><TextBlock Text="{Binding LastSession}" FontSize="17" FontWeight="SemiBold" /></StackPanel>
+                <StackPanel Grid.Column="1" Spacing="5"><TextBlock Classes="detail" Text="Longest" /><TextBlock Text="{Binding LongestSession}" FontSize="17" FontWeight="SemiBold" /></StackPanel>
+                <StackPanel Grid.Column="2" Spacing="5"><TextBlock Classes="detail" Text="Sessions" /><TextBlock Text="{Binding Sessions}" FontSize="17" FontWeight="SemiBold" /></StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
+        <Border Classes="sheet" IsVisible="{Binding HasExtensions}">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Game tools" Classes="section" />
+            <ItemsControl ItemsSource="{Binding Extensions}" Margin="-10,0,-10,-10">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:GameDestination">
+                  <Button Classes="quiet destination" Command="{Binding OpenCommand}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                      <ui:Glyph Kind="{Binding Icon}" Width="20" Height="20" />
+                      <StackPanel Grid.Column="1" Spacing="3">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                        <TextBlock Classes="detail" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" IsVisible="{Binding Detail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      </StackPanel>
+                      <ui:Glyph Grid.Column="2" Kind="ChevronRight" Width="15" Height="15" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        <Button Content="Save checkpoint…" Click="NameBuild" Tag="checkpoint" IsVisible="{Binding CanSaveCheckpoint}" />
+        <TextBlock Text="Checkpoints" Classes="section" IsVisible="{Binding HasCheckpoints}" />
+        <Border IsVisible="{Binding HasCheckpointError}"><views:ErrorDetailView DataContext="{Binding CheckpointError}" /></Border>
+        <ItemsControl ItemsSource="{Binding Checkpoints}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:WorkspaceCheckpointViewModel">
+              <ui:ActionRow Margin="0,6" Breakpoint="440">
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{Binding Reason}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Summary}" Classes="detail" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding CreatedAt}" Classes="detail" />
+                </StackPanel>
+                <Button Content="Restore…" Click="Restore" />
+              </ui:ActionRow>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Content="Load more checkpoints" Command="{Binding LoadMoreCheckpointsCommand}" IsVisible="{Binding CheckpointsHasMore}" />
+      </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </ScrollViewer>
+    <ContentControl x:Name="AddPage" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsVisible="False" />
+    </Panel>
+    <views:GameContentView IsVisible="{Binding IsContent}" />
+    <ScrollViewer IsVisible="{Binding IsTools}">
+    <StackPanel Spacing="12">
+      <Border Classes="sheet" IsVisible="{Binding HasFacts}">
+        <StackPanel Spacing="10">
+          <TextBlock Text="Game details" Classes="section" />
+          <ItemsControl ItemsSource="{Binding Facts}">
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:WorkspaceTargetViewModel">
-                <Border Classes="subtle" Margin="0,2">
-                  <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Select" Command="{Binding SelectCommand}" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                      <TextBlock Text="{Binding Kind}" Classes="muted" />
-                      <TextBlock Text="{Binding Version}" Classes="muted" />
-                      <TextBlock Text="active" IsVisible="{Binding Active}" />
-                      <TextBlock Text="selected" IsVisible="{Binding IsSelected}" FontWeight="SemiBold" />
-                    </StackPanel>
-                  </DockPanel>
-                </Border>
+              <DataTemplate x:DataType="vm:WorkspaceFactViewModel">
+                <Grid ColumnDefinitions="*,2*" ColumnSpacing="16" Margin="0,5">
+                  <TextBlock Text="{Binding Key}" Classes="muted" TextWrapping="Wrap" />
+                  <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
+                </Grid>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <Button Content="Load more targets" Command="{Binding LoadMoreTargetsCommand}" IsVisible="{Binding TargetsHasMore}" />
         </StackPanel>
       </Border>
-
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding $parent[Window].((vm:ShellWindowViewModel)DataContext).DetailedReview}">
         <StackPanel Spacing="6">
-          <TextBlock Text="Launch preview" FontWeight="SemiBold" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Preview launch" Command="{Binding PreviewLaunchCommand}" />
+            <TextBlock Text="Launch preview" Classes="section" VerticalAlignment="Center" />
+          </DockPanel>
           <TextBlock Text="{Binding PreviewSummary}" TextWrapping="Wrap" />
           <TextBlock Text="{Binding PreviewPlanId}" Classes="muted" />
           <TextBlock Text="{Binding PreviewPlanHash}" Classes="muted" />
@@ -244,91 +351,7 @@
                         IsVisible="{Binding Diagnostics.HasLogWarnings}" />
         </StackPanel>
       </Border>
-
-      <Border Classes="card">
-        <StackPanel Spacing="6">
-          <TextBlock Text="Content profiles" FontWeight="SemiBold" />
-          <ItemsControl ItemsSource="{Binding ContentProfiles}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:WorkspaceContentProfileViewModel">
-                <Border Classes="subtle" Margin="0,2">
-                  <StackPanel Spacing="4">
-                    <DockPanel>
-                      <Button DockPanel.Dock="Right" Content="Select" Command="{Binding SelectCommand}" />
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding InstanceId}" Classes="muted" />
-                        <TextBlock Text="selected" IsVisible="{Binding IsSelected}" FontWeight="SemiBold" />
-                      </StackPanel>
-                    </DockPanel>
-                    <ItemsControl ItemsSource="{Binding Entries}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:WorkspaceContentEntryViewModel">
-                          <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="{Binding Name}" />
-                            <TextBlock Text="{Binding Kind}" Classes="muted" />
-                            <TextBlock Text="{Binding Version}" Classes="muted" />
-                            <TextBlock Text="enabled" IsVisible="{Binding Enabled}" />
-                            <TextBlock Text="disabled" IsVisible="{Binding !Enabled}" Classes="muted" />
-                          </StackPanel>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <Button Content="Load more content profiles" Command="{Binding LoadMoreContentProfilesCommand}" IsVisible="{Binding ContentProfilesHasMore}" />
-        </StackPanel>
-      </Border>
-
-      <Border Classes="card">
-        <StackPanel Spacing="6">
-          <TextBlock Text="Deployment" FontWeight="SemiBold" />
-          <TextBlock Text="{Binding DeploymentSummary}" TextWrapping="Wrap" />
-          <TextBlock Text="Loading deployment..." IsVisible="{Binding IsLoadingDeployment}" />
-          <Border Classes="subtle" IsVisible="{Binding HasDeploymentError}">
-            <views:ErrorDetailView DataContext="{Binding DeploymentError}" />
-          </Border>
-        </StackPanel>
-      </Border>
-
-      <Border Classes="card">
-        <StackPanel Spacing="6">
-          <TextBlock Text="Checkpoints" FontWeight="SemiBold" />
-          <ItemsControl ItemsSource="{Binding Checkpoints}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:WorkspaceCheckpointViewModel">
-                <StackPanel Margin="0,2">
-                  <TextBlock Text="{Binding Reason}" />
-                  <TextBlock Text="{Binding Summary}" Classes="muted" />
-                  <TextBlock Text="{Binding CreatedAt}" Classes="muted" />
-                </StackPanel>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <Button Content="Load more checkpoints" Command="{Binding LoadMoreCheckpointsCommand}" IsVisible="{Binding CheckpointsHasMore}" />
-        </StackPanel>
-      </Border>
-
-      <Border Classes="card">
-        <StackPanel Spacing="6">
-          <TextBlock Text="Content updates" FontWeight="SemiBold" />
-          <ItemsControl ItemsSource="{Binding ContentUpdates}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:WorkspaceContentUpdateViewModel">
-                <StackPanel Margin="0,2">
-                  <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
-                  <TextBlock Text="{Binding Mode}" Classes="muted" />
-                  <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" />
-                </StackPanel>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <Button Content="Load more content updates" Command="{Binding LoadMoreContentUpdatesCommand}" IsVisible="{Binding ContentUpdatesHasMore}" />
-        </StackPanel>
-      </Border>
     </StackPanel>
   </ScrollViewer>
+  </Panel>
 </UserControl>

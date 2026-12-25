@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -1210,7 +1211,8 @@ internal sealed class GuestHostServiceBridge
 
         foreach (var address in addresses)
         {
-            if (!IsPublicAddress(address))
+            string? tunnel = null;
+            if (!IsPublicAddress(address) && (tunnel = SyntheticDnsTunnel(host, port, address)) is null)
                 continue;
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
             {
@@ -1218,18 +1220,67 @@ internal sealed class GuestHostServiceBridge
             };
             try
             {
+                // Linux SO_BINDTODEVICE: never let a synthetic answer fall through to the LAN.
+                if (tunnel is not null)
+                    socket.SetRawSocketOption(1, 25, Encoding.UTF8.GetBytes(tunnel + '\0'));
                 await socket.ConnectAsync(new IPEndPoint(address, port), cancellationToken)
                     .ConfigureAwait(false);
                 return new NetworkStream(socket, ownsSocket: true);
             }
+            catch (SocketException) when (!cancellationToken.IsCancellationRequested)
+            {
+                socket.Dispose();
+            }
             catch
             {
                 socket.Dispose();
+                throw;
             }
         }
 
         throw new HttpRequestException(
             "The granted HTTP origin did not resolve to a public routable address.");
+    }
+
+    // Some Linux TUN resolvers allocate synthetic A records in the benchmarking block.
+    // Accept only named HTTPS origins routed from a tunnel in that same block, never
+    // the tunnel's own on-link subnet (including its DNS and gateway endpoints).
+    private static string? SyntheticDnsTunnel(string host, int port, IPAddress address)
+    {
+        if (!OperatingSystem.IsLinux() || port != 443 || IPAddress.TryParse(host, out _)
+            || !SyntheticPool.Contains(address))
+            return null;
+        using var route = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+        try
+        {
+            route.Connect(address, port); // Route lookup only; sends no datagram.
+            if (route.LocalEndPoint is not IPEndPoint local || !SyntheticPool.Contains(local.Address))
+                return null;
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (!File.Exists($"/sys/class/net/{adapter.Name}/tun_flags"))
+                    continue;
+                foreach (var ip in adapter.GetIPProperties().UnicastAddresses)
+                    if (ip.Address.Equals(local.Address) && IsSyntheticPeer(address, ip.Address, ip.PrefixLength))
+                        return adapter.Name;
+            }
+        }
+        catch (SocketException) { return null; }
+        catch (NetworkInformationException) { return null; }
+        return null;
+    }
+
+    private static readonly IPNetwork SyntheticPool = IPNetwork.Parse("198.18.0.0/15");
+
+    internal static bool IsSyntheticPeer(IPAddress answer, IPAddress local, int prefixLength)
+    {
+        if (answer.AddressFamily != AddressFamily.InterNetwork || local.AddressFamily != AddressFamily.InterNetwork
+            || !SyntheticPool.Contains(answer) || !SyntheticPool.Contains(local) || prefixLength is < 15 or > 32)
+            return false;
+        var network = local.GetAddressBytes();
+        for (var bit = prefixLength; bit < 32; bit++)
+            network[bit / 8] &= (byte)~(0x80 >> (bit % 8));
+        return !new IPNetwork(new IPAddress(network), prefixLength).Contains(answer);
     }
 
     internal static bool IsPublicAddress(IPAddress address)
@@ -1272,7 +1323,7 @@ internal sealed class GuestHostServiceBridge
             || v6[0] == 0x01 && v6[1] == 0x00 && v6[2] == 0 && v6[3] == 0);
     }
 
-    private bool IsOriginGranted(Uri uri)
+    internal bool IsOriginGranted(Uri uri)
     {
         if (uri.Scheme != Uri.UriSchemeHttps)
             return false;
@@ -3352,6 +3403,32 @@ internal sealed class GuestHostServiceBridge
         return request with { Scheme = scheme };
     }
 
+    // Store clients are not arbitrary process roots. Match the complete host-generated
+    // invocation on both preview and start, never a basename or guest-provided prefix.
+    internal bool IsStoreCommand(string executable, IReadOnlyList<string> arguments,
+        string? workingArea = null, string? name = null)
+    {
+        if (!Path.IsPathFullyQualified(executable)
+            || !GuestSandboxRules.TryResolveNoSymlink(executable, out var full)
+            || full != executable || !File.Exists(full) || IsUnderResolvedWritableRoot(full))
+            return false;
+        var stores = _services.Find<StoreIntegrationRegistry>();
+        foreach (var grant in _grants.Launchables)
+        {
+            if (grant.Target != ExternalHandoffTargets.StoreApp || grant.AppId is not { } id
+                || name is not null && grant.Name != name
+                || stores?.Find(grant.Store) is not { } store
+                || store.FindApp(id) is not { Installed: true, InstallDirectory: { } directory } app
+                || app.Kind != grant.Store || app.Id != id
+                || workingArea is not null && workingArea != directory)
+                continue;
+            var command = store.BuildLaunchCommand(new StoreLaunchRequest(id, grant.Arguments));
+            if (command.Program == full && command.Arguments.SequenceEqual(arguments, StringComparer.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
     private ExternalHandoffRequest ValidateStoreAppHandoff(ExternalHandoffRequest request)
     {
         if (request.Scheme is not null)
@@ -3373,6 +3450,8 @@ internal sealed class GuestHostServiceBridge
                     "host.grant-denied",
                     "Store-app handoff executable may not live in a guest-writable root.");
             }
+            if (IsStoreCommand(full, request.Arguments ?? [], name: request.Name))
+                return request;
             if (!IsUnderGrantedReadRoot(full))
             {
                 throw Refuse(

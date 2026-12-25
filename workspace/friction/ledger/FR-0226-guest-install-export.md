@@ -1,0 +1,11 @@
+# FR-0226: Guest ecosystems advertised installation without a planner
+- **Status:** fixed · **Severity:** p1 · **Area:** module/guest · **Found:** 2026-12-25 · **Fixed:** 2026-12-25
+- **Guard:** test: rook/tests/Re.Cli.Tests/GuestPluginExportHostTests.cs
+- **Guard:** test: rook/tests/Re.Platform.Local.Tests/Sandbox/LinuxSandboxWorkerHostTests.cs
+- **Guard:** test: rook/tests/Re.Cli.Tests/GuestHostServiceBridgeTests.cs
+- **Guard:** test: rook/tests/Re.Application.Tests/Launching/LaunchWorkflowTests.cs
+- **Source:** `rook/src/Re.LauncherHost/Sandbox/GuestModuleSession.Reconciliation.cs`
+- **Symptom:** Installation stopped before the first download. Launching during a different install surfaced a generic guest exception instead of explaining the workspace conflict.
+- **Cause:** Guest registration omitted the planner, storage checks rejected world-relative paths, and framed transfers shared the output and timeout limits of a short status request.
+- **Resolution:** Check world and origin grants before applying staged plans, budget the encoded transfer, and let the supervisor time the worker separately from host downloads and game sessions.
+- **Prevention:** Exercise multi-frame plans, check the admitted output budget against the encoded payload, and refuse traversal and undeclared download origins.

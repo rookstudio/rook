@@ -36,29 +36,28 @@
   <ItemsControl ItemsSource="{Binding Sections}">
     <ItemsControl.ItemTemplate>
       <DataTemplate x:DataType="vm:SurfaceSectionViewModel">
-        <StackPanel Spacing="6" Margin="0,0,0,14">
-          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" />
+        <ui:DetailCard HeaderLabel="{Binding Title}" IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
+          <ui:DetailCard.Header>
+            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" />
+          </ui:DetailCard.Header>
           <ItemsControl ItemsSource="{Binding Items}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:SurfaceItemViewModel">
-                <Button Classes="surfaceItem" Classes.selected="{Binding IsSelected}"
-                        Command="{Binding ActivateCommand}"
-                        ToolTip.Tip="{Binding Title}"
-                        AutomationProperties.Name="{Binding Title}">
-                  <DockPanel LastChildFill="True">
-                    <ui:Glyph DockPanel.Dock="Right" Kind="ChevronRight" Width="16" Height="16"
-                              IsVisible="{Binding CanOpen}" Margin="10,0,0,0" VerticalAlignment="Center" />
-                    <StackPanel Spacing="2">
-                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                      <TextBlock Text="{Binding Subtitle}" Classes="muted" TextWrapping="Wrap"
-                                 IsVisible="{Binding HasSubtitle}" />
-                    </StackPanel>
-                  </DockPanel>
-                </Button>
+                <ui:ActionRow Breakpoint="360">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Subtitle}" Classes="muted" TextWrapping="Wrap"
+                               IsVisible="{Binding HasSubtitle}" />
+                  </StackPanel>
+                  <Button Classes="surfaceItem" Classes.selected="{Binding IsSelected}"
+                          Content="{Binding ActionLabel}" Command="{Binding ActivateCommand}"
+                          ToolTip.Tip="{Binding Title}"
+                          AutomationProperties.Name="{Binding Title}" />
+                </ui:ActionRow>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-        </StackPanel>
+        </ui:DetailCard>
       </DataTemplate>
     </ItemsControl.ItemTemplate>
   </ItemsControl>

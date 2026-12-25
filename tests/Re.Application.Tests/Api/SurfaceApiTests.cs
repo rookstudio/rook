@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Re.Application.Api;
 using Re.Product;
@@ -699,6 +700,77 @@ public sealed class SurfaceApiTests
     }
 
     [Fact]
+    public async Task Mounts_accept_game_tab_and_game_menu_only_with_game_items()
+    {
+        var valid = Screen(
+            new SurfaceMount("tab.games", SurfaceSlots.GameTab) { SectionId = "shelf" },
+            new SurfaceMount("menu.games", SurfaceSlots.GameMenu) { SectionId = "shelf" });
+        (await IsAcceptedAsync(valid)).Should().BeTrue();
+
+        var mixed = Surface("library.screen", catalog: false) with
+        {
+            Sections =
+            [
+                new SurfaceSection(
+                    "shelf",
+                    "Shelf",
+                    [
+                        new SurfaceItem("item:plain", "Plain"),
+                        new SurfaceItem("item:game", "Game", null, "eco:test"),
+                    ]),
+            ],
+            Mounts =
+            [
+                new SurfaceMount("tab.games", SurfaceSlots.GameTab) { SectionId = "shelf" },
+                new SurfaceMount("menu.games", SurfaceSlots.GameMenu) { SectionId = "shelf" },
+            ],
+        };
+        (await IsAcceptedAsync(mixed)).Should().BeTrue();
+
+        foreach (var mount in new[]
+        {
+            new SurfaceMount("tab.games", SurfaceSlots.GameTab),
+            new SurfaceMount("menu.games", SurfaceSlots.GameMenu),
+            new SurfaceMount("tab.games", SurfaceSlots.GameTab) { SectionId = "plain" },
+            new SurfaceMount("menu.games", SurfaceSlots.GameMenu) { SectionId = "plain" },
+            new SurfaceMount("tab.games", SurfaceSlots.GameTab) { SectionId = "missing" },
+        })
+        {
+            var candidate = Surface("library.screen", catalog: false) with
+            {
+                Sections =
+                [
+                    new SurfaceSection(
+                        "plain",
+                        "Plain",
+                        [new SurfaceItem("item:plain", "Plain")]),
+                ],
+                Mounts = [mount],
+            };
+            (await IsAcceptedAsync(candidate)).Should().BeFalse();
+        }
+
+        var gameOnPlain = Surface("library.screen", catalog: false) with
+        {
+            Sections =
+            [
+                new SurfaceSection(
+                    "plain",
+                    "Plain",
+                    [new SurfaceItem("item:plain", "Plain")]),
+            ],
+            Mounts = [new SurfaceMount("game.plain", SurfaceSlots.Game) { SectionId = "plain" }],
+        };
+        (await IsAcceptedAsync(gameOnPlain)).Should().BeTrue();
+
+        var catalogMount = Surface("library.catalog") with
+        {
+            Mounts = [new SurfaceMount("tab.games", SurfaceSlots.GameTab) { SectionId = "shelf" }],
+        };
+        (await IsAcceptedAsync(catalogMount)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Edit_rejects_malformed_mounts_before_provider_edit()
     {
         var provider = new FakeSurfaceProvider(Screen(new SurfaceMount("nav", "unknown")));
@@ -713,6 +785,87 @@ public sealed class SurfaceApiTests
         provider.Edits.Should().BeEmpty();
         runtime.State.Snapshot().Revision.Should().Be(0);
     }
+
+    [Fact]
+    public async Task Item_target_id_requires_a_game_and_accepts_bounded_text_with_spaces()
+    {
+        var invalid = new (string Because, SurfaceItem Item)[]
+        {
+            ("target id without game", new SurfaceItem("item:a", "Row") { TargetId = "main" }),
+            ("empty target id", new SurfaceItem("item:a", "Row", null, "eco:test")
+            {
+                TargetId = "",
+            }),
+            ("whitespace target id", new SurfaceItem("item:a", "Row", null, "eco:test")
+            {
+                TargetId = "   ",
+            }),
+            ("target id with control character", new SurfaceItem("item:a", "Row", null, "eco:test")
+            {
+                TargetId = "bad\ttarget",
+            }),
+            ("target id over the bound", new SurfaceItem("item:a", "Row", null, "eco:test")
+            {
+                TargetId = new string('t', 513),
+            }),
+        };
+        foreach (var (because, item) in invalid)
+            (await IsAcceptedAsync(ItemSurface(item))).Should().BeFalse(because);
+
+        (await IsAcceptedAsync(ItemSurface(new SurfaceItem("item:a", "Row", null, "eco:test")
+        {
+            TargetId = new string('t', 512),
+        }))).Should().BeTrue();
+        (await IsAcceptedAsync(ItemSurface(new SurfaceItem("item:a", "Row", null, "eco:test"))))
+            .Should().BeTrue();
+
+        var provider = new FakeSurfaceProvider(ItemSurface(
+            new SurfaceItem("item:a", "Row", null, "eco:test") { TargetId = "My Target 2" }));
+        var runtime = ApiFixtures.Runtime(
+            [],
+            configure: deps => deps.Surfaces = Registry((provider, null)));
+        var snapshot = await runtime.Api.GetOverviewAsync(
+            new OverviewQuery(IncludeAccounts: true, IncludeStats: true) { IncludeSurfaces = true });
+        snapshot.Surfaces.Should().ContainSingle();
+        snapshot.Surfaces[0].Sections[0].Items[0].TargetId.Should().Be("My Target 2");
+    }
+
+    [Fact]
+    public async Task Item_target_id_is_preserved_by_redaction_and_wire()
+    {
+        var provider = new FakeSurfaceProvider(ItemSurface(
+            new SurfaceItem("item:a", "token=topsecret", "Bearer abcdef", "eco:test")
+            {
+                TargetId = "My Target 2",
+            }));
+        var runtime = ApiFixtures.Runtime(
+            [],
+            configure: deps => deps.Surfaces = Registry((provider, null)));
+
+        var snapshot = await runtime.Api.GetOverviewAsync(
+            new OverviewQuery(IncludeAccounts: true, IncludeStats: true) { IncludeSurfaces = true });
+
+        var item = snapshot.Surfaces.Should().ContainSingle()
+            .Subject.Sections[0].Items[0];
+        item.Title.Should().NotContain("topsecret");
+        item.Subtitle.Should().NotContain("abcdef");
+        item.TargetId.Should().Be("My Target 2");
+
+        var json = JsonSerializer.Serialize(
+            snapshot, ApplicationApiJsonContext.Default.OverviewSnapshot);
+        json.Should().Contain("\"targetId\":\"My Target 2\"")
+            .And.NotContain("topsecret")
+            .And.NotContain("abcdef");
+        var received = JsonSerializer.Deserialize(
+            json, ApplicationApiJsonContext.Default.OverviewSnapshot)!;
+        received.Surfaces[0].Sections[0].Items[0].TargetId.Should().Be("My Target 2");
+    }
+
+    private static ModuleSurface ItemSurface(SurfaceItem item) =>
+        Surface("library.screen", catalog: false) with
+        {
+            Sections = [new SurfaceSection("shelf", "Shelf", [item])],
+        };
 
     private static async Task<bool> IsAcceptedAsync(ModuleSurface candidate)
     {

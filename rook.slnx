@@ -2,6 +2,7 @@
   <Folder Name="/Modules/">
     <Project Path="modules/Re.Module.Accounts/Re.Module.Accounts.csproj" />
     <Project Path="modules/Re.Module.Sharing/Re.Module.Sharing.csproj" />
+    <Project Path="modules/Re.Module.Sharing/Desktop/Re.Module.Sharing.Desktop.csproj" />
   </Folder>
   <Folder Name="/Desktop/">
     <Project Path="apps/desktop/Respect.Avalonia.UI/Respect.Avalonia.UI.csproj" />

@@ -55,6 +55,8 @@ public static class ErrorPresenter
             .Select(PresentDiagnostic)
             .ToArray();
         var hint = diagnostics.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.Hint))?.Hint;
+        if (hint is null && redacted.Code == ModuleErrorCodes.RegistryUnavailable)
+            hint = details.GetValueOrDefault("reason");
         var actions = BuildActions(redacted.Code, details, diagnostics);
         return new PresentedError(
             redacted.Code,

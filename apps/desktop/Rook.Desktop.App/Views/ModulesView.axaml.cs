@@ -3,20 +3,17 @@ using Avalonia.Controls;
 
 namespace Rook.Desktop.App.Views;
 
-/// <summary>Read-only Module Manager view. Code-behind only adapts the installed and registry
-/// list/detail grids between a side-by-side wide layout and a stacked compact layout.</summary>
+/// <summary>Keep the inspector beside the list, or replace it in a narrow window.</summary>
 public partial class ModulesView : UserControl
 {
-    private const double CompactWidthThreshold = 760;
+    private const double CompactWidthThreshold = 840;
     private bool _layoutInitialized;
 
     /// <summary>Creates the view from compiled XAML.</summary>
     public ModulesView()
     {
         InitializeComponent();
-        // Measure the usable list/detail area, after the shell, scrollbar and card insets.
         InstalledGrid.SizeChanged += OnGridSizeChanged;
-        RegistryGrid.SizeChanged += OnGridSizeChanged;
     }
 
     /// <summary>Whether the screen is currently using the stacked compact layout.</summary>
@@ -32,29 +29,15 @@ public partial class ModulesView : UserControl
             return;
         _layoutInitialized = true;
         IsCompactLayout = compact;
-        ApplyLayout(InstalledGrid, InstalledDetailPanel, compact);
-        ApplyLayout(RegistryGrid, RegistryInfoPanel, compact);
-    }
-
-    private static void ApplyLayout(Grid grid, Control sidePanel, bool compact)
-    {
-        grid.ColumnDefinitions = compact
-            ? new ColumnDefinitions("*")
-            : new ColumnDefinitions("3*,2*");
-        grid.RowDefinitions = compact
-            ? new RowDefinitions("Auto,Auto")
-            : new RowDefinitions("Auto");
-        if (compact)
-        {
-            Grid.SetColumn(sidePanel, 0);
-            Grid.SetRow(sidePanel, 1);
-            sidePanel.Margin = new Thickness(0, 12, 0, 0);
-        }
-        else
-        {
-            Grid.SetColumn(sidePanel, 1);
-            Grid.SetRow(sidePanel, 0);
-            sidePanel.Margin = new Thickness(12, 0, 0, 0);
-        }
+        InstalledGrid.Classes.Set("narrow", compact);
+        InstalledGrid.ColumnDefinitions = new ColumnDefinitions(compact ? "*" : "*,Auto");
+        InstalledGrid.RowDefinitions = new RowDefinitions(compact ? "Auto,*" : "*");
+        Grid.SetColumn(InstalledDetailPanel, compact ? 0 : 1);
+        Grid.SetRow(InstalledDetailPanel, compact ? 1 : 0);
+        Grid.SetRow(InstalledList, compact ? 1 : 0);
+        InstalledDetailPanel.Width = compact ? double.NaN : 390;
+        InstalledDetailPanel.Margin = new Thickness(compact ? 0 : 16, 18, 0, 0);
+        InstalledDetailPanel.BorderThickness = new Thickness(compact ? 0 : 1, 0, 0, 0);
+        InstalledDetailPanel.Padding = new Thickness(compact ? 0 : 20, 0, 0, 0);
     }
 }

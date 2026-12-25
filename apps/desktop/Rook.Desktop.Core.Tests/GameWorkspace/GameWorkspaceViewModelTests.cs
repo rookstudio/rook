@@ -593,8 +593,9 @@ public sealed class GameWorkspaceViewModelTests
         workspace.ContentUpdates.Should().ContainSingle()
             .Which.Available.Should().BeTrue();
         workspace.ContentUpdatesError.Should().BeNull();
-        updateQueries.Should().ContainSingle()
-            .Which.GameId.Should().Be(GameId);
+        var updateQuery = updateQueries.Should().ContainSingle().Subject;
+        updateQuery.GameId.Should().Be(GameId);
+        updateQuery.InstanceId.Should().Be("main");
 
         workspace.DeploymentState!.InstanceId.Should().Be("main");
         workspace.DeploymentState.Revision.Should().Be("rev-1");
@@ -669,7 +670,7 @@ public sealed class GameWorkspaceViewModelTests
             QueryContentProfiles = (_, _) => Task.FromException<Page<ContentProfile>>(
                 WorkspaceTestData.ApiError(ContentErrorCodes.NoGame)),
             QueryContentUpdates = (_, _) => Task.FromException<Page<ContentUpdateStatus>>(
-                WorkspaceTestData.ApiError(ApiErrorCodes.CapabilityUnavailable)),
+                WorkspaceTestData.ApiError(ContentUpdateErrorCodes.NoCapability)),
         };
         using var workspace = new GameWorkspaceViewModel(api);
 
@@ -692,7 +693,7 @@ public sealed class GameWorkspaceViewModelTests
         workspace.DeploymentState.Should().BeNull();
         workspace.DeploymentError.Should().BeNull();
         workspace.HasLoadedDeployment.Should().BeFalse();
-        workspace.ContentUpdatesError!.Code.Should().Be(ApiErrorCodes.CapabilityUnavailable);
+        workspace.ContentUpdatesError!.Code.Should().Be(ContentUpdateErrorCodes.NoCapability);
         workspace.IsContentUpdatesUnavailable.Should().BeTrue();
         workspace.ContentUpdates.Should().BeEmpty();
         workspace.IsContentUpdatesEmpty.Should().BeFalse();
@@ -745,6 +746,130 @@ public sealed class GameWorkspaceViewModelTests
         missingWorkspace.Game.Should().NotBeNull();
         missingWorkspace.HasLoadedWorkspace.Should().BeTrue();
         missingCalls.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(ContentUpdateErrorCodes.NoCapability, true)]
+    [InlineData(ContentUpdateErrorCodes.NotOwned, true)]
+    [InlineData(ApiErrorCodes.CapabilityUnavailable, true)]
+    [InlineData(ContentUpdateErrorCodes.CheckFailed, false)]
+    public async Task Workspace_classifies_content_update_errors(
+        string code,
+        bool unavailable)
+    {
+        var stamp = new StateStamp("gen-1", 0, "epoch-1");
+        var api = new ScriptedApplicationApi
+        {
+            GetGame = (gameId, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(WorkspaceTestData.Card(gameId));
+            },
+        };
+        ConfigureEmptySections(api, stamp: stamp);
+        api.QueryContentUpdates = (_, _) => Task.FromException<Page<ContentUpdateStatus>>(
+            WorkspaceTestData.ApiError(code));
+        using var workspace = new GameWorkspaceViewModel(api);
+
+        await workspace.SelectGameAsync(GameId);
+
+        workspace.ContentUpdatesError!.Code.Should().Be(code);
+        workspace.IsContentUpdatesUnavailable.Should().Be(unavailable);
+    }
+
+    [Fact]
+    public async Task Workspace_queries_content_updates_for_exact_selected_instance_and_reloads()
+    {
+        await using var rig = await StateRig.CreateAsync();
+        var updateQueries = new ConcurrentQueue<ContentUpdatesQuery>();
+        rig.Api.GetGame = (gameId, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var stamp = rig.State.CurrentStamp!.Value;
+            return Task.FromResult(WorkspaceTestData.Card(
+                gameId,
+                generation: stamp.CatalogGeneration,
+                revision: stamp.Revision,
+                epoch: stamp.DaemonEpoch));
+        };
+        rig.Api.QueryTargets = (query, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(WorkspaceTestData.Page(
+                [WorkspaceTestData.Target(GameId, "main", active: true)],
+                null,
+                rig.State.CurrentStamp!.Value));
+        };
+        rig.Api.QueryCheckpoints = (query, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(WorkspaceTestData.Page<GameTargetCheckpoint>(
+                [],
+                null,
+                rig.State.CurrentStamp!.Value));
+        };
+        rig.Api.QueryContentProfiles = (query, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Profile(GameId, "main", active: true),
+                    WorkspaceTestData.Profile(GameId, "alt", active: false),
+                ],
+                null,
+                rig.State.CurrentStamp!.Value));
+        };
+        rig.Api.QueryContentUpdates = (query, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            updateQueries.Enqueue(query);
+            return Task.FromResult(WorkspaceTestData.Page(
+                [WorkspaceTestData.UpdateStatus(GameId, query.InstanceId)],
+                null,
+                rig.State.CurrentStamp!.Value));
+        };
+        rig.Api.GetDeploymentState = (query, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(WorkspaceTestData.Deployment(query.InstanceId!));
+        };
+        using var workspace = new GameWorkspaceViewModel(rig.Api, rig.State, pageSize: 10);
+
+        await workspace.SelectGameAsync(GameId);
+
+        var initial = updateQueries.Should().ContainSingle().Subject;
+        initial.GameId.Should().Be(GameId);
+        initial.InstanceId.Should().Be("main");
+
+        await workspace.SelectInstanceAsync("alt");
+        await AsyncWait.UntilAsync(
+            () => updateQueries.Any(query => query.InstanceId == "alt")
+                && workspace.ContentUpdatesStamp is not null
+                && !workspace.IsLoadingContentUpdates,
+            because: "selecting an instance requeries updates for that exact instance");
+        updateQueries.Last().InstanceId.Should().Be("alt");
+        workspace.ContentUpdates.Should().ContainSingle()
+            .Which.InstanceId.Should().Be("alt");
+
+        workspace.SelectInstance("main");
+        await AsyncWait.UntilAsync(
+            () => updateQueries.Last().InstanceId == "main"
+                && !workspace.IsLoadingContentUpdates,
+            because: "returning to an instance requeries updates for that exact instance");
+        var updateCalls = updateQueries.Count;
+        await rig.EmitAndWaitAsync(Stamps.Domain(
+            1,
+            "content-updates",
+            gameId: GameId,
+            instanceId: "main"));
+        await AsyncWait.UntilAsync(
+            () => updateQueries.Count > updateCalls
+                && workspace.ContentUpdatesStamp == new StateStamp("gen-1", 1, "epoch-1")
+                && !workspace.IsLoadingContentUpdates,
+            because: "a content-updates domain event requeries the selected instance");
+        updateQueries.Last().InstanceId.Should().Be("main");
+        workspace.ContentUpdates.Should().ContainSingle()
+            .Which.InstanceId.Should().Be("main");
     }
 
     [Fact]
@@ -1350,11 +1475,18 @@ public sealed class GameWorkspaceViewModelTests
         workspace.SelectedTargetId.Should().Be("main");
         workspace.SelectedInstanceId.Should().Be("main");
 
-        var targetsBeforeContent = targetCalls;
         var checkpointsBeforeContent = checkpointCalls;
         var updatesBeforeContent = updateCalls;
         var profilesBeforeContent = profileCalls;
         var deploymentBeforeContent = deploymentCalls;
+        var emptyFrames = 0;
+        void Observe()
+        {
+            if (workspace.Game is null || workspace.Targets.Count == 0 || workspace.ContentProfiles.Count == 0
+                || workspace.SelectedTargetId != "main" || workspace.SelectedInstanceId != "main")
+                Interlocked.Increment(ref emptyFrames);
+        }
+        workspace.Changed += Observe;
         await rig.EmitAndWaitAsync(Stamps.Domain(
             4,
             "content",
@@ -1362,13 +1494,16 @@ public sealed class GameWorkspaceViewModelTests
             gameId: GameId));
         await AsyncWait.UntilAsync(
             () => workspace.GameStamp == new StateStamp("gen-2", 4, "epoch-2")
+                && workspace.TargetsStamp == new StateStamp("gen-2", 4, "epoch-2")
                 && workspace.ContentProfilesStamp == new StateStamp("gen-2", 4, "epoch-2")
                 && workspace.DeploymentState?.Revision == "rev-4"
                 && workspace.HasLoadedWorkspace,
-            because: "a content domain event reloads the card, profiles and deployment state and restores readiness");
+            because: "content edits refresh target summaries alongside the profile, card and deployment state");
+        workspace.Changed -= Observe;
+        emptyFrames.Should().Be(0, "same-game edits retain the last complete view until replaced");
         workspace.HasLoadedWorkspace.Should().BeTrue();
         workspace.IsLoadingWorkspace.Should().BeFalse();
-        targetCalls.Should().Be(targetsBeforeContent);
+        workspace.Targets.Single(t => t.Id == workspace.SelectedTargetId).Version.Should().Be("v4");
         checkpointCalls.Should().Be(checkpointsBeforeContent);
         updateCalls.Should().Be(updatesBeforeContent);
         profileCalls.Should().Be(profilesBeforeContent + 1);
@@ -1421,6 +1556,511 @@ public sealed class GameWorkspaceViewModelTests
         workspace.GameError.Should().BeNull();
         workspace.GameStamp.Should().Be(rig.State.CurrentStamp);
         workspace.Game.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Workspace_selecting_matching_target_moves_content_deployment_and_diagnostics()
+    {
+        var stamp = new StateStamp("gen-1", 0, "epoch-1");
+        var deploymentQueries = new ConcurrentQueue<DeploymentQuery>();
+        var api = new ScriptedApplicationApi
+        {
+            GetGame = (gameId, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(WorkspaceTestData.Card(
+                    gameId,
+                    generation: stamp.CatalogGeneration,
+                    revision: stamp.Revision,
+                    epoch: stamp.DaemonEpoch,
+                    selectedIdentityId: "player-1"));
+            },
+            GetDeploymentState = (query, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                deploymentQueries.Enqueue(query);
+                return Task.FromResult(WorkspaceTestData.Deployment(
+                    query.InstanceId!,
+                    revision: "rev-" + query.InstanceId));
+            },
+            PreviewLaunch = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(WorkspaceTestData.LaunchPlan());
+            },
+        };
+        ConfigureEmptySections(api, stamp: stamp);
+        api.QueryTargets = (_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Target(GameId, "main", active: true),
+                    WorkspaceTestData.Target(GameId, "alt", active: false),
+                ],
+                null,
+                stamp));
+        };
+        api.QueryContentProfiles = (_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Profile(GameId, "main", active: true),
+                    WorkspaceTestData.Profile(GameId, "alt", active: false),
+                ],
+                null,
+                stamp));
+        };
+        using var workspace = new GameWorkspaceViewModel(api);
+
+        await workspace.SelectGameAsync(GameId);
+        workspace.SelectedTargetId.Should().Be("main");
+        workspace.SelectedInstanceId.Should().Be("main");
+        workspace.DeploymentState!.InstanceId.Should().Be("main");
+        workspace.Diagnostics.InstanceId.Should().Be("main");
+        (await workspace.PreviewLaunchAsync()).Should().NotBeNull();
+
+        workspace.SelectTarget("alt");
+        await AsyncWait.UntilAsync(
+            () => workspace.DeploymentState?.InstanceId == "alt" && workspace.HasLoadedWorkspace,
+            because: "the matching inactive target pulls its content profile and deployment");
+
+        workspace.SelectedTargetId.Should().Be("alt");
+        workspace.SelectedTarget!.Id.Should().Be("alt");
+        workspace.SelectedInstanceId.Should().Be("alt");
+        workspace.Diagnostics.InstanceId.Should().Be("alt");
+        workspace.DeploymentState!.Revision.Should().Be("rev-alt");
+        workspace.DeploymentError.Should().BeNull();
+        workspace.LaunchPreview.Should().BeNull();
+        workspace.LaunchPreviewCommand.Should().BeNull();
+        workspace.DefaultLaunchCommand.Should().Be(
+            new LaunchCommand(GameId, "alt", IdentityId: "player-1"));
+        deploymentQueries.Last().Should().Be(new DeploymentQuery("alt", GameId));
+        var plan = await workspace.PreviewLaunchAsync();
+        plan.Should().NotBeNull();
+        workspace.LaunchPreviewCommand!.TargetId.Should().Be("alt");
+
+        var deploymentCallsBeforeRefresh = deploymentQueries.Count;
+        await workspace.RefreshAsync();
+
+        workspace.SelectedTargetId.Should().Be("alt");
+        workspace.SelectedInstanceId.Should().Be("alt");
+        workspace.Diagnostics.InstanceId.Should().Be("alt");
+        workspace.DeploymentState!.InstanceId.Should().Be("alt");
+        workspace.DeploymentState.Revision.Should().Be("rev-alt");
+        workspace.LaunchPreview.Should().NotBeNull();
+        deploymentQueries.Count.Should().Be(deploymentCallsBeforeRefresh + 1);
+        deploymentQueries.Last().Should().Be(new DeploymentQuery("alt", GameId));
+    }
+
+    [Fact]
+    public async Task Workspace_selecting_target_without_exact_profile_preserves_explicit_instance()
+    {
+        var stamp = new StateStamp("gen-1", 0, "epoch-1");
+        var deploymentQueries = new ConcurrentQueue<DeploymentQuery>();
+        var api = new ScriptedApplicationApi
+        {
+            GetGame = (gameId, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(WorkspaceTestData.Card(
+                    gameId,
+                    generation: stamp.CatalogGeneration,
+                    revision: stamp.Revision,
+                    epoch: stamp.DaemonEpoch));
+            },
+            GetDeploymentState = (query, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                deploymentQueries.Enqueue(query);
+                return Task.FromResult(WorkspaceTestData.Deployment(
+                    query.InstanceId!,
+                    revision: "rev-" + query.InstanceId));
+            },
+            PreviewLaunch = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(WorkspaceTestData.LaunchPlan());
+            },
+        };
+        ConfigureEmptySections(api, stamp: stamp);
+        api.QueryTargets = (_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Target(GameId, "main", active: true),
+                    WorkspaceTestData.Target(GameId, "alt", active: false),
+                ],
+                null,
+                stamp));
+        };
+        api.QueryContentProfiles = (_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Profile(GameId, "alt-profile", active: true),
+                    WorkspaceTestData.Profile(GameId, "other", active: false),
+                ],
+                null,
+                stamp));
+        };
+        using var workspace = new GameWorkspaceViewModel(api);
+
+        await workspace.SelectGameAsync(GameId);
+        workspace.SelectedTargetId.Should().Be("main");
+        workspace.SelectedInstanceId.Should().Be("alt-profile");
+        workspace.DeploymentState!.InstanceId.Should().Be("alt-profile");
+
+        await workspace.SelectInstanceAsync("other");
+        workspace.SelectedInstanceId.Should().Be("other");
+        workspace.DeploymentState!.InstanceId.Should().Be("other");
+        (await workspace.PreviewLaunchAsync()).Should().NotBeNull();
+
+        workspace.SelectTarget("alt");
+
+        workspace.SelectedTargetId.Should().Be("alt");
+        workspace.SelectedInstanceId.Should().Be("other");
+        workspace.DeploymentState!.InstanceId.Should().Be("other");
+        workspace.Diagnostics.InstanceId.Should().Be("other");
+        workspace.LaunchPreview.Should().BeNull();
+        workspace.DefaultLaunchCommand!.TargetId.Should().Be("alt");
+        var plan = await workspace.PreviewLaunchAsync();
+        plan.Should().NotBeNull();
+        workspace.LaunchPreviewCommand!.TargetId.Should().Be("alt");
+
+        var deploymentCallsBeforeRefresh = deploymentQueries.Count;
+        await workspace.RefreshAsync();
+
+        workspace.SelectedTargetId.Should().Be("alt");
+        workspace.SelectedInstanceId.Should().Be("other");
+        workspace.Diagnostics.InstanceId.Should().Be("other");
+        workspace.DeploymentState!.InstanceId.Should().Be("other");
+        deploymentQueries.Count.Should().Be(deploymentCallsBeforeRefresh + 1);
+        deploymentQueries.Last().Should().Be(new DeploymentQuery("other", GameId));
+    }
+
+    [Fact]
+    public async Task Workspace_delayed_feeds_apply_target_content_match_after_load()
+    {
+        var stamp = new StateStamp("gen-1", 0, "epoch-1");
+        var targetsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var targetsRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var profilesStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var profilesRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deploymentQueries = new ConcurrentQueue<DeploymentQuery>();
+        var api = new ScriptedApplicationApi
+        {
+            GetGame = (gameId, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(WorkspaceTestData.Card(
+                    gameId,
+                    generation: stamp.CatalogGeneration,
+                    revision: stamp.Revision,
+                    epoch: stamp.DaemonEpoch));
+            },
+            GetDeploymentState = (query, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                deploymentQueries.Enqueue(query);
+                return Task.FromResult(WorkspaceTestData.Deployment(
+                    query.InstanceId!,
+                    revision: "rev-" + query.InstanceId));
+            },
+        };
+        ConfigureEmptySections(api, stamp: stamp);
+        api.QueryTargets = async (_, ct) =>
+        {
+            targetsStarted.TrySetResult();
+            await targetsRelease.Task.WaitAsync(ct);
+            return WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Target(GameId, "main", active: true),
+                    WorkspaceTestData.Target(GameId, "alt", active: false),
+                ],
+                null,
+                stamp);
+        };
+        api.QueryContentProfiles = async (_, ct) =>
+        {
+            profilesStarted.TrySetResult();
+            await profilesRelease.Task.WaitAsync(ct);
+            return WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Profile(GameId, "main", active: true),
+                    WorkspaceTestData.Profile(GameId, "alt", active: false),
+                ],
+                null,
+                stamp);
+        };
+        using var workspace = new GameWorkspaceViewModel(api);
+
+        var loading = workspace.SelectGameAsync(GameId);
+        await targetsStarted.Task.TimeoutAsync();
+        await profilesStarted.Task.TimeoutAsync();
+        workspace.SelectTarget("alt");
+        targetsRelease.TrySetResult();
+        profilesRelease.TrySetResult();
+        await loading.TimeoutAsync();
+
+        workspace.GameError.Should().BeNull();
+        workspace.HasLoadedWorkspace.Should().BeTrue();
+        workspace.SelectedTargetId.Should().Be("alt");
+        workspace.SelectedInstanceId.Should().Be("alt");
+        workspace.Diagnostics.InstanceId.Should().Be("alt");
+        workspace.DeploymentState!.InstanceId.Should().Be("alt");
+        workspace.DefaultLaunchCommand!.TargetId.Should().Be("alt");
+        deploymentQueries.Should().ContainSingle()
+            .Which.Should().Be(new DeploymentQuery("alt", GameId));
+    }
+
+    [Fact]
+    public async Task Workspace_delayed_selection_keeps_reselected_target_and_explicit_instance()
+    {
+        var stamp = new StateStamp("gen-1", 0, "epoch-1");
+        var profilesStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var profilesRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deploymentQueries = new ConcurrentQueue<DeploymentQuery>();
+        var api = new ScriptedApplicationApi
+        {
+            GetGame = (gameId, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(WorkspaceTestData.Card(
+                    gameId,
+                    generation: stamp.CatalogGeneration,
+                    revision: stamp.Revision,
+                    epoch: stamp.DaemonEpoch));
+            },
+            GetDeploymentState = (query, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                deploymentQueries.Enqueue(query);
+                return Task.FromResult(WorkspaceTestData.Deployment(
+                    query.InstanceId!,
+                    revision: "rev-" + query.InstanceId));
+            },
+        };
+        ConfigureEmptySections(api, stamp: stamp);
+        api.QueryTargets = (_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Target(GameId, "main", active: true),
+                    WorkspaceTestData.Target(GameId, "alt", active: false),
+                ],
+                null,
+                stamp));
+        };
+        api.QueryContentProfiles = async (_, ct) =>
+        {
+            profilesStarted.TrySetResult();
+            await profilesRelease.Task.WaitAsync(ct);
+            return WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Profile(GameId, "main", active: true),
+                    WorkspaceTestData.Profile(GameId, "alt", active: false),
+                ],
+                null,
+                stamp);
+        };
+        using var workspace = new GameWorkspaceViewModel(api);
+
+        var loading = workspace.SelectGameAsync(GameId);
+        await profilesStarted.Task.TimeoutAsync();
+        workspace.SelectTarget("alt");
+        workspace.SelectTarget("main");
+        profilesRelease.TrySetResult();
+        await loading.TimeoutAsync();
+
+        workspace.SelectedTargetId.Should().Be("main");
+        workspace.SelectedInstanceId.Should().Be("main");
+        workspace.DefaultLaunchCommand!.TargetId.Should().Be("main");
+        deploymentQueries.Should().ContainSingle()
+            .Which.Should().Be(new DeploymentQuery("main", GameId));
+
+        profilesStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        profilesRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        deploymentQueries.Clear();
+        using var second = new GameWorkspaceViewModel(api);
+
+        var secondLoading = second.SelectGameAsync(GameId);
+        await profilesStarted.Task.TimeoutAsync();
+        second.SelectTarget("alt");
+        second.SelectInstance("main");
+        profilesRelease.TrySetResult();
+        await secondLoading.TimeoutAsync();
+
+        second.SelectedTargetId.Should().Be("alt");
+        second.SelectedInstanceId.Should().Be("main");
+        second.Diagnostics.InstanceId.Should().Be("main");
+        second.DefaultLaunchCommand!.TargetId.Should().Be("alt");
+        deploymentQueries.Should().ContainSingle()
+            .Which.Should().Be(new DeploymentQuery("main", GameId));
+    }
+
+    [Fact]
+    public async Task Workspace_delayed_missing_target_never_falls_back_or_launches_other_target()
+    {
+        var stamp = new StateStamp("gen-1", 0, "epoch-1");
+        var targetsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var targetsRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var profilesStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var profilesRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = new ScriptedApplicationApi
+        {
+            GetGame = (gameId, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(WorkspaceTestData.Card(
+                    gameId,
+                    generation: stamp.CatalogGeneration,
+                    revision: stamp.Revision,
+                    epoch: stamp.DaemonEpoch));
+            },
+            GetDeploymentState = (query, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(WorkspaceTestData.Deployment(query.InstanceId!));
+            },
+        };
+        ConfigureEmptySections(api, stamp: stamp);
+        api.QueryTargets = async (_, ct) =>
+        {
+            targetsStarted.TrySetResult();
+            await targetsRelease.Task.WaitAsync(ct);
+            return WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Target(GameId, "main", active: true),
+                    WorkspaceTestData.Target(GameId, "alt", active: false),
+                ],
+                null,
+                stamp);
+        };
+        api.QueryContentProfiles = async (_, ct) =>
+        {
+            profilesStarted.TrySetResult();
+            await profilesRelease.Task.WaitAsync(ct);
+            return WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Profile(GameId, "main", active: true),
+                    WorkspaceTestData.Profile(GameId, "alt", active: false),
+                ],
+                null,
+                stamp);
+        };
+        using var workspace = new GameWorkspaceViewModel(api);
+
+        var loading = workspace.SelectGameAsync(GameId);
+        await targetsStarted.Task.TimeoutAsync();
+        await profilesStarted.Task.TimeoutAsync();
+        workspace.SelectTarget("ghost");
+        targetsRelease.TrySetResult();
+        profilesRelease.TrySetResult();
+        await loading.TimeoutAsync();
+
+        workspace.SelectedTargetId.Should().Be("ghost");
+        workspace.SelectedTarget.Should().BeNull();
+        workspace.SelectedInstanceId.Should().Be("main");
+        workspace.DefaultLaunchCommand.Should().BeNull();
+        var missing = await workspace.PreviewLaunchAsync();
+        missing.Should().BeNull();
+        workspace.PreviewError!.Code.Should().Be(DesktopErrorCodes.LaunchTargetRequired);
+
+        await workspace.RefreshAsync();
+
+        workspace.SelectedTargetId.Should().Be("ghost");
+        workspace.SelectedTarget.Should().BeNull();
+        workspace.SelectedInstanceId.Should().Be("main");
+        workspace.DefaultLaunchCommand.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Workspace_target_switch_ignores_late_deployment_result_for_previous_instance()
+    {
+        var stamp = new StateStamp("gen-1", 0, "epoch-1");
+        var altEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var altRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blockAlt = false;
+        var api = new ScriptedApplicationApi
+        {
+            GetGame = (gameId, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(WorkspaceTestData.Card(
+                    gameId,
+                    generation: stamp.CatalogGeneration,
+                    revision: stamp.Revision,
+                    epoch: stamp.DaemonEpoch));
+            },
+            GetDeploymentState = async (query, _) =>
+            {
+                if (blockAlt && query.InstanceId == "alt")
+                {
+                    altEntered.TrySetResult();
+                    await altRelease.Task;
+                }
+                return WorkspaceTestData.Deployment(
+                    query.InstanceId!,
+                    revision: "rev-" + query.InstanceId);
+            },
+        };
+        ConfigureEmptySections(api, stamp: stamp);
+        api.QueryTargets = (_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Target(GameId, "main", active: true),
+                    WorkspaceTestData.Target(GameId, "alt", active: false),
+                ],
+                null,
+                stamp));
+        };
+        api.QueryContentProfiles = (_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(WorkspaceTestData.Page(
+                [
+                    WorkspaceTestData.Profile(GameId, "main", active: true),
+                    WorkspaceTestData.Profile(GameId, "alt", active: false),
+                ],
+                null,
+                stamp));
+        };
+        using var workspace = new GameWorkspaceViewModel(api);
+
+        await workspace.SelectGameAsync(GameId);
+        workspace.SelectedInstanceId.Should().Be("main");
+        workspace.DeploymentState!.InstanceId.Should().Be("main");
+
+        blockAlt = true;
+        workspace.SelectTarget("alt");
+        await altEntered.Task.TimeoutAsync();
+        workspace.SelectedTargetId.Should().Be("alt");
+        workspace.SelectedInstanceId.Should().Be("alt");
+
+        workspace.SelectTarget("main");
+        await AsyncWait.UntilAsync(
+            () => workspace.SelectedInstanceId == "main"
+                && workspace.DeploymentState?.InstanceId == "main"
+                && workspace.HasLoadedWorkspace,
+            because: "selecting main again reloads main deployment while alt deployment is still pending");
+
+        blockAlt = false;
+        altRelease.TrySetResult();
+        await Task.Delay(25);
+
+        workspace.SelectedTargetId.Should().Be("main");
+        workspace.SelectedInstanceId.Should().Be("main");
+        workspace.Diagnostics.InstanceId.Should().Be("main");
+        workspace.DeploymentState!.InstanceId.Should().Be("main");
+        workspace.DeploymentState.Revision.Should().Be("rev-main");
+        workspace.DeploymentError.Should().BeNull();
     }
 
     [Fact]

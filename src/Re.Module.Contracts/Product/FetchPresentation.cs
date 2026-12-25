@@ -83,6 +83,7 @@ public sealed record FetchArt(IReadOnlyList<FetchArtLine> Lines)
 /// <summary>One art line: runs of text, each with an optional colour, concatenated left to
 /// right.</summary>
 /// <param name="Runs">The coloured pieces of the line, in order.</param>
+[method: JsonConstructor]
 public sealed record FetchArtLine(IReadOnlyList<FetchArtRun> Runs)
 {
     /// <summary>A single-colour line, the common case.</summary>

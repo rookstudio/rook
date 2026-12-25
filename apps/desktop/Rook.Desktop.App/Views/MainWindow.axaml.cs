@@ -12,12 +12,43 @@ namespace Rook.Desktop.App.Views;
 
 /// <summary>Main desktop window. Code-behind handles only window state and preference handoff; all
 /// behavior is forwarded to <see cref="ShellWindowViewModel"/> commands.</summary>
-public partial class MainWindow : Window, IMenuHost
+public partial class MainWindow : Window, IMenuHost, IGameMenuHost
 {
     private bool _collapsed;
     private bool _expandedNarrow;
     private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private Action? _undo;
+
+    private Button? ActivityButton => AppTools.Children.OfType<Button>()
+        .FirstOrDefault(button => button.IsEffectivelyVisible && button.Classes.Contains("activity"));
+
+    private void ActivityOpened(object? sender, EventArgs e)
+    {
+        if (DataContext is not ShellWindowViewModel vm) return;
+        vm.OperationDock.Present(true);
+        vm.LoadActivityGames();
+        if (!vm.Operations.HasLoaded && !vm.Operations.IsLoading && !vm.IsDaemonUnavailable)
+            vm.Operations.RefreshCommand.Execute(null);
+    }
+
+    private void ActivityClosed(object? sender, EventArgs e) =>
+        (DataContext as ShellWindowViewModel)?.OperationDock.Present(false);
+
+    private void OpenActivityGame(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not ShellWindowViewModel { OperationDock.Selected.Game: { } game }) return;
+        ActivityButton?.Flyout?.Hide();
+        game.OpenCommand.Execute(null);
+    }
+
+    private void OpenHistory(object? sender, RoutedEventArgs e)
+    {
+        ActivityButton?.Flyout?.Hide();
+        if (DataContext is not ShellWindowViewModel vm) return;
+        if (vm.Operations.HasLoaded && !vm.Operations.IsLoading && !vm.Operations.IsLoadingMore)
+            vm.Operations.RefreshCommand.Execute(null);
+        vm.NavigateOperationsCommand.Execute(null);
+    }
 
     private void ResizeFromEdge(object? sender, PointerPressedEventArgs e)
     {
@@ -79,18 +110,7 @@ public partial class MainWindow : Window, IMenuHost
                 DismissNotice();
         };
         Closed += (_, _) => DismissNotice();
-        Opened += (_, _) =>
-        {
-            if (DataContext is ShellWindowViewModel viewModel)
-            {
-                _collapsed = viewModel.SidebarCollapsed;
-                UpdateRail(Bounds.Width);
-                viewModel.AttachTopLevel(this);
-                // The compositor owns live geometry. Do not send a restore on first map.
-                if (viewModel.WindowStateToken != "normal")
-                    ApplyWindowState(viewModel.WindowStateToken);
-            }
-        };
+        Opened += (_, _) => ApplyWindowPreferences();
         Closing += (_, _) =>
         {
             if (DataContext is ShellWindowViewModel viewModel)
@@ -100,6 +120,33 @@ public partial class MainWindow : Window, IMenuHost
                 _ = viewModel.UpdateWindowPreferencesAsync(width, height, StateToken(_beforeCouch ?? WindowState));
             }
         };
+    }
+
+    private void ApplyWindowPreferences()
+    {
+        if (DataContext is not ShellWindowViewModel viewModel) return;
+        _collapsed = viewModel.SidebarCollapsed;
+        UpdateRail(Bounds.Width);
+        viewModel.AttachTopLevel(this);
+        // The compositor owns live geometry. Do not send a restore on first map.
+        if (viewModel.WindowStateToken != "normal")
+            ApplyWindowState(viewModel.WindowStateToken);
+    }
+
+    internal void ShowStartup(Rook.Desktop.Core.Preferences.DesktopPreferences preferences)
+    {
+        SetCurrentValue(WidthProperty, (double)preferences.WindowWidth);
+        SetCurrentValue(HeightProperty, (double)preferences.WindowHeight);
+        if (preferences.WindowState != "normal") ApplyWindowState(preferences.WindowState);
+        Show();
+    }
+
+    internal void OpenWorkspace(ShellWindowViewModel model, object? workspace)
+    {
+        Content = workspace;
+        DataContext = model;
+        Classes.Add("motion");
+        ApplyWindowPreferences();
     }
 
     private void DismissNotice()
@@ -160,17 +207,57 @@ public partial class MainWindow : Window, IMenuHost
 
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
+        if (Content is StartupView && e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Close();
+            return;
+        }
         if (e.Key == Key.Escape && _dragPointer is { } pointer)
         {
             pointer.Capture(null);
             e.Handled = true;
             return;
         }
-        if (!ShellGrid.IsEnabled || DataContext is not ShellWindowViewModel vm)
+        if (DataContext is not ShellWindowViewModel vm)
             return;
+        // The shell tunnels keys before the dropdown can accept or dismiss its selection.
+        if (e.Source is ComboBoxItem or ComboBox { IsDropDownOpen: true })
+            return;
+        if (vm.HasReview)
+        {
+            if (e.Key == Key.Escape && !vm.HasConsentDialog && !vm.HasPromptDialog)
+            {
+                vm.CancelReview();
+                e.Handled = true;
+            }
+            return;
+        }
+        if (!ShellGrid.IsEnabled) return;
+        if (vm.HasSurfaceForm && !vm.HasConsentDialog && !vm.HasPromptDialog)
+        {
+            if (e.Key == Key.Escape)
+            {
+                vm.SurfaceForm?.CancelCommand.Execute(null);
+                e.Handled = true;
+                Dispatcher.UIThread.Post(FocusSurface, DispatcherPriority.Loaded);
+            }
+            return;
+        }
 
         var mac = OperatingSystem.IsMacOS();
         var primary = mac ? KeyModifiers.Meta : KeyModifiers.Control;
+        if (e.Key == Key.J && e.KeyModifiers == primary)
+        {
+            if (ActivityButton is { Flyout: { } activity } trigger)
+            {
+                if (activity.IsOpen) activity.Hide();
+                else activity.ShowAt(trigger);
+            }
+            else vm.NavigateOperationsCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
         if (vm.IsPlayActive && _presentationPage is { } presentation && presentation.HandleKey(e, primary))
         {
             e.Handled = true;
@@ -216,8 +303,21 @@ public partial class MainWindow : Window, IMenuHost
             return;
         }
         var slash = e.KeyModifiers == KeyModifiers.None && e.PhysicalKey == PhysicalKey.Slash && e.Source is not TextBox;
+        if (vm.IsGameActive && (slash || e.KeyModifiers == primary && e.Key == Key.F))
+        {
+            if (GamePage.GetVisualDescendants().OfType<TextBox>()
+                .FirstOrDefault(box => box.IsEffectivelyVisible && box.Classes.Contains("search")) is { } field)
+            {
+                field.Focus();
+                field.SelectAll();
+            }
+            else
+                ShowGameFinder();
+            e.Handled = true;
+            return;
+        }
         if ((slash || e.KeyModifiers == primary && e.Key == Key.F) && !vm.IsDaemonUnavailable
-            && (vm.IsLibraryActive || vm.IsDiscoverActive))
+            && (vm.IsLibraryActive || vm.IsDiscoverActive || vm.IsModulesActive))
         {
             var search = Routes.GetVisualDescendants().OfType<TextBox>()
                 .FirstOrDefault(box => box.IsEffectivelyVisible && box.Classes.Contains("search"));
@@ -281,10 +381,6 @@ public partial class MainWindow : Window, IMenuHost
 
     private LibraryScreenViewModel Library => ((ShellWindowViewModel)DataContext!).Library;
 
-    private void ToggleDensity(object? sender, RoutedEventArgs e) => Library.ToggleDensity();
-    private void ToggleCaptions(object? sender, RoutedEventArgs e) => Library.ToggleCaptions();
-    private void ToggleHighlight(object? sender, RoutedEventArgs e) => Library.ToggleHighlight();
-
     private void MoreOptions(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: ShellWindowViewModel vm } button) return;
@@ -298,7 +394,7 @@ public partial class MainWindow : Window, IMenuHost
         Add("Operations", GlyphKind.Download, vm.NavigateOperationsCommand);
         Add("Modules", GlyphKind.Modules, vm.NavigateModulesCommand);
         Add("Doctor", GlyphKind.Activity, vm.NavigateDiagnosticsCommand);
-        AddOverflow(menu);
+        AddOverflow(menu, button);
         menu.Items.Add(new Separator());
         menu.Items.Add(DesktopMenu.Item("Customize layout…", () => ShowLayoutEditor(button), GlyphKind.Filter));
         menu.Items.Add(DesktopMenu.Item(ShellGrid.Classes.Contains("fold") ? "Expand sidebar" : "Collapse sidebar",

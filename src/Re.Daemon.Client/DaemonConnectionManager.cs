@@ -616,7 +616,8 @@ internal static class DaemonCallClassification
                 or RefreshAccountCall or RemoveAccountCall
                 or SetContentEnabledCall or ReorderContentCall or SortContentCall
                 or SetContentUpdatePolicyCall or SetAccountBindingCall or SetSettingCall
-                or RenameLocalIdentityCall or EditSurfaceCall or InstallSurfacePackageCall => true,
+                or RenameLocalIdentityCall or EditSurfaceCall or InstallSurfacePackageCall
+                or SubmitSurfaceFormCall or SubmitSurfaceExchangeCall => true,
             // Reads, plans, checks, stream opens, outcome reads and daemon control calls are
             // governed by their own contracts and are not blocked by the catalog resync guard.
             GetOverviewCall or GetGameCall or GetDoctorReportCall or QueryTargetsCall
@@ -634,6 +635,7 @@ internal static class DaemonCallClassification
                 or QueryModulesCall or GetModuleCall or QueryModuleRegistryCall
                 or QueryApplicationInstallTriggersCall
                 or PlanModuleInstallCall or PlanSurfaceInstallCall
+                or PlanSurfaceFormCall or PlanSurfaceExchangeCall or ExchangeSurfaceCall
                 or PlanModuleUnsandboxedGrantCall or PlanModuleUnsandboxedRevokeCall
                 or QueryInstanceDiagnosticsCall or GetLastInstanceDiagnosticsCall
                 or ReadInstanceLogCall

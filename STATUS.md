@@ -1,6 +1,6 @@
-# Project status
-
 Status: current · Owner: rook · Read next: [docs/README.md](docs/README.md)
+
+# Project status
 
 Rook is pre-release. There is no supported public release; build from source. Architecture,
 extension contracts, storage formats and integration boundaries are stabilizing, so breaking
@@ -22,7 +22,7 @@ changes are expected. This page owns maturity.
 | Platform | Status |
 |---|---|
 | Linux x86-64 CLI | Primary source build target and supported interface; built and gated |
-| Desktop client | In-tree Avalonia under `apps/desktop/` with headless and real-daemon integration tests; runs from source, not packaged/distributed |
+| Desktop client | Avalonia with headless and real-daemon integration tests; [local Linux Nightly](docs/install.md#rook-nightly), no supported public distribution |
 | Windows x86-64 | Experimental: native builds, CI and per-user CLI installer; no signed public installer or full live game journey |
 | macOS | Experimental: native CLI/daemon build and smoke CI; live game journey, Keychain and notarization unverified |
 

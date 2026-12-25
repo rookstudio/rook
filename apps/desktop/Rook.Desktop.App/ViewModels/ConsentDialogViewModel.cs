@@ -36,6 +36,20 @@ public sealed class ConsentGrantItemViewModel : ObservableObject
     /// <summary>Lowercase effect kind token.</summary>
     public string KindToken { get; }
 
+    /// <summary>Readable confirmation label for this grant, never a raw enum name.</summary>
+    public string ConfirmationLabel => Kind switch
+    {
+        EffectKind.Read => "Allow reading data",
+        EffectKind.Write => "Allow writing data",
+        EffectKind.Delete => "Allow deleting data",
+        EffectKind.Network => "Allow network access",
+        EffectKind.Process => "Allow starting or observing a process",
+        EffectKind.Secret => "Allow using credentials",
+        EffectKind.Prompt => "Allow answering a prompt",
+        EffectKind.Execute => "Allow running a program",
+        _ => $"Allow {KindToken} effect",
+    };
+
     /// <summary>Neutral scope of the matching effect.</summary>
     public string Scope { get; }
 
@@ -68,7 +82,6 @@ public sealed record ConsentActionSnapshot(
     bool CanApplyRaw,
     bool? HostEnforcesConsent,
     bool CanRetry,
-    string? ResultText,
     bool RequiresPlanHashAcknowledgement = false,
     ModuleUnsandboxedPlanView? UnsandboxedPlan = null);
 
@@ -87,8 +100,26 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
     private readonly UiThreadGate _gate;
     private readonly Func<PresentedError?, ErrorViewModel?> _errorFactory;
     private readonly bool _isPlanned;
+    private readonly bool _allowExecuteDirect;
     private readonly string _title;
     private readonly string _description;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly SemaphoreSlim _flowGate = new(1, 1);
+    private EffectKind[] _directAllowedKinds = [];
+    private string? _simpleActionOverride;
+    private string? _simpleMessageOverride;
+    private string? _simpleErrorMessage;
+    private bool _detailedReview;
+    private bool _useDirectAction;
+    private bool _simpleDirectDecided;
+    private bool _showSimpleConfirmation;
+    private bool _showSimpleProgress;
+    private bool _showSimpleError;
+    private bool _canSimpleConfirm;
+    private bool _disposed;
+    private string _simpleMessage = string.Empty;
+    private string _simpleActionLabel = "Continue";
+    private int _simpleExecuting;
     private IReadOnlyList<ConsentEffectViewModel> _effects = [];
     private IReadOnlyList<ConsentGrantItemViewModel> _grants = [];
     private IReadOnlyList<DiagnosticRowViewModel> _diagnostics = [];
@@ -106,7 +137,6 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
     private string _planId = string.Empty;
     private string _planHash = string.Empty;
     private string _staleReason = string.Empty;
-    private string _resultText = string.Empty;
     private string _planButtonLabel = "Plan";
     private bool _isBusy;
     private bool _isPlanning;
@@ -114,7 +144,6 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
     private bool _isStale;
     private bool _planCannotApply;
     private bool _needsConsent;
-    private bool _isComplete;
     private bool _hostEnforcesConsent;
     private bool _canReplan;
     private bool _canApply;
@@ -137,7 +166,8 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         Func<PlanApproval, CancellationToken, Task<OperationSession?>>? applyOperationAsync,
         Func<PlanApproval, CancellationToken, Task<object?>>? applyValueAsync,
         Func<CancellationToken, Task<OperationSession?>>? retryOperationAsync,
-        Func<ConsentActionSnapshot> snapshot)
+        Func<ConsentActionSnapshot> snapshot,
+        bool allowExecuteDirect = false)
     {
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(gate);
@@ -154,9 +184,11 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         _applyValueAsync = applyValueAsync;
         _retryOperationAsync = retryOperationAsync;
         _snapshot = snapshot;
+        _allowExecuteDirect = allowExecuteDirect;
         PlanCommand = new AsyncRelayCommand(PlanAsync, () => CanReplan);
         ApplyCommand = new AsyncRelayCommand(ApplyAsync, () => CanApply);
         RetryCommand = new AsyncRelayCommand(RetryAsync, () => CanRetry);
+        SimpleConfirmCommand = new AsyncRelayCommand(ConfirmSimpleAsync, () => CanSimpleConfirm);
         CloseCommand = new RelayCommand(Close, () => CanClose);
         _action.Changed += OnActionChanged;
         _action.PropertyChanged += OnActionPropertyChanged;
@@ -175,6 +207,116 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
 
     /// <summary>Dialog description.</summary>
     public string Description => _description;
+
+    /// <summary>A refused quick start has no permissions to grant. Advanced review
+    /// still presents the complete plan and diagnostics.</summary>
+    public string? LaunchBlockReason { get; internal set; }
+    public bool IsLaunchBlocked => LaunchBlockReason is not null;
+
+    /// <summary>Whether the shell opted into the detailed technical review UI. Ordinary desktops
+    /// stay in simple mode by default.</summary>
+    public bool DetailedReview
+    {
+        get => _detailedReview;
+        private set => SetProperty(ref _detailedReview, value);
+    }
+
+    /// <summary>Whether the simple mode should show its single confirmation button.</summary>
+    public bool ShowSimpleConfirmation
+    {
+        get => _showSimpleConfirmation;
+        private set => SetProperty(ref _showSimpleConfirmation, value);
+    }
+
+    /// <summary>Plain-language consequence message for the simple mode.</summary>
+    public string SimpleMessage
+    {
+        get => _simpleMessage;
+        private set => SetProperty(ref _simpleMessage, value);
+    }
+
+    /// <summary>Plain-language label for the simple confirmation button.</summary>
+    public string SimpleActionLabel
+    {
+        get => _simpleActionLabel;
+        private set => SetProperty(ref _simpleActionLabel, value);
+    }
+
+    /// <summary>Whether the simple mode is preparing or applying the action.</summary>
+    public bool ShowSimpleProgress
+    {
+        get => _showSimpleProgress;
+        private set => SetProperty(ref _showSimpleProgress, value);
+    }
+
+    /// <summary>Whether the simple mode reports a friendly failure or blocked state.</summary>
+    public bool ShowSimpleError
+    {
+        get => _showSimpleError;
+        private set => SetProperty(ref _showSimpleError, value);
+    }
+
+    /// <summary>Whether the simple confirmation can be accepted now.</summary>
+    public bool CanSimpleConfirm => _canSimpleConfirm;
+
+    /// <summary>One-click confirmation for simple mode; the click is a deliberate person gesture.</summary>
+    public AsyncRelayCommand SimpleConfirmCommand { get; }
+
+    /// <summary>Optional guard invoked before a simple direct or confirmed apply. Returning false
+    /// closes the dialog without applying.</summary>
+    public Func<bool>? StillCurrent { get; set; }
+
+    /// <summary>Applies the shell's detailed review choice. Kept internal because only the shell
+    /// owns the persisted preference; the dialog projects its public property for bindings.</summary>
+    internal void SetDetailedReview(bool detailed)
+    {
+        if (_detailedReview == detailed)
+            return;
+        DetailedReview = detailed;
+        _simpleDirectDecided = false;
+        Refresh();
+        if (!detailed && !_isClosed && !_disposed)
+            _ = RunSimpleFlowAsync(forcePlan: false);
+    }
+
+    /// <summary>Marks an explicit ordinary user gesture whose plan may apply directly only when
+    /// every required effect kind is in <paramref name="allowed"/>. Destructive, credential,
+    /// prompt, trust-promotion and warning-bearing actions still require explicit confirmation.</summary>
+    internal void UseDirectAction(string actionLabel, params EffectKind[] allowed)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actionLabel);
+        ArgumentNullException.ThrowIfNull(allowed);
+        if (_isClosed)
+            return;
+        _useDirectAction = true;
+        _simpleActionOverride = actionLabel.Trim();
+        _directAllowedKinds = allowed.Distinct().ToArray();
+        _simpleDirectDecided = false;
+        Refresh();
+    }
+
+    /// <summary>Supplies a plain-language message used if a direct gesture has to fall back to
+    /// explicit confirmation or an error. Never changes an already applicable decision.</summary>
+    internal void SetSimpleConfirmationMessage(string message)
+    {
+        _simpleMessageOverride = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
+        Refresh();
+    }
+
+    /// <summary>Sets a plain confirmation label and optional message instead of a direct apply.
+    /// Used by shell-owned destructive or trust-sensitive gestures.</summary>
+    internal void UseSimpleConfirmation(string actionLabel, string? message = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actionLabel);
+        if (_isClosed)
+            return;
+        _useDirectAction = false;
+        _directAllowedKinds = [];
+        _simpleActionOverride = actionLabel.Trim();
+        _simpleMessageOverride = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
+        _simpleDirectDecided = true;
+        Refresh();
+    }
 
     /// <summary>Declared effects for display.</summary>
     public IReadOnlyList<ConsentEffectViewModel> Effects
@@ -356,13 +498,6 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _staleReason, value);
     }
 
-    /// <summary>Displayed result for a direct-value single-step action.</summary>
-    public string ResultText
-    {
-        get => _resultText;
-        private set => SetProperty(ref _resultText, value);
-    }
-
     /// <summary>Plan/Re-plan button label.</summary>
     public string PlanButtonLabel
     {
@@ -410,13 +545,6 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
     {
         get => _needsConsent;
         private set => SetProperty(ref _needsConsent, value);
-    }
-
-    /// <summary>Whether a single-step value action succeeded.</summary>
-    public bool IsComplete
-    {
-        get => _isComplete;
-        private set => SetProperty(ref _isComplete, value);
     }
 
     /// <summary>Whether the host API enforces the consent grant itself.</summary>
@@ -524,8 +652,8 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
                 action.CanPlan,
                 action.CanApply,
                 HostEnforcesConsent: true,
-                CanRetry: false,
-                ResultText: null));
+                CanRetry: false),
+            allowExecuteDirect: typeof(TPlan) == typeof(ModuleInstallPlanView));
     }
 
     /// <summary>Creates a dialog for a plan-first unsandboxed module grant or revoke action. The
@@ -564,9 +692,48 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
                 action.CanApply,
                 HostEnforcesConsent: true,
                 CanRetry: false,
-                ResultText: null,
                 RequiresPlanHashAcknowledgement: action.RequiresPlanHashAcknowledgement,
                 UnsandboxedPlan: action.Plan));
+    }
+
+    /// <summary>Creates a dialog for a pre-planned surface exchange. The plan, exact effects and
+    /// required grants were produced by the host without invoking the provider; explicit
+    /// confirmation submits the exact plan-bound grant and closes the dialog with the direct
+    /// result, or shows the refusal and closes with its error.</summary>
+    public static ConsentDialogViewModel ForSurfaceExchange(
+        SurfaceExchangeActionViewModel action,
+        UiThreadGate gate,
+        Func<PresentedError?, ErrorViewModel?> errorFactory,
+        string title = "Review action",
+        string description = "Review the exact effects and confirm each required permission before applying.")
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return new ConsentDialogViewModel(
+            action,
+            isPlanned: false,
+            title,
+            description,
+            gate,
+            errorFactory,
+            planAsync: null,
+            applyOperationAsync: null,
+            applyValueAsync: async (approval, ct) =>
+                await action.ApproveAsync(approval, ct).ConfigureAwait(true),
+            retryOperationAsync: null,
+            snapshot: () => new ConsentActionSnapshot(
+                action.Phase,
+                action.Error,
+                action.Effects,
+                action.RequiredGrants,
+                action.Plan.Diagnostics,
+                action.Plan.PlanId,
+                action.Plan.PlanHash,
+                action.Plan.CanApply,
+                null,
+                CanPlan: false,
+                CanApplyRaw: action.CanApprove,
+                HostEnforcesConsent: true,
+                CanRetry: false));
     }
 
     /// <summary>Creates a dialog for a single-step operation action.</summary>
@@ -602,8 +769,7 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
                 CanPlan: false,
                 action.CanApprove,
                 action.HostEnforcesConsent,
-                action.CanRetry,
-                ResultText: null));
+                action.CanRetry));
     }
 
     /// <summary>Creates a dialog for a single-step direct-value action.</summary>
@@ -641,30 +807,45 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
                 CanPlan: false,
                 action.CanApprove,
                 action.HostEnforcesConsent,
-                CanRetry: false,
-                action.Result?.ToString()));
+                CanRetry: false));
     }
 
-    /// <summary>Starts planning automatically when the dialog opens for a plan-first action.</summary>
+    /// <summary>Starts planning automatically when the dialog opens for a plan-first action.
+    /// In simple mode this also evaluates whether an ordinary direct gesture may apply the
+    /// revealed plan once, or whether a plain confirmation or friendly error is shown.</summary>
     public Task BeginPlanningAsync()
     {
-        if (_planAsync is null)
-            return Task.CompletedTask;
-        _planningTask = PlanCoreAsync();
+        if (_detailedReview)
+        {
+            // A Play request can hand us an already inspected plan that needs extra permissions.
+            if (_planAsync is null || _action.Phase != DesktopActionPhase.Idle)
+                return Task.CompletedTask;
+            _planningTask = PlanDetailedAsync();
+            return _planningTask;
+        }
+        _planningTask = RunSimpleFlowAsync(forcePlan: false);
         return _planningTask;
     }
 
     /// <summary>Requests a fresh plan, explicitly re-planning stale or blocked plans.</summary>
     public Task PlanAsync()
     {
-        _planningTask = PlanCoreAsync();
+        _planningTask = _detailedReview
+            ? PlanDetailedAsync()
+            : RunSimpleFlowAsync(forcePlan: true);
         return _planningTask;
     }
 
-    /// <summary>Applies the current action only when Apply is enabled and every required grant is
-    /// explicitly confirmed. Exact grant construction and plan freshness validation stay in Core.</summary>
+    /// <summary>Applies the current action. In detailed mode Apply requires every grant checkbox
+    /// and the exact plan hash acknowledgement; in simple mode it is the same deliberate gesture
+    /// as the plain confirmation button.</summary>
     public async Task ApplyAsync()
     {
+        if (!_detailedReview)
+        {
+            await ConfirmSimpleAsync().ConfigureAwait(true);
+            return;
+        }
         RefreshOnUiThread();
         if (!CanApply)
             return;
@@ -676,6 +857,11 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
             ? PlanHash
             : null;
         var approval = new PlanApproval(true, confirmed, acknowledgement);
+        await ApplyCoreAsync(approval).ConfigureAwait(true);
+    }
+
+    private async Task ApplyCoreAsync(PlanApproval approval)
+    {
         object? valueResult = null;
         OperationSession? session = null;
         try
@@ -690,24 +876,82 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            var presented = ErrorPresenter.Present(exception);
             _gate.Post(() =>
             {
-                Error = _errorFactory(ErrorPresenter.Present(exception));
+                Error = _errorFactory(presented);
+                _simpleErrorMessage = FriendlyText(presented.Message)
+                    ?? "This action couldn’t be completed.";
             });
         }
         RefreshOnUiThread();
         if (session is not null)
         {
             OperationStarted?.Invoke(session);
-            Close();
+            CompleteAndClose();
             return;
         }
         if (valueResult is not null)
+            CompleteAndClose();
+    }
+
+    private void CompleteAndClose()
+    {
+        if (_isClosed)
+            return;
+        _isClosed = true;
+        try
         {
-            ResultText = valueResult.ToString() ?? "Done";
-            IsComplete = true;
-            OnPropertyChanged(nameof(ResultText));
-            OnPropertyChanged(nameof(IsComplete));
+            _lifetime.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        Closed?.Invoke();
+    }
+
+    private async Task ConfirmSimpleAsync()
+    {
+        if (_isClosed || _detailedReview || !_showSimpleConfirmation)
+            return;
+        if (Volatile.Read(ref _simpleExecuting) != 0)
+            return;
+        if (StillCurrent is { } current && !current())
+        {
+            Close();
+            return;
+        }
+        if (Interlocked.Exchange(ref _simpleExecuting, 1) != 0)
+            return;
+        var closeWithoutApply = false;
+        try
+        {
+            _simpleErrorMessage = null;
+            RefreshOnUiThread();
+            if (_isClosed)
+                return;
+            if (StillCurrent is { } still && !still())
+            {
+                closeWithoutApply = true;
+                return;
+            }
+            var snapshot = _snapshot();
+            if (snapshot.Phase != DesktopActionPhase.NeedsConsent
+                || !snapshot.CanApplyRaw
+                || (_isPlanned && snapshot.PlanCanApply != true))
+            {
+                return;
+            }
+            var approval = BuildSimpleApproval(snapshot);
+            await ApplyCoreAsync(approval).ConfigureAwait(true);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _simpleExecuting, 0);
+            if (closeWithoutApply)
+                CompleteAndClose();
+            else if (!_isClosed)
+                RefreshOnUiThread();
         }
     }
 
@@ -737,7 +981,8 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
             Close();
     }
 
-    /// <summary>Closes the dialog without applying; raises <see cref="Closed"/> once.</summary>
+    /// <summary>Closes the dialog without applying; raises <see cref="Closed"/> once. A pending
+    /// plan request is cancelled so a dialog closed before apply can never apply afterwards.</summary>
     public void Close()
     {
         if (_isClosed)
@@ -745,6 +990,13 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         if (!CanClose)
             return;
         _isClosed = true;
+        try
+        {
+            _lifetime.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
         Closed?.Invoke();
     }
 
@@ -820,43 +1072,361 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
         IsBusy = phase is DesktopActionPhase.Planning or DesktopActionPhase.Executing;
         IsPlanning = phase == DesktopActionPhase.Planning;
         NeedsConsent = phase == DesktopActionPhase.NeedsConsent || phase == DesktopActionPhase.Blocked;
-        IsComplete = phase == DesktopActionPhase.Succeeded;
         HostEnforcesConsent = snapshot.HostEnforcesConsent == true;
         CanReplan = _isPlanned && snapshot.CanPlan && !_isClosed;
-        CanClose = !_isClosed && phase != DesktopActionPhase.Executing;
+        CanClose = !_isClosed
+            && phase != DesktopActionPhase.Executing
+            && (_detailedReview || Volatile.Read(ref _simpleExecuting) == 0);
         PlanButtonLabel = phase is DesktopActionPhase.Idle ? "Plan" : "Re-plan";
         CanRetry = _retryOperationAsync is not null && snapshot.CanRetry && !_isClosed;
         Error = _errorFactory(snapshot.Error);
-        if (snapshot.ResultText is { Length: > 0 } result)
-            ResultText = result;
         var allConfirmed = Grants.Count == 0 || Grants.All(item => item.IsConfirmed);
         var hashAcknowledged = !RequiresPlanHashAcknowledgement || _isPlanHashAcknowledged;
-        CanApply = !_isClosed
+        var detailedCanApply = !_isClosed
             && snapshot.CanApplyRaw
             && !IsBusy
             && allConfirmed
             && hashAcknowledged
             && phase is DesktopActionPhase.NeedsConsent or DesktopActionPhase.Blocked;
+        UpdateSimpleProjection(snapshot);
+        CanApply = _detailedReview
+            ? detailedCanApply
+            : _canSimpleConfirm;
         OnPropertyChanged(nameof(AllGrantsConfirmed));
         OnAllPropertiesChanged();
     }
 
+    /// <summary>Only a decision or an error needs to take focus from the workspace.</summary>
+    public bool IsModal => DetailedReview || ShowSimpleConfirmation || ShowSimpleError;
+
+    private void UpdateSimpleProjection(ConsentActionSnapshot snapshot)
+    {
+        if (_detailedReview)
+        {
+            ShowSimpleConfirmation = false;
+            ShowSimpleError = false;
+            ShowSimpleProgress = false;
+            SimpleMessage = string.Empty;
+            SimpleActionLabel = "Continue";
+            _canSimpleConfirm = false;
+            OnPropertyChanged(nameof(CanSimpleConfirm));
+            SimpleConfirmCommand.RaiseCanExecuteChanged();
+            OnPropertyChanged(nameof(IsModal));
+            return;
+        }
+
+        var hasError = TrySimpleError(snapshot, out var errorMessage);
+        var executing = Volatile.Read(ref _simpleExecuting) != 0;
+        var directPending = CanDirect(snapshot) && !_simpleDirectDecided;
+        var progress = false;
+        var confirmation = false;
+        var simpleError = false;
+        string message;
+        if (hasError)
+        {
+            simpleError = true;
+            message = errorMessage;
+        }
+        else if (executing
+            || snapshot.Phase is DesktopActionPhase.Idle
+                or DesktopActionPhase.Planning
+                or DesktopActionPhase.Executing
+                or DesktopActionPhase.Running
+                or DesktopActionPhase.Succeeded
+                or DesktopActionPhase.Canceled
+            || directPending)
+        {
+            progress = true;
+            message = "Please wait while Rook gets this ready.";
+        }
+        else if (snapshot.Phase == DesktopActionPhase.NeedsConsent && snapshot.CanApplyRaw)
+        {
+            confirmation = true;
+            message = BuildSimpleConfirmationMessage(snapshot);
+        }
+        else
+        {
+            simpleError = true;
+            message = "This action isn’t available right now.";
+        }
+
+        ShowSimpleProgress = progress;
+        ShowSimpleConfirmation = confirmation;
+        ShowSimpleError = simpleError;
+        SimpleMessage = message;
+        SimpleActionLabel = ResolveSimpleActionLabel(snapshot);
+        _canSimpleConfirm = confirmation
+            && !_isClosed
+            && !executing
+            && snapshot.Phase == DesktopActionPhase.NeedsConsent
+            && snapshot.CanApplyRaw
+            && (!_isPlanned || snapshot.PlanCanApply == true);
+        OnPropertyChanged(nameof(CanSimpleConfirm));
+        SimpleConfirmCommand.RaiseCanExecuteChanged();
+        OnPropertyChanged(nameof(IsModal));
+    }
+
+    private async Task RunSimpleFlowAsync(bool forcePlan)
+    {
+        try
+        {
+            await _flowGate.WaitAsync().ConfigureAwait(true);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+        try
+        {
+            if (_isClosed || _disposed || _detailedReview)
+                return;
+            _simpleDirectDecided = false;
+            _simpleErrorMessage = null;
+            RefreshOnUiThread();
+            if (_planAsync is not null && (forcePlan || _action.Phase == DesktopActionPhase.Idle))
+            {
+                ResetConfirmations();
+                try
+                {
+                    await _planAsync(_lifetime.Token).ConfigureAwait(true);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    _gate.Post(() =>
+                    {
+                        var presented = ErrorPresenter.Present(exception);
+                        Error = _errorFactory(presented);
+                        _simpleErrorMessage = FriendlyText(presented.Message)
+                            ?? "This action couldn’t be prepared.";
+                    });
+                }
+                if (_isClosed || _disposed)
+                {
+                    _simpleDirectDecided = true;
+                    return;
+                }
+                RefreshOnUiThread();
+            }
+            if (_isClosed || _disposed)
+            {
+                _simpleDirectDecided = true;
+                return;
+            }
+            if (_detailedReview)
+                return;
+            var snapshot = _snapshot();
+            if (TrySimpleError(snapshot, out _))
+            {
+                _simpleDirectDecided = true;
+                RefreshOnUiThread();
+                return;
+            }
+            if (CanDirect(snapshot))
+            {
+                _simpleDirectDecided = true;
+                if (StillCurrent is { } current && !current())
+                {
+                    CompleteAndClose();
+                    return;
+                }
+                await ExecuteSimpleDirectAsync(snapshot).ConfigureAwait(true);
+                return;
+            }
+            _simpleDirectDecided = true;
+            RefreshOnUiThread();
+        }
+        finally
+        {
+            try
+            {
+                _flowGate.Release();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+    }
+
+    private async Task ExecuteSimpleDirectAsync(ConsentActionSnapshot snapshot)
+    {
+        if (Interlocked.Exchange(ref _simpleExecuting, 1) != 0)
+            return;
+        var closeWithoutApply = false;
+        try
+        {
+            RefreshOnUiThread();
+            if (_isClosed || _detailedReview)
+                return;
+            // Let the shell finish attaching the dialog before a fast plan/apply can close it.
+            await Task.Yield();
+            if (_isClosed || _detailedReview)
+                return;
+            if (StillCurrent is { } current && !current())
+            {
+                closeWithoutApply = true;
+                return;
+            }
+            var currentSnapshot = _snapshot();
+            if (!CanDirect(currentSnapshot))
+                return;
+            var approval = BuildSimpleApproval(currentSnapshot);
+            await ApplyCoreAsync(approval).ConfigureAwait(true);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _simpleExecuting, 0);
+            if (closeWithoutApply)
+                CompleteAndClose();
+            else if (!_isClosed)
+                RefreshOnUiThread();
+        }
+    }
+
+    private bool CanDirect(ConsentActionSnapshot snapshot)
+    {
+        if (!_useDirectAction
+            || _detailedReview
+            || _isClosed
+            || snapshot.Phase != DesktopActionPhase.NeedsConsent
+            || !snapshot.CanApplyRaw
+            || snapshot.RequiresPlanHashAcknowledgement
+            || snapshot.UnsandboxedPlan is not null)
+        {
+            return false;
+        }
+        if (_isPlanned && snapshot.PlanCanApply != true)
+            return false;
+        if (snapshot.Diagnostics.Any(diagnostic => diagnostic.Severity != ApiSeverity.Info))
+            return false;
+        if (snapshot.RequiredGrants.Count == 0)
+            return false;
+        return SimpleConsentPolicy.CanApplyDirectly(
+            snapshot.RequiredGrants,
+            _directAllowedKinds,
+            allowExecute: _allowExecuteDirect);
+    }
+
+    private static PlanApproval BuildSimpleApproval(ConsentActionSnapshot snapshot)
+    {
+        var required = snapshot.RequiredGrants
+            .Distinct()
+            .OrderBy(kind => kind)
+            .ToArray();
+        var acknowledgedHash = snapshot.RequiresPlanHashAcknowledgement
+            ? snapshot.PlanHash
+            : null;
+        return new PlanApproval(true, required, acknowledgedHash);
+    }
+
+    private bool TrySimpleError(ConsentActionSnapshot snapshot, out string message)
+    {
+        if (snapshot.Phase == DesktopActionPhase.Stale)
+        {
+            message = "Something changed while this was being prepared. Close this and try again.";
+            return true;
+        }
+        if (!string.IsNullOrWhiteSpace(_simpleErrorMessage))
+        {
+            message = _simpleErrorMessage!;
+            return true;
+        }
+        if (snapshot.Phase == DesktopActionPhase.Failed)
+        {
+            message = FriendlyText(snapshot.Error?.Message)
+                ?? "This action couldn’t be completed.";
+            return true;
+        }
+        if (snapshot.Phase == DesktopActionPhase.Blocked
+            || (snapshot.PlanCanApply == false && snapshot.Phase == DesktopActionPhase.NeedsConsent))
+        {
+            message = FriendlyText(LaunchBlockReason)
+                ?? FriendlyText(snapshot.UnsandboxedPlan?.RefusalMessage)
+                ?? FirstDiagnosticMessage(snapshot.Diagnostics)
+                ?? FriendlyText(snapshot.Error?.Message)
+                ?? "This action isn’t available right now.";
+            return true;
+        }
+        if (snapshot.Error is not null
+            && snapshot.Phase is not DesktopActionPhase.Planning
+                and not DesktopActionPhase.Executing)
+        {
+            message = FriendlyText(snapshot.Error.Message)
+                ?? "This action couldn’t be completed.";
+            return true;
+        }
+        message = string.Empty;
+        return false;
+    }
+
+    private string BuildSimpleConfirmationMessage(ConsentActionSnapshot snapshot)
+    {
+        if (snapshot.UnsandboxedPlan is { } unsandboxed)
+            return SimpleConsentPolicy.UnsandboxedPrompt(unsandboxed).Message;
+        var baseMessage = _simpleMessageOverride
+            ?? FriendlyText(_description)
+            ?? FriendlyText(_title)
+            ?? "Confirm this action to continue.";
+        var warnings = snapshot.Diagnostics
+            .Where(diagnostic => diagnostic.Severity == ApiSeverity.Warning)
+            .Select(diagnostic => FriendlyText(diagnostic.Message))
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return warnings.Length == 0
+            ? baseMessage
+            : baseMessage + "\n\n" + string.Join("\n", warnings);
+    }
+
+    private string ResolveSimpleActionLabel(ConsentActionSnapshot snapshot)
+    {
+        if (snapshot.UnsandboxedPlan is { } unsandboxed)
+            return SimpleConsentPolicy.UnsandboxedPrompt(unsandboxed).ActionLabel;
+        if (!string.IsNullOrWhiteSpace(_simpleActionOverride))
+            return _simpleActionOverride!;
+        if (!string.IsNullOrWhiteSpace(_title)
+            && _title is not "Review action" and not "Confirm action" and not "Review unsandboxed module action")
+        {
+            return _title.Trim();
+        }
+        return "Continue";
+    }
+
+    private static string? FirstDiagnosticMessage(IReadOnlyList<ApiDiagnostic> diagnostics)
+    {
+        var item = diagnostics.FirstOrDefault(diagnostic => diagnostic.Severity == ApiSeverity.Error)
+            ?? diagnostics.FirstOrDefault(diagnostic => diagnostic.Severity == ApiSeverity.Warning);
+        return item is null ? null : FriendlyText(item.Message);
+    }
+
+    private static string? FriendlyText(string? message) =>
+        string.IsNullOrWhiteSpace(message) ? null : message.Trim();
+
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_isClosed)
-        {
-            // Closed already notified its owner; disposal still unhooks and disposes the action.
-        }
+        if (_disposed)
+            return;
+        _disposed = true;
         _isClosed = true;
+        try
+        {
+            _lifetime.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
         _action.Changed -= OnActionChanged;
         _action.PropertyChanged -= OnActionPropertyChanged;
         foreach (var existing in Grants)
             existing.PropertyChanged -= OnGrantPropertyChanged;
         _action.Dispose();
+        _flowGate.Dispose();
     }
 
-    private async Task PlanCoreAsync()
+    private async Task PlanDetailedAsync()
     {
         if (_planAsync is null)
             return;
@@ -900,6 +1470,11 @@ public sealed class ConsentDialogViewModel : ObservableObject, IDisposable
 
     private void RecomputeCanApply()
     {
+        if (!_detailedReview)
+        {
+            CanApply = _canSimpleConfirm;
+            return;
+        }
         var snapshot = _snapshot();
         var allConfirmed = Grants.Count == 0 || Grants.All(item => item.IsConfirmed);
         var hashAcknowledged = !snapshot.RequiresPlanHashAcknowledgement || _isPlanHashAcknowledged;

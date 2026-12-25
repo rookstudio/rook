@@ -553,6 +553,10 @@ public sealed class LauncherModuleLoaderTests
         loaded.Warnings.Should().NotContain(warning =>
             warning.Contains("Re.UnknownInactive", StringComparison.Ordinal),
             "inactive modules are filtered before the unclassified-assembly scan");
+        var paths = new Re.Platform.Local.ProductPaths(tree.PathFor("data"), tree.PathFor("config"),
+            tree.PathFor("cache"), tree.PathFor("run"));
+        ModuleCatalogProjection.Publish(paths, loaded).Should().BeNull(
+            "a command-specific dependency closure must never replace the global catalog");
     }
 
     [Fact]

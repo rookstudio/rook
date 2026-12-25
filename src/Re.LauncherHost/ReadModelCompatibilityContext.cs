@@ -44,6 +44,16 @@ internal static class ReadModelCompatibilityContext
             RequireCatalogGeneration: true,
             RequireScope: false);
 
+    /// <summary>The module inventory is also bound to the catalog mutation revision: a same-
+    /// generation install, update or remove makes the previous inventory stale until an active
+    /// composition republishes it.</summary>
+    internal static ReadModelCompatibility ForModuleInventory(ProductPaths paths) =>
+        ForProfile(paths, catalogGeneration: null, requireCatalogGeneration: false) with
+        {
+            CatalogRevision = CurrentCatalogRevision(paths),
+            RequireCatalogRevision = true,
+        };
+
     internal static string? CurrentCatalogGeneration(ProductPaths paths)
     {
         ArgumentNullException.ThrowIfNull(paths);

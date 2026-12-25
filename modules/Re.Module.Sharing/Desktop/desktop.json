@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "surfaceId": "sharing.status",
+  "entry": "Re.Module.Sharing.Desktop.SharingDesktop",
+  "assembly": "Re.Module.Sharing.Desktop.dll",
+  "dependencies": []
+}

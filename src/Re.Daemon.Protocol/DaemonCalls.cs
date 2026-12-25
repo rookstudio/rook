@@ -4,7 +4,8 @@ using Re.Product.Api;
 namespace Re.Daemon.Protocol;
 
 /// <summary>Closed client-to-server call union. Every <see cref="IApplicationApi"/>,
-/// <see cref="ISurfaceApi"/> and <see cref="ISurfaceInstallApi"/> method plus each daemon
+/// <see cref="ISurfaceApi"/>, <see cref="ISurfaceInstallApi"/>,
+/// <see cref="ISurfaceFormApi"/> and <see cref="ISurfaceExchangeApi"/> method plus each daemon
 /// control call maps to exactly one derived record; the JSON discriminator is <c>type</c>.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 // Queries, plans and single-step calls.
@@ -43,6 +44,9 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(SetAccountBindingCall), "set-account-binding")]
 [JsonDerivedType(typeof(EditSurfaceCall), "edit-surface")]
 [JsonDerivedType(typeof(PlanSurfaceInstallCall), "plan-surface-install")]
+[JsonDerivedType(typeof(PlanSurfaceFormCall), "plan-surface-form")]
+[JsonDerivedType(typeof(PlanSurfaceExchangeCall), "plan-surface-exchange")]
+[JsonDerivedType(typeof(ExchangeSurfaceCall), "exchange-surface")]
 [JsonDerivedType(typeof(QueryOperationsCall), "query-operations")]
 [JsonDerivedType(typeof(GetOperationCall), "get-operation")]
 [JsonDerivedType(typeof(CancelOperationCall), "cancel-operation")]
@@ -80,6 +84,8 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(RemoveAccountCall), "remove-account")]
 [JsonDerivedType(typeof(InstallModuleCall), "install-module")]
 [JsonDerivedType(typeof(InstallSurfacePackageCall), "install-surface-package")]
+[JsonDerivedType(typeof(SubmitSurfaceFormCall), "submit-surface-form")]
+[JsonDerivedType(typeof(SubmitSurfaceExchangeCall), "submit-surface-exchange")]
 [JsonDerivedType(typeof(GrantModuleUnsandboxedCall), "grant-module-unsandboxed")]
 [JsonDerivedType(typeof(RevokeModuleUnsandboxedCall), "revoke-module-unsandboxed")]
 // Outcome read and stream opens.
@@ -206,6 +212,18 @@ public sealed record EditSurfaceCall(
 /// <summary>Plans one reviewed package install from a surface offer.</summary>
 public sealed record PlanSurfaceInstallCall(
     [property: JsonRequired] SurfaceInstallRequest Request) : DaemonCall;
+
+/// <summary>Plans one reviewed provider-owned surface form submission.</summary>
+public sealed record PlanSurfaceFormCall(
+    [property: JsonRequired] SurfaceFormRequest Request) : DaemonCall;
+
+/// <summary>Plans one declared private surface exchange.</summary>
+public sealed record PlanSurfaceExchangeCall(
+    [property: JsonRequired] SurfaceExchangeRequest Request) : DaemonCall;
+
+/// <summary>Runs one declared read-only private surface exchange and returns its direct result.</summary>
+public sealed record ExchangeSurfaceCall(
+    [property: JsonRequired] SurfaceExchangeRequest Request) : DaemonCall;
 
 /// <summary>Reads non-secret accounts and providers.</summary>
 public sealed record QueryAccountsCall(AccountsQuery? Query) : DaemonCall;
@@ -390,6 +408,18 @@ public sealed record InstallSurfacePackageCall(
     [property: JsonRequired] SurfaceInstallRequest Request,
     [property: JsonRequired] ConsentGrant Consent,
     [property: JsonRequired] string IdempotencyKey) : DaemonCall;
+
+/// <summary>Starts one reviewed surface form submission operation after explicit consent.</summary>
+public sealed record SubmitSurfaceFormCall(
+    [property: JsonRequired] SurfaceFormRequest Request,
+    [property: JsonRequired] ConsentGrant Consent,
+    [property: JsonRequired] string IdempotencyKey) : DaemonCall;
+
+/// <summary>Runs one reviewed effectful private surface exchange after explicit consent; the
+/// result is returned directly and never persisted as an operation.</summary>
+public sealed record SubmitSurfaceExchangeCall(
+    [property: JsonRequired] SurfaceExchangeRequest Request,
+    [property: JsonRequired] ConsentGrant Consent) : DaemonCall;
 
 /// <summary>Plans one per-module, per-profile unsandboxed execution grant.</summary>
 public sealed record PlanModuleUnsandboxedGrantCall(

@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 39,
+      "version": 44,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "94824f27b60b663cb62256fab2380cf9bdfb9b9305eb4cd2420182796d79d984",
+      "sha256": "36f28980b6155bbd7cf9ae92bd2443e5e9481366c7ea42010acd36d27c56f49a",
       "lastDecision": {
-        "date": "2026-12-23",
-        "reason": "Add installed-file inventory and guest launch/tool credential bindings",
+        "date": "2026-12-25",
+        "reason": "Bind guest handoffs to an admitted store app and exact arguments",
         "adr": "",
-        "version": 39
+        "version": 44
       }
     }
   }

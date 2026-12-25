@@ -30,8 +30,8 @@ public sealed record DaemonClientOptions
     /// <summary>Deadline for the Hello exchange on a new connection.</summary>
     public TimeSpan HandshakeTimeout { get; init; } = DaemonLimits.HandshakeTimeout;
 
-    /// <summary>Default deadline for one unary call. Outcome reads wait without this deadline so a
-    /// live operation can complete; their caller token controls cancellation.</summary>
+    /// <summary>Default deadline for one unary call. Outcome reads and submitted network
+    /// writes on private surfaces wait for completion or caller cancellation instead.</summary>
     public TimeSpan CallTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>Optional process launcher used by explicit start and autostart.</summary>

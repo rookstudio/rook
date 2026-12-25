@@ -1401,6 +1401,75 @@ public sealed class ModuleRegistryTests
     }
 
     [Fact]
+    public async Task RegistryMutationInvalidatesPassiveReadModelsOnlyWhenPackagesCommit()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage(
+            "index-core", "1.0.0", "Re.Cli.Tests.IndexCoreModule", typeof(IndexCoreModule));
+        fixture.WritePackage(
+            "index-app",
+            "1.0.0",
+            "Re.Cli.Tests.IndexAppModule",
+            typeof(IndexAppModule),
+            ["index-core"]);
+        var range1 = new ModuleRegistryDependency("index-core", ">=1.0.0 <2.0.0");
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "1.0.0"),
+            fixture.Entry("index-app", "1.0.0", dependencies: [range1]));
+        var rl = await fixture.HarnessAsync(path);
+        var paths = new ProductPaths(fixture.Base, fixture.Base, fixture.Base);
+        ProductCatalogRevision.Read(paths).Should().BeNull();
+
+        var installed = await rl.RunAsync(
+            "module", "registry", "install", "index-app", "--registry", path);
+        installed.Exit.Should().Be(0, Because(installed));
+        var afterInstall = ProductCatalogRevision.Read(paths);
+        afterInstall.Should().NotBeNull(
+            "a committed registry install makes the previous passive inventory stale");
+
+        var noOp = await rl.RunAsync(
+            "module", "registry", "install", "index-app", "--registry", path);
+        noOp.Exit.Should().Be(0, Because(noOp));
+        ProductCatalogRevision.Read(paths).Should().Be(
+            afterInstall,
+            "an already-current install commits no package and must not invalidate fresh snapshots");
+
+        fixture.WritePackage(
+            "index-core", "2.0.0", "Re.Cli.Tests.IndexCoreModule", typeof(IndexCoreModule));
+        fixture.WritePackage(
+            "index-app",
+            "2.0.0",
+            "Re.Cli.Tests.IndexAppModule",
+            typeof(IndexAppModule),
+            ["index-core"]);
+        var range2 = new ModuleRegistryDependency("index-core", ">=2.0.0 <3.0.0");
+        fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "2.0.0"),
+            fixture.Entry("index-app", "2.0.0", dependencies: [range2]));
+
+        var updated = await rl.RunAsync(
+            "module", "registry", "update", "index-app", "--registry", path);
+        updated.Exit.Should().Be(0, Because(updated));
+        VersionAt(fixture.Root, "index-core").Should().Be("2.0.0");
+        VersionAt(fixture.Root, "index-app").Should().Be("2.0.0");
+        var afterUpdate = ProductCatalogRevision.Read(paths);
+        afterUpdate.Should().NotBeNull().And.NotBe(afterInstall);
+
+        var noOpUpdate = await rl.RunAsync(
+            "module", "registry", "update", "index-app", "--registry", path);
+        noOpUpdate.Exit.Should().Be(0, Because(noOpUpdate));
+        ProductCatalogRevision.Read(paths).Should().Be(
+            afterUpdate,
+            "an already-current update commits no package and must not invalidate fresh snapshots");
+
+        var removed = await rl.RunAsync("module", "remove", "index-app", "--yes");
+        removed.Exit.Should().Be(0, Because(removed));
+        ProductCatalogRevision.Read(paths).Should().NotBe(afterUpdate);
+    }
+
+    [Fact]
     public async Task RegistryUpdate_LeavesTheResolutionUntouchedWhenADependencyDownloadFails()
     {
         using var fixture = new RegistryFixture();

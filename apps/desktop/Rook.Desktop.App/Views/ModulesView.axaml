@@ -1,10 +1,30 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:Respect.Avalonia.UI"
              xmlns:vm="using:Rook.Desktop.App.ViewModels"
              xmlns:views="using:Rook.Desktop.App.Views"
              x:Class="Rook.Desktop.App.Views.ModulesView"
              x:DataType="vm:ModulesScreenViewModel"
              x:CompileBindings="True">
+  <UserControl.Styles>
+    <Style Selector="Grid.narrow.inspecting > ScrollViewer#InstalledList">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Button.moduleRow">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="CornerRadius" Value="10" />
+    </Style>
+    <Style Selector="Button.moduleRow.selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource RespectAccentTintBrush}" />
+    </Style>
+    <Style Selector="Border.moduleMark">
+      <Setter Property="Width" Value="40" /><Setter Property="Height" Value="40" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+    </Style>
+  </UserControl.Styles>
   <UserControl.Resources>
     <DataTemplate x:Key="ModuleBadgeTemplate" x:DataType="vm:ModuleBadgeViewModel">
       <Border Classes="badge"
@@ -13,6 +33,20 @@
               Classes.error="{Binding Error}">
         <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
       </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="ModuleLinkTemplate" x:DataType="vm:ModuleLink">
+      <Button Classes="quiet" Command="{Binding Open}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          <ui:Glyph Grid.Column="1" Kind="ChevronRight" Width="14" Height="14" />
+        </Grid>
+      </Button>
+    </DataTemplate>
+    <DataTemplate x:Key="ModuleVersionTemplate" x:DataType="vm:ModuleVersionChoice">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,3">
+        <TextBlock Text="{Binding Version}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button Grid.Column="1" Content="{Binding Label}" Command="{Binding Apply}" />
+      </Grid>
     </DataTemplate>
     <DataTemplate x:Key="ModuleFactTemplate" x:DataType="vm:ModuleFactViewModel">
       <Grid ColumnDefinitions="130,*" Margin="0,1">
@@ -60,44 +94,36 @@
       </StackPanel>
     </DataTemplate>
   </UserControl.Resources>
-  <ScrollViewer>
-    <StackPanel Spacing="10">
-      <DockPanel>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6"
-                    VerticalAlignment="Center">
-          <Button Content="Installed" Command="{Binding ShowInstalledTabCommand}" />
-          <Button Content="Registry" Command="{Binding ShowRegistryTabCommand}" />
-          <Button Content="Refresh" Command="{Binding RefreshCommand}" />
-        </StackPanel>
-        <TextBlock Text="Module Manager" Classes="page-title" />
-      </DockPanel>
-      <TextBlock Text="Inspect installed modules and verified registry offers; plan per-module unsandboxed grant or revoke for a selected installed module."
-                 Classes="muted" TextWrapping="Wrap" />
-      <Border Classes="rook-notice">
-        <StackPanel Spacing="2">
-          <TextBlock Text="Module capabilities" FontWeight="SemiBold" />
-          <TextBlock Text="{Binding ReadOnlyNotice}" TextWrapping="Wrap" />
-          <TextBlock Text="Generic install, update, remove and enable/disable controls remain unavailable until the typed module mutation API exposes them. Per-module unsandboxed grant and revoke are available for the selected installed module through reviewed plan and consent; this screen never invokes a CLI fallback."
-                     Classes="muted" TextWrapping="Wrap" />
-        </StackPanel>
-      </Border>
+  <Grid RowDefinitions="Auto,Auto,*">
+    <ui:PageHeader Classes="headline withTabs">
+      <TextBlock Text="Module Manager" Classes="page-title" />
+      <Button Classes="icon" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh modules"><ui:Glyph Kind="Refresh"/></Button>
+    </ui:PageHeader>
+    <ui:PageToolbar Grid.Row="1" Classes="catalog">
+      <StackPanel Orientation="Horizontal" Spacing="22">
+        <ui:PageTab Content="Installed" Command="{Binding ShowInstalledTabCommand}" IsActive="{Binding IsInstalledTab}"/>
+        <ui:PageTab Content="For you" Count="{Binding SuggestionsCount}" Command="{Binding ShowSuggestionsCommand}" IsActive="{Binding IsSuggested}"/>
+        <ui:PageTab Content="Catalog" Command="{Binding ShowRegistryTabCommand}" IsActive="{Binding IsCatalog}"/>
+        <ui:PageTab Content="Updates" Count="{Binding UpdatesCount}" Command="{Binding ShowUpdatesCommand}" IsActive="{Binding IsUpdates}"/>
+      </StackPanel>
+      <TextBox Classes="search clearButton" Width="258" Text="{Binding SearchText, Mode=TwoWay}" PlaceholderText="Find a module" AutomationProperties.Name="Find a module"/>
+    </ui:PageToolbar>
+    <Grid Grid.Row="2" RowDefinitions="Auto,*">
+      <StackPanel Spacing="8">
+        <TextBlock Text="{Binding InstallStatus}" TextWrapping="Wrap" IsVisible="{Binding InstallStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+        <TextBlock Text="No matching modules on this page." Margin="0,18,0,0" Classes="muted" IsVisible="{Binding NoMatches}"/>
       <Border Classes="subtle" IsVisible="{Binding HasLastUnsandboxedResult}">
         <StackPanel Spacing="2">
           <TextBlock Text="Last unsandboxed module action" FontWeight="SemiBold" />
           <TextBlock Text="{Binding LastUnsandboxedOutcomeText}" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
-
-      <Border Classes="card" IsVisible="{Binding IsInstalledTab}">
-        <StackPanel Spacing="8">
-          <TextBlock Text="Installed modules" FontWeight="SemiBold" FontSize="16" />
-          <ItemsControl ItemsSource="{Binding InventoryBadges}" ItemTemplate="{StaticResource ModuleBadgeTemplate}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <WrapPanel Orientation="Horizontal" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-          </ItemsControl>
+      </StackPanel>
+      <Grid Grid.Row="1" x:Name="InstalledGrid" IsVisible="{Binding IsInstalledTab}"
+            ColumnDefinitions="*,Auto" Classes.inspecting="{Binding ShowDetails}">
+        <ScrollViewer x:Name="InstalledList" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="10" Margin="0,18,6,24">
+          <TextBlock Text="Audit issues" FontWeight="SemiBold" IsVisible="{Binding HasAuditErrors}" />
           <TextBlock Text="{Binding AuditErrors}" TextWrapping="Wrap"
                      IsVisible="{Binding HasAuditErrors}" />
           <TextBlock Text="{Binding AuditNotes}" Classes="muted" TextWrapping="Wrap"
@@ -126,63 +152,46 @@
               </ItemsControl>
             </StackPanel>
           </Border>
-          <Border Classes="subtle" IsVisible="{Binding HasBundledRoots}">
-            <StackPanel Spacing="2">
-              <TextBlock Text="Bundled module roots" FontWeight="SemiBold" />
-              <ItemsControl ItemsSource="{Binding BundledRoots}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="x:String">
-                    <TextBlock Text="{Binding}" TextWrapping="Wrap" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </Border>
           <Border Classes="subtle" IsVisible="{Binding HasInstalledError}">
             <views:ErrorDetailView DataContext="{Binding InstalledError}" />
           </Border>
           <TextBlock Text="Loading installed modules..." IsVisible="{Binding IsInitialLoadingInstalled}" />
-          <TextBlock Text="Refreshing installed modules..." Classes="muted"
-                     IsVisible="{Binding IsRefreshingInstalled}" />
           <TextBlock Text="No installed modules." IsVisible="{Binding IsInstalledEmpty}" />
 
-          <Grid x:Name="InstalledGrid" ColumnDefinitions="3*,2*" RowDefinitions="Auto">
-            <StackPanel Grid.Column="0" Grid.Row="0" Spacing="6">
               <ItemsControl ItemsSource="{Binding InstalledGroups}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:ModuleInstalledGroupViewModel">
                     <StackPanel Spacing="4" Margin="0,0,0,8" IsVisible="{Binding HasModules}">
-                      <DockPanel>
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}"
-                                   Classes="muted" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" />
-                      </DockPanel>
-                      <TextBlock Text="{Binding Subtitle}" Classes="muted" TextWrapping="Wrap" />
+                      <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="10" Margin="0,2,0,8">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="16" />
+                        <TextBlock Grid.Column="1" Text="{Binding CountText}" Classes="caption" VerticalAlignment="Center" />
+                        <Border Grid.Column="2" Height="1" Background="{DynamicResource RespectBorderBrush}" VerticalAlignment="Center" />
+                      </Grid>
                       <ItemsControl ItemsSource="{Binding Modules}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:ModuleInstalledItemViewModel">
-                            <Border Classes="subtle" Margin="0,3">
-                              <StackPanel Spacing="6">
-                                <DockPanel>
-                                  <Button DockPanel.Dock="Right" Content="Details"
-                                          AutomationProperties.Name="{Binding DetailsAutomationName}"
-                                          Command="{Binding SelectCommand}" />
-                                  <StackPanel Spacing="2">
-                                    <WrapPanel Orientation="Horizontal">
-                                      <TextBlock Text="{Binding Id}" FontWeight="SemiBold"
-                                                 Margin="0,0,8,0" />
-                                      <TextBlock Text="{Binding Version}" Classes="muted"
-                                                 Margin="0,0,8,0" />
-                                      <TextBlock Text="{Binding Kind}" Classes="muted" />
-                                    </WrapPanel>
-                                    <TextBlock Text="{Binding Root}" Classes="muted"
-                                               TextWrapping="Wrap" />
-                                  </StackPanel>
-                                </DockPanel>
-                                <ContentControl Content="{Binding}"
-                                                ContentTemplate="{StaticResource InstalledModuleFactsTemplate}" />
-                              </StackPanel>
-                            </Border>
+                            <Button Classes="quiet moduleRow" Classes.selected="{Binding IsSelected}"
+                                    AutomationProperties.Name="{Binding DetailsAutomationName}" Command="{Binding SelectCommand}">
+                              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                                <Border Classes="moduleMark" VerticalAlignment="Top">
+                                  <ui:Glyph Kind="{Binding Icon}" Width="21" Height="21" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="3">
+                                  <WrapPanel ItemSpacing="10">
+                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Version}" Classes="caption" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding ActivityLabel}" Classes="caption" VerticalAlignment="Center"
+                                               IsVisible="{Binding ActivityLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    <TextBlock Text="Update available" IsVisible="{Binding UpdateAvailable}" Foreground="{DynamicResource RespectAccentBrush}" FontSize="12" VerticalAlignment="Center" />
+                                  </WrapPanel>
+                                  <TextBlock Text="{Binding Description}" Classes="caption" TextTrimming="CharacterEllipsis" />
+                                  <ItemsControl ItemsSource="{Binding StatusBadges}" ItemTemplate="{StaticResource ModuleBadgeTemplate}" IsVisible="{Binding HasStatusBadges}">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                  </ItemsControl>
+                                </StackPanel>
+                                <ui:Glyph Grid.Column="2" Kind="ChevronRight" Width="15" Height="15" Foreground="{DynamicResource RespectMutedTextBrush}" />
+                              </Grid>
+                            </Button>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
@@ -194,30 +203,89 @@
                          IsVisible="{Binding IsLoadingMoreInstalled}" />
               <Button Content="Load more" Command="{Binding LoadMoreInstalledCommand}"
                       IsVisible="{Binding InstalledHasMore}" />
-            </StackPanel>
-
-            <Border x:Name="InstalledDetailPanel" Grid.Column="1" Grid.Row="0"
-                    Classes="card" Margin="12,0,0,0">
-              <StackPanel Spacing="6">
-                <TextBlock Text="Selected module" FontWeight="SemiBold" FontSize="14" />
-                <TextBlock Text="Select Details on an installed module to inspect its full projection."
-                           Classes="muted" TextWrapping="Wrap"
-                           IsVisible="{Binding IsDetailPlaceholder}" />
+            <ui:DetailCard Header="Installation details" HeaderLabel="Installation details">
+              <StackPanel Spacing="10">
+                <ItemsControl ItemsSource="{Binding InventoryBadges}" ItemTemplate="{StaticResource ModuleBadgeTemplate}">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                </ItemsControl>
+                <ItemsControl ItemsSource="{Binding BundledRoots}" IsVisible="{Binding HasBundledRoots}"/>
+              </StackPanel>
+            </ui:DetailCard>
+        </StackPanel>
+        </ScrollViewer>
+        <Border x:Name="InstalledDetailPanel" Grid.Column="1" Width="390" IsVisible="{Binding ShowDetails}"
+                BorderThickness="1,0,0,0" BorderBrush="{DynamicResource RespectBorderBrush}" Margin="16,18,0,0" Padding="20,0,0,0">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Spacing="12" Margin="0,0,6,24">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Classes="icon" Command="{Binding CloseDetailsCommand}" ToolTip.Tip="Close details"><ui:Glyph Kind="Close"/></Button>
+                  <TextBlock Text="Selected module" Classes="muted" VerticalAlignment="Center" />
+                </DockPanel>
                 <TextBlock Text="Loading module detail..." IsVisible="{Binding IsLoadingDetail}" />
                 <Border Classes="subtle" IsVisible="{Binding HasDetailError}">
                   <views:ErrorDetailView DataContext="{Binding DetailError}" />
                 </Border>
-                <StackPanel Spacing="6" IsVisible="{Binding HasSelectedModule}">
-                  <TextBlock Text="{Binding SelectedModuleTitle}" FontWeight="SemiBold"
-                             FontSize="15" TextWrapping="Wrap" />
-                  <TextBlock Text="{Binding SelectedModuleVersion}" Classes="muted" />
-                  <TextBlock Text="{Binding SelectedModuleDescription}" Classes="muted"
-                             TextWrapping="Wrap" />
-                  <ContentControl Content="{Binding SelectedModuleDetails}"
-                                  ContentTemplate="{StaticResource InstalledModuleFactsTemplate}" />
-                  <TextBlock Text="{Binding SelectedAuditSummary}" Classes="muted" />
-                  <TextBlock Text="{Binding SelectedHealthState}" Classes="muted" />
-                  <TextBlock Text="{Binding SelectedHealthErrors}" TextWrapping="Wrap" />
+                <StackPanel Spacing="12" IsVisible="{Binding HasSelectedModule}">
+                  <TextBlock Text="{Binding SelectedModuleDetails.DisplayName}" FontWeight="Bold" FontSize="21" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding SelectedModuleVersion, StringFormat='Version {0}'}" Classes="caption" />
+                  <TextBlock Text="{Binding SelectedSummary}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding SelectedSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <Button IsVisible="{Binding SelectedUpdate, Converter={x:Static ObjectConverters.IsNotNull}}" Content="{Binding SelectedUpdate.Version, StringFormat='Update to {0}'}" Command="{Binding SelectedUpdate.InstallCommand}" />
+                  <ContentControl Content="{Binding Maintenance}" IsVisible="{Binding Maintenance, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <ContentControl.ContentTemplate>
+                      <DataTemplate x:DataType="vm:ModuleMaintenanceViewModel">
+                        <StackPanel Spacing="16">
+                          <Border Classes="subtle" Padding="12">
+                            <StackPanel Spacing="8">
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBlock Text="{Binding State}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Button Grid.Column="1" Content="{Binding ToggleLabel}" Command="{Binding Toggle}" />
+                              </Grid>
+                              <TextBlock Classes="caption" Text="{Binding Hint}" TextWrapping="Wrap"
+                                         IsVisible="{Binding Hint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            </StackPanel>
+                          </Border>
+                          <StackPanel Spacing="6" IsVisible="{Binding HasRequirements}">
+                            <TextBlock Text="Requires" FontWeight="SemiBold" />
+                            <ItemsControl ItemsSource="{Binding Requires}" ItemTemplate="{StaticResource ModuleLinkTemplate}" />
+                          </StackPanel>
+                          <StackPanel Spacing="6" IsVisible="{Binding HasDependents}">
+                            <TextBlock Text="Used by" FontWeight="SemiBold" />
+                            <ItemsControl ItemsSource="{Binding RequiredBy}" ItemTemplate="{StaticResource ModuleLinkTemplate}" />
+                            <TextBlock Classes="caption" Text="Remove these modules first to uninstall this one." TextWrapping="Wrap" />
+                          </StackPanel>
+                          <Button Content="{Binding RollbackVersion, StringFormat='Roll back to {0}'}" Command="{Binding Rollback}"
+                                  IsVisible="{Binding RollbackVersion, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                          <ui:DetailCard Header="Other versions" HeaderLabel="Other versions" IsVisible="{Binding HasVersions}" Padding="8,12">
+                            <ItemsControl ItemsSource="{Binding Versions}" ItemTemplate="{StaticResource ModuleVersionTemplate}" />
+                          </ui:DetailCard>
+                          <Button Classes="quiet" Content="Remove module…" Command="{Binding Remove}" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                  </ContentControl>
+                  <TextBlock Text="{Binding SelectedRequirements, StringFormat='Requires {0}'}" TextWrapping="Wrap" IsVisible="{Binding SelectedRequirements, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <StackPanel Spacing="8" IsVisible="{Binding HasRelatedOffers}">
+                    <TextBlock Text="Integrations" FontWeight="SemiBold" />
+                    <ItemsControl ItemsSource="{Binding RelatedOffers}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ModuleRegistryOfferViewModel">
+                          <Grid Margin="0,5" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <StackPanel Spacing="3">
+                              <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                              <TextBlock Text="{Binding Summary}" Classes="caption" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}" Content="{Binding InstallLabel}"/>
+                            <ui:Glyph Grid.Column="1" Kind="Check" IsVisible="{Binding !CanInstall}" Foreground="{DynamicResource RespectPositiveBrush}" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                  <TextBlock Text="{Binding SelectedHealthErrors}" TextWrapping="Wrap" IsVisible="{Binding SelectedModuleDetails.HasHealthErrors}" />
+                  <ui:DetailCard Header="Technical details" HeaderLabel="Technical details" Padding="8,12">
+                    <ContentControl Content="{Binding SelectedModuleDetails}"
+                                    ContentTemplate="{StaticResource InstalledModuleFactsTemplate}" />
+                  </ui:DetailCard>
                   <StackPanel Spacing="2" IsVisible="{Binding HasSelectedWarnings}">
                     <TextBlock Text="Warnings" Classes="muted" FontWeight="SemiBold" />
                     <ItemsControl ItemsSource="{Binding SelectedWarnings}">
@@ -245,70 +313,67 @@
                       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
                     </StackPanel>
                   </Border>
-                  <Border Classes="subtle">
+                  <ui:DetailCard Header="Advanced access" HeaderLabel="Advanced access" IsVisible="{Binding !SelectedModuleDetails.IsBundled}">
                     <StackPanel Spacing="4">
                       <TextBlock Text="Unsandboxed execution (dangerous)" FontWeight="SemiBold" />
-                      <TextBlock Text="Per-module, per-profile grants run this exact module in-process with full launcher-user rights. Each action opens a reviewed plan that requires acknowledging the exact plan hash and confirming both Write and Execute effects before applying."
+                      <TextBlock Text="Full access lets this module run inside Rook with the same access to files and the network as your account. Only allow it for modules you trust."
                                  Classes="muted" TextWrapping="Wrap" />
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="Plan unsandboxed grant"
+                      <WrapPanel ItemSpacing="8" LineSpacing="8">
+                        <Button Content="Allow full access…"
                                 Command="{Binding RequestUnsandboxedGrantCommand}" />
-                        <Button Content="Plan unsandboxed revoke"
+                        <Button Content="Restrict access…"
                                 Command="{Binding RequestUnsandboxedRevokeCommand}" />
-                      </StackPanel>
+                      </WrapPanel>
                     </StackPanel>
-                  </Border>
+                  </ui:DetailCard>
                 </StackPanel>
               </StackPanel>
-            </Border>
-          </Grid>
-        </StackPanel>
-      </Border>
-
-      <Border Classes="card" IsVisible="{Binding IsRegistryTab}">
-        <StackPanel Spacing="8">
-          <TextBlock Text="Registry offers" FontWeight="SemiBold" FontSize="16" />
-          <Grid x:Name="RegistryGrid" ColumnDefinitions="3*,2*" RowDefinitions="Auto">
-            <StackPanel Grid.Column="0" Grid.Row="0" Spacing="6">
+          </ScrollViewer>
+        </Border>
+      </Grid>
+      <ScrollViewer Grid.Row="1" IsVisible="{Binding IsRegistryTab}" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="12" Margin="0,18,6,24">
               <Border Classes="subtle" IsVisible="{Binding HasRegistryError}">
                 <views:ErrorDetailView DataContext="{Binding RegistryError}" />
               </Border>
               <TextBlock Text="Loading registry offers..."
                          IsVisible="{Binding IsInitialLoadingRegistry}" />
-              <TextBlock Text="Refreshing registry offers..." Classes="muted"
-                         IsVisible="{Binding IsRefreshingRegistry}" />
-              <TextBlock Text="No registry offers." IsVisible="{Binding IsRegistryEmpty}" />
+              <TextBlock Text="{Binding EmptyFilter}" IsVisible="{Binding EmptyFilter, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="muted" TextWrapping="Wrap" />
+              <TextBlock Text="No registry offers." IsVisible="{Binding ShowEmptyCatalog}" />
               <ItemsControl ItemsSource="{Binding RegistryGroups}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:ModuleRegistryGroupViewModel">
                     <StackPanel Spacing="4" Margin="0,0,0,8" IsVisible="{Binding HasOffers}">
-                      <DockPanel>
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}"
-                                   Classes="muted" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" />
-                      </DockPanel>
-                      <TextBlock Text="{Binding Subtitle}" Classes="muted" TextWrapping="Wrap" />
+                      <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="10" Margin="0,2,0,8">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="16" />
+                        <TextBlock Grid.Column="1" Text="{Binding CountText}" Classes="caption" VerticalAlignment="Center" />
+                        <Border Grid.Column="2" Height="1" Background="{DynamicResource RespectBorderBrush}" VerticalAlignment="Center" />
+                      </Grid>
                       <ItemsControl ItemsSource="{Binding Offers}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:ModuleRegistryOfferViewModel">
-                            <Border Classes="subtle" Margin="0,3">
-                              <StackPanel Spacing="6">
-                                <WrapPanel Orientation="Horizontal">
-                                  <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
-                                             Margin="0,0,8,0" />
-                                  <TextBlock Text="{Binding Id}" Classes="muted"
-                                             Margin="0,0,8,0" />
-                                  <TextBlock Text="{Binding Version}" Classes="muted" />
-                                </WrapPanel>
-                                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
-                                <ItemsControl ItemsSource="{Binding Badges}"
-                                              ItemTemplate="{StaticResource ModuleBadgeTemplate}">
-                                  <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                      <WrapPanel Orientation="Horizontal" />
-                                    </ItemsPanelTemplate>
-                                  </ItemsControl.ItemsPanel>
-                                </ItemsControl>
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                              <ui:DetailCard HeaderLabel="{Binding DisplayName}" Padding="16,14">
+                                <ui:DetailCard.Header>
+                                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                                    <Border Classes="moduleMark" VerticalAlignment="Top"><ui:Glyph Kind="{Binding Icon}" Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                    <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+                                    <WrapPanel ItemSpacing="10">
+                                      <TextBlock Text="{Binding DisplayName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                      <TextBlock Text="{Binding Version}" Classes="caption" VerticalAlignment="Center"/>
+                                      <TextBlock Text="{Binding StateText}" IsVisible="{Binding Installed}" Classes="caption" VerticalAlignment="Center"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Classes="muted"/>
+                                    <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" Foreground="{DynamicResource RespectAccentBrush}" IsVisible="{Binding Reason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    <TextBlock Text="{Binding Requirements, StringFormat='Requires {0}'}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding Requirements, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    </StackPanel>
+                                  </Grid>
+                                </ui:DetailCard.Header>
+                                  <StackPanel Spacing="5">
+                                <StackPanel IsVisible="{Binding HasOtherVersions}" Spacing="6" Margin="0,0,0,12">
+                                  <TextBlock Text="Other versions" FontWeight="SemiBold" />
+                                  <ItemsControl ItemsSource="{Binding OtherVersions}" ItemTemplate="{StaticResource ModuleVersionTemplate}" />
+                                </StackPanel>
                                 <ItemsControl ItemsSource="{Binding Facts}"
                                               ItemTemplate="{StaticResource ModuleFactTemplate}" />
                                 <StackPanel Spacing="2">
@@ -325,8 +390,10 @@
                                   <TextBlock Text="None" Classes="muted"
                                              IsVisible="{Binding !HasDependencies}" />
                                 </StackPanel>
-                              </StackPanel>
-                            </Border>
+                                  </StackPanel>
+                              </ui:DetailCard>
+                              <Button Grid.Column="1" Margin="12,14,0,0" Content="{Binding InstallLabel}" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}" VerticalAlignment="Top" MinWidth="94" HorizontalContentAlignment="Center"/>
+                            </Grid>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
@@ -338,19 +405,16 @@
                          IsVisible="{Binding IsLoadingMoreRegistry}" />
               <Button Content="Load more" Command="{Binding LoadMoreRegistryCommand}"
                       IsVisible="{Binding RegistryHasMore}" />
-            </StackPanel>
-
-            <Border x:Name="RegistryInfoPanel" Grid.Column="1" Grid.Row="0"
-                    Classes="card" Margin="12,0,0,0">
-              <StackPanel Spacing="4">
-                <TextBlock Text="Registry" FontWeight="SemiBold" FontSize="14" />
+            <ui:DetailCard Header="Registry sources" HeaderLabel="Registry sources" IsVisible="{Binding ShowRegistrySources}" IsExpanded="{Binding HasRegistryWarning, Mode=OneWay}">
+              <StackPanel Spacing="9">
+                <TextBlock Text="Registry" FontWeight="SemiBold" FontSize="16" />
                 <Grid ColumnDefinitions="130,*">
                   <TextBlock Text="Name" Classes="muted" />
                   <TextBlock Grid.Column="1" Text="{Binding RegistryName}" TextWrapping="Wrap" />
                 </Grid>
                 <Grid ColumnDefinitions="130,*">
                   <TextBlock Text="Source" Classes="muted" />
-                  <TextBlock Grid.Column="1" Text="{Binding RegistrySource}" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="1" Text="{Binding RegistrySource}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding RegistrySource}" />
                 </Grid>
                 <Grid ColumnDefinitions="130,*">
                   <TextBlock Text="Issued" Classes="muted" />
@@ -364,7 +428,7 @@
                 <Border Classes="subtle" IsVisible="{Binding HasRegistryWarning}">
                   <TextBlock Text="{Binding RegistryWarning}" TextWrapping="Wrap" />
                 </Border>
-                <Grid ColumnDefinitions="130,*">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                   <TextBlock Text="Hidden for platform" Classes="muted" />
                   <TextBlock Grid.Column="1" Text="{Binding RegistryHiddenForPlatform}" />
                 </Grid>
@@ -379,8 +443,8 @@
                                        Margin="0,0,8,0" />
                             <TextBlock Text="{Binding StateText}" Margin="0,0,8,0" />
                           </WrapPanel>
-                          <TextBlock Text="{Binding Source}" Classes="muted"
-                                     TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Source}" Classes="muted" ToolTip.Tip="{Binding Source}"
+                                     TextTrimming="CharacterEllipsis" />
                           <TextBlock Text="{Binding Warning}" TextWrapping="Wrap"
                                      IsVisible="{Binding HasWarning}" />
                         </StackPanel>
@@ -389,10 +453,9 @@
                   </ItemsControl>
                 </StackPanel>
               </StackPanel>
-            </Border>
-          </Grid>
+            </ui:DetailCard>
         </StackPanel>
-      </Border>
-    </StackPanel>
-  </ScrollViewer>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
 </UserControl>

@@ -346,7 +346,8 @@ public sealed class ModulePlacementLoaderTests
             string snapshotDirectory,
             string snapshotAssemblyPath,
             ModuleTrustCheck trust,
-            string generationId)
+            string generationId,
+            IReadOnlyList<Re.Product.IStoreIntegration> stores)
         {
             CreateGuestCount++;
             return new FakeGuestModule(manifest.Id);

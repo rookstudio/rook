@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Respect.Avalonia.UI;
+using Rook.Desktop.Sdk;
 using static Rook.Desktop.Sdk.DesktopMenu;
 
 namespace Rook.Desktop.Library;
@@ -24,15 +25,23 @@ public partial class LibraryView
         Add("Name", "name", GlyphKind.Library);
         Add("Play time", "time", GlyphKind.Timer);
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("Descending", () => Model.SetSort(Model.Sort, !Model.Descending), GlyphKind.Sort, Model.Descending));
-        if (Model.IsGrid || Model.IsPortrait)
-        {
-            menu.Items.Add(new Separator());
-            menu.Items.Add(Label("CARDS"));
-            menu.Items.Add(Item("Captions below covers", Model.ToggleCaptions, GlyphKind.Portrait, Model.CaptionsBelow));
-            if (Model.CanHighlight && Model.InstalledGames.Count > _columns && Model.InstalledGames[0].LastPlayed.HasValue)
-                menu.Items.Add(Item("Highlight recent games", Model.ToggleHighlight, GlyphKind.Shelf, Model.HighlightRecent));
-        }
+        menu.Items.Add(Item("Ascending", () => Model.SetSort(Model.Sort, false), GlyphKind.Sort, Model.Ascending));
+        menu.Items.Add(Item("Descending", () => Model.SetSort(Model.Sort, true), GlyphKind.Sort, Model.Descending));
+        Show(menu, (Control)sender!);
+    }
+
+    private void ViewMenu(object? sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(Label("SPACING"));
+        menu.Items.Add(Item("Compact spacing", Model.ToggleDensity, GlyphKind.List, Model.Dense));
+        menu.Items.Add(Label("COVERS"));
+        var captions = Item("Captions below covers", Model.ToggleCaptions, GlyphKind.Portrait, Model.CaptionsBelow);
+        ToolTip.SetTip(captions, "Applies to grid and poster views.");
+        menu.Items.Add(captions);
+        var highlight = Item("Highlight recent games", Model.ToggleHighlight, GlyphKind.Shelf, Model.HighlightRecent);
+        ToolTip.SetTip(highlight, "Groups the grid when sorted by most recent, without filters.");
+        menu.Items.Add(highlight);
         Show(menu, (Control)sender!);
     }
 
@@ -47,7 +56,8 @@ public partial class LibraryView
             var items = menu.Items;
             if (sources.Length > 3)
             {
-                var group = Group(Model.SourceFilter ?? "All sources", GlyphKind.Store);
+                var group = Group(
+                    Presentation.SourceLabel(Model.SourceFilter) ?? "All sources", GlyphKind.Store);
                 menu.Items.Add(group);
                 items = group.Items;
             }
@@ -56,14 +66,15 @@ public partial class LibraryView
             items.Add(Item("All sources", () => Model.SetSource(null), GlyphKind.Store, Model.SourceFilter is null));
             foreach (var source in sources)
             {
-                var item = Item(source, () => Model.SetSource(source), selected:
+                var label = Presentation.SourceLabel(source) ?? source;
+                var item = Item(label, () => Model.SetSource(source), selected:
                     string.Equals(Model.SourceFilter, source, StringComparison.OrdinalIgnoreCase));
                 item.Icon = new Border
                 {
                     Classes = { "sourceMark" },
                     Child = new TextBlock
                     {
-                        Text = System.Globalization.StringInfo.GetNextTextElement(source).ToUpperInvariant(),
+                        Text = System.Globalization.StringInfo.GetNextTextElement(label).ToUpperInvariant(),
                         FontWeight = FontWeight.Bold,
                         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
                         VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
@@ -250,6 +261,13 @@ public partial class LibraryView
         if (row.CanOpen)
             menu.Items.Add(Item(row.IsPinned ? "Unpin from sidebar" : "Pin to sidebar", () => ChangePin(row),
                 row.IsPinned ? GlyphKind.Unpin : GlyphKind.Pin));
+        if (row.CanOpen
+            && (row.Card?.GameId ?? row.NavigationId) is { Length: > 0 } gameId
+            && TopLevel.GetTopLevel(target) is IGameMenuHost menuHost)
+        {
+            foreach (var entry in menuHost.GameMenuEntries(gameId))
+                menu.Items.Add(Item(entry.Label, entry.Open, entry.Icon));
+        }
         menu.Items.Add(new Separator());
         var items = menu.Items;
         if (Model.Collections.Count > 4)

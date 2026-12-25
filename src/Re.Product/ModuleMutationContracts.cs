@@ -64,6 +64,7 @@ public interface IModuleMutationSource
     Task<ModuleInstallExecution> InstallAsync(
         ModuleInstallRequest request,
         ModuleInstallObservation observation,
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<bool>> confirmAccess,
         CancellationToken ct = default);
 }
 

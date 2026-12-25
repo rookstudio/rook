@@ -8,6 +8,10 @@ namespace Re.Platform.Local.Sandbox;
 /// service calls over the same framed channel; null keeps the channel one-way.</summary>
 internal sealed record SandboxModuleDispatchRequest(string ModuleId, string Operation)
 {
+    // Host-only dispatch policy, never supplied by a guest frame.
+    internal int StagedResponseBytes { get; init; }
+    internal bool WaitForSession { get; init; }
+
     internal Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>>? HostCalls
     {
         get;

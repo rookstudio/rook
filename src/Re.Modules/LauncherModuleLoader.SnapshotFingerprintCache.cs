@@ -60,6 +60,9 @@ public static partial class LauncherModuleLoader
         string cacheRoot,
         List<string> errors)
     {
+        // No generation can match on first install. Hash once, after source admission.
+        if (!Directory.Exists(Path.Combine(cacheRoot, manifest.Id)))
+            return null;
         var metadataSignature = ComputeSnapshotMetadataSignature(manifest.Directory);
         if (metadataSignature is not null
             && TryReadSnapshotFingerprintCache(

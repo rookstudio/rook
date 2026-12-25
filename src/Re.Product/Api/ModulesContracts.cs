@@ -44,7 +44,21 @@ public sealed record ModuleInfo(
 {
     /// <summary>Optional verified view for explicit Desktop review, never an execution grant.</summary>
     public DesktopViewOffer? DesktopView { get; init; }
+
+    /// <summary>Local package controls. Absent for bundled, ambiguous or unmanaged modules.</summary>
+    public ModuleMaintenance? Maintenance { get; init; }
 }
+
+/// <summary>Installed relationships, independent of registry availability and paging. Disabled
+/// dependents still need the package on disk but do not prevent pausing it.</summary>
+public sealed record ModuleMaintenance(
+    bool Disabled,
+    bool Active,
+    IReadOnlyList<string> Requires,
+    IReadOnlyList<string> RequiredBy,
+    IReadOnlyList<string> ActiveDependents,
+    IReadOnlyList<string> UnavailableRequirements,
+    string? RollbackVersion);
 
 /// <summary>A signed companion entry and the complete set of managed desktop files covered
 /// by the review. File names are package-relative; values are lowercase SHA-256 digests.</summary>
@@ -144,6 +158,9 @@ public sealed record ModuleOffer(
     }
 
     private readonly IReadOnlyList<string> _triggers = [];
+
+    /// <summary>Signed versions for this platform and host, newest first. Admission is rechecked at apply.</summary>
+    public IReadOnlyList<string> Versions { get; init; } = [];
 }
 
 /// <summary>One child registry behind the signed root index.</summary>
@@ -280,6 +297,23 @@ public static class ModuleErrorCodes
     public const string UnsandboxedConfirmRequired = "module.unsandboxed.confirm-required";
 }
 
+/// <summary>Distinct consent scopes for changes to a profile's module packages.</summary>
+public enum ModulePackageAction
+{
+    /// <summary>Install or upgrade from the signed registry. Never downgrade.</summary>
+    Install,
+    /// <summary>Explicitly select an exact registry version for an installed module.</summary>
+    SwitchVersion,
+    /// <summary>Load an installed module using normal admission and prompt checks.</summary>
+    Enable,
+    /// <summary>Stop loading this module without deleting it.</summary>
+    Disable,
+    /// <summary>Delete the package and retained copies, not game or profile data.</summary>
+    Remove,
+    /// <summary>Restore the retained package after verifying it again.</summary>
+    Rollback,
+}
+
 /// <summary>Typed request to install one module from the configured signed registry. Only the
 /// catalog identity, exact version or range are accepted; local paths and arbitrary URLs are not
 /// part of this contract.</summary>
@@ -290,7 +324,11 @@ public static class ModuleErrorCodes
 public sealed record ModuleInstallRequest(
     string ModuleId,
     string? Version = null,
-    string? Range = null);
+    string? Range = null)
+{
+    /// <summary>Changing the action invalidates any consent for a previous plan.</summary>
+    public ModulePackageAction Action { get; init; }
+}
 
 /// <summary>Read-only preflight of one typed module install. The host resolves the signed
 /// registry offer, refreshes a missing or stale official-addon inventory when needed and reports
@@ -309,7 +347,11 @@ public sealed record ModuleInstallPlanView(
     bool AlreadyInstalled,
     string? InstalledVersion,
     IReadOnlyList<string> Warnings)
-    : EffectPlanView(PlanId, PlanHash, CanApply, Effects, RequiredGrants, Diagnostics);
+    : EffectPlanView(PlanId, PlanHash, CanApply, Effects, RequiredGrants, Diagnostics)
+{
+    /// <summary>Action the host resolved and bound to this plan.</summary>
+    public ModulePackageAction Action { get; init; }
+}
 
 /// <summary>Typed terminal outcome of a planned module install. It is truthful about durable
 /// state and activation: <see cref="Installed"/> and <see cref="Changed"/> describe committed
@@ -327,7 +369,11 @@ public sealed record ModuleInstallOutcome(
     bool OfficialAddon,
     string CatalogGeneration,
     IReadOnlyList<ApiDiagnostic> ReloadDiagnostics,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    /// <summary>Action that produced this outcome, including on post-commit failure.</summary>
+    public ModulePackageAction Action { get; init; }
+}
 
 /// <summary>Read-only preflight of an unsandboxed execution grant or revocation. The plan binds
 /// the exact module identity, digests, signer evidence, host platform, profile scope, current

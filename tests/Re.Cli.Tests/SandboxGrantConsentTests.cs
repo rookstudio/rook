@@ -186,6 +186,42 @@ public sealed class SandboxGrantConsentTests
     }
 
     [Fact]
+    public void OperationApprovalIsExplicitAndBoundToTheReviewedPackage()
+    {
+        var root = Directory.CreateTempSubdirectory("rook-grant-consent-").FullName;
+        try
+        {
+            var paths = ProductPaths.FromProfileRoot(root);
+            var grants = Parse("""{"schemaVersion":1,"state":[{"name":"data","maxBytes":1024}]}""");
+            var storage = Path.Combine(root, "data");
+            var decisions = new Queue<bool>([false, true]);
+            var interactive = new PromptSandboxGrantConsent(paths, null, (module, lines) =>
+            {
+                module.Id.Should().Be(Manifest.Id);
+                lines.Should().Contain(line => line.Contains(storage, StringComparison.Ordinal));
+                return Task.FromResult(decisions.Dequeue());
+            });
+            void Load(PromptSandboxGrantConsent gate, string snapshot) => gate.EnsureApproved(
+                Manifest, Path.Combine(root, "snapshots", snapshot), grants,
+                new Dictionary<string, string>(), new Dictionary<string, string> { ["data"] = storage });
+
+            var quiet = new PromptSandboxGrantConsent(paths, null);
+            FluentActions.Invoking(() => Load(interactive, "a")).Should().Throw<GuestModuleFailure>()
+                .Where(e => e.Code == "sandbox.grant-denied");
+            FluentActions.Invoking(() => Load(quiet, "a")).Should().Throw<GuestModuleFailure>()
+                .Where(e => e.Code == "sandbox.grant-consent-required");
+            Load(interactive, "a");
+            Load(quiet, "a");
+            FluentActions.Invoking(() => Load(quiet, "b")).Should().Throw<GuestModuleFailure>()
+                .Where(e => e.Code == "sandbox.grant-consent-required");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void NonInteractiveHostFailsClosedWithoutApproval()
     {
         var root = Directory.CreateTempSubdirectory("rook-grant-consent-").FullName;

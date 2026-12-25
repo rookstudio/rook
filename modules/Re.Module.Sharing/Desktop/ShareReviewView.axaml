@@ -1,0 +1,96 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:Respect.Avalonia.UI" xmlns:local="using:Re.Module.Sharing.Desktop"
+             x:Class="Re.Module.Sharing.Desktop.ShareReviewView" x:ClassModifier="internal"
+             x:DataType="local:ShareReviewViewModel" x:CompileBindings="True">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Re.Module.Sharing.Desktop/SharingArt.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <DataTemplate x:Key="ReviewLine" x:DataType="x:String">
+        <TextBlock Text="{Binding}" TextWrapping="Wrap" LineHeight="20" Margin="0,3" />
+      </DataTemplate>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <Border Classes="card" MaxWidth="820" CornerRadius="18" Padding="24,22">
+    <Grid RowDefinitions="*,Auto">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="16" Margin="0,0,6,18">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="15">
+            <ContentControl Theme="{StaticResource ProfileStack}" Width="56" Height="56" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Name}" Classes="heading" TextWrapping="Wrap" />
+              <WrapPanel ItemSpacing="12" LineSpacing="5">
+                <TextBlock Text="{Binding GameName}" Classes="muted" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding RevisionText}" Classes="muted" />
+                <TextBlock Text="{Binding SizeText}" Classes="muted" TextWrapping="Wrap" />
+              </WrapPanel>
+            </StackPanel>
+          </Grid>
+          <TextBlock Text="{Binding Description}" IsVisible="{Binding HasDescription}" Classes="explanation" />
+          <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" LineHeight="21" IsVisible="{Binding !IsBlocked}" />
+          <StackPanel IsVisible="{Binding IsBlocked}" Spacing="5">
+            <TextBlock Text="{Binding BlockedText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding BlockedDetail}" IsVisible="{Binding HasBlockedDetail}" Classes="explanation" />
+          </StackPanel>
+          <Border Classes="subtle" Padding="15,12" IsVisible="{Binding HasRequiredProviders}">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Required integrations" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding RequiredProvidersText}" TextWrapping="Wrap" />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="Manage these in Modules. Adding a profile won’t install them." />
+            </StackPanel>
+          </Border>
+          <Border Background="#16F4A247" Padding="15,12" CornerRadius="10" IsVisible="{Binding HasWarnings}">
+            <ItemsControl ItemsSource="{Binding Warnings}" ItemTemplate="{StaticResource ReviewLine}" />
+          </Border>
+          <StackPanel IsVisible="{Binding HasSources}" Spacing="3">
+            <TextBlock Text="Downloads from" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding Sources}" ItemTemplate="{StaticResource ReviewLine}" TextElement.Foreground="{DynamicResource RespectMutedTextBrush}" />
+          </StackPanel>
+          <ui:DetailCard HeaderLabel="Review changes" IsVisible="{Binding HasChanges}">
+            <ui:DetailCard.Header>
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <ui:Glyph Kind="List" Width="18" Height="18" />
+                <TextBlock Text="Profile contents" FontWeight="SemiBold" />
+              </StackPanel>
+            </ui:DetailCard.Header>
+            <ItemsControl ItemsSource="{Binding Changes}" ItemTemplate="{StaticResource ReviewLine}" />
+          </ui:DetailCard>
+          <CheckBox IsVisible="{Binding CanIncludeUserData}" IsChecked="{Binding IncludeUserData, Mode=TwoWay}" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="3">
+              <TextBlock Text="Include shared configuration files" FontWeight="SemiBold" />
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="This lets the profile write settings on this device." />
+            </StackPanel>
+          </CheckBox>
+          <Border Classes="subtle" Padding="14,9" IsVisible="{Binding CanFollow}">
+            <StackPanel Spacing="8">
+              <CheckBox IsChecked="{Binding Follow, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="3">
+                  <TextBlock Text="Follow this profile" FontWeight="SemiBold" />
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Check this location for new versions while Rook is running." />
+                </StackPanel>
+              </CheckBox>
+              <CheckBox IsVisible="{Binding Follow}" IsChecked="{Binding AutoApply, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="3">
+                  <TextBlock Text="Install updates automatically" FontWeight="SemiBold" />
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Only allow this for a publisher you trust. New download sources need your approval." />
+                </StackPanel>
+              </CheckBox>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+      <StackPanel Grid.Row="1" Spacing="12">
+      <TextBlock IsVisible="{Binding HasError}" Text="{Binding ErrorMessage}" Foreground="{DynamicResource RespectDangerBrush}" TextWrapping="Wrap" />
+      <TextBlock IsVisible="{Binding IsPending}" Text="{Binding PendingText}" Classes="muted" TextWrapping="Wrap" />
+      <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource RespectBorderBrush}" Padding="0,16,0,0">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+          <Button Classes="quiet" Content="Cancel" Command="{Binding CancelCommand}" />
+          <Button Content="Manage modules" IsVisible="{Binding ShowManageModules}" Command="{Binding OpenModulesCommand}" />
+          <Button Classes="primary" Content="Add profile" IsVisible="{Binding !IsBlocked}" IsEnabled="{Binding CanImport}" Command="{Binding ImportCommand}" />
+        </StackPanel>
+      </Border>
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

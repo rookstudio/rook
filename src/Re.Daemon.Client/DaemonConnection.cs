@@ -719,6 +719,33 @@ internal sealed class DaemonConnection : IAsyncDisposable
 
     private void EnsureCallSupported(DaemonCall call)
     {
+        if (call is ExchangeSurfaceCall or PlanSurfaceExchangeCall or SubmitSurfaceExchangeCall)
+        {
+            var exchangeRequest = call switch
+            {
+                ExchangeSurfaceCall exchange => exchange.Request,
+                PlanSurfaceExchangeCall plan => plan.Request,
+                _ => ((SubmitSurfaceExchangeCall)call).Request,
+            };
+            EnsureSurfaceFeature(
+                DaemonCapabilities.SurfaceExchange,
+                DaemonHandshake.SurfaceExchangeApiMinor,
+                "private surface exchange");
+            SurfaceExchangeRequestGuard.EnsureValid(exchangeRequest);
+            return;
+        }
+        if (call is PlanSurfaceFormCall or SubmitSurfaceFormCall)
+        {
+            var formRequest = call is PlanSurfaceFormCall formPlan
+                ? formPlan.Request
+                : ((SubmitSurfaceFormCall)call).Request;
+            EnsureSurfaceFeature(
+                DaemonCapabilities.SurfaceForm,
+                DaemonHandshake.SurfaceFormApiMinor,
+                "surface form submission");
+            SurfaceFormRequestGuard.EnsureValid(formRequest);
+            return;
+        }
         if (call is not (PlanSurfaceInstallCall or InstallSurfacePackageCall))
             return;
         var request = call is PlanSurfaceInstallCall planCall
@@ -782,7 +809,12 @@ internal sealed class DaemonConnection : IAsyncDisposable
         call is AcknowledgeResyncCall or StatusCall or StopCall or DrainCall or CancelDrainCall
             or ReloadCall
             ? 1024
-            : 16 * 1024;
+            : call is ExchangeSurfaceCall or PlanSurfaceExchangeCall
+                or SubmitSurfaceExchangeCall
+                ? 512 * 1024
+                : call is PlanSurfaceFormCall or SubmitSurfaceFormCall
+                    ? 48 * 1024
+                    : 16 * 1024;
 
     private static bool IsFinite(TimeSpan timeout) =>
         timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan;

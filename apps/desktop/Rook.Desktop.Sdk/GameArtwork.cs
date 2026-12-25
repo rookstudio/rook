@@ -30,6 +30,7 @@ public sealed class GameArtwork : Control
     private uint _seed;
     private int _version;
     private bool _attached;
+    private string? _gameKey;
 
     /// <summary>Corner radius in logical pixels.</summary>
     public double CornerRadius { get; set; } = 12;
@@ -84,14 +85,20 @@ public sealed class GameArtwork : Control
     private async void UpdateImage()
     {
         var version = ++_version;
-        _image?.Release();
-        _image = null;
-        _fallback = false;
-        _bitmap = null;
-        _initials = null;
-        InvalidateVisual();
-        if (!_attached || DataContext is not ILibraryGame game)
-            return;
+        var game = _attached ? DataContext as ILibraryGame : null;
+        // A resize or a new asset for this game must not leave a transparent
+        // frame. Never carry another game's image across virtualized cells.
+        if (game is null || game.Key != _gameKey)
+        {
+            _gameKey = game?.Key;
+            _image?.Release();
+            _image = null;
+            _fallback = false;
+            _bitmap = null;
+            _initials = null;
+            InvalidateVisual();
+        }
+        if (game is null) return;
         _seed = 2166136261;
         foreach (var c in game.Artwork?.FallbackSeed ?? game.Key)
             _seed = unchecked((_seed ^ c) * 16777619);
@@ -116,6 +123,8 @@ public sealed class GameArtwork : Control
         // A logo-only card may use its mark as a tile, never as a giant duplicate behind it.
         if (Slot == ArtworkSlot.Scene && (icon || cover?.Source == brand?.Logo?.Source)) cover = null;
         var width = DecodeWidth > 0 ? DecodeWidth : Width switch { <= 64 => 128, <= 128 => 256, _ => 640 };
+        ArtworkCache.Entry? replacement = null;
+        ArtworkCache.Decoded? decoded = null;
         while (true)
         {
             if (art is { Source.Length: > 0 } && Path.IsPathFullyQualified(art.Source))
@@ -124,8 +133,8 @@ public sealed class GameArtwork : Control
                 var bitmap = await image.Image.ConfigureAwait(true);
                 if (version == _version && bitmap is not null)
                 {
-                    _image = image;
-                    _bitmap = bitmap;
+                    replacement = image;
+                    decoded = bitmap;
                     break;
                 }
                 image.Release();
@@ -140,6 +149,10 @@ public sealed class GameArtwork : Control
             if (alternate is null || alternate.Source == art?.Source) break;
             art = alternate;
         }
+        _image?.Release();
+        _image = replacement;
+        _bitmap = decoded;
+        _initials = null;
         _fallback = _bitmap is null && !wordmark;
         if (_fallback && (Slot == ArtworkSlot.Cover || Slot == ArtworkSlot.Tile && !compose))
         {

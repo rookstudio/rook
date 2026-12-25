@@ -203,7 +203,9 @@ internal sealed class TestDaemon : IDaemonTransport, IAsyncDisposable
         | DaemonCapabilities.Diagnostics
         | DaemonCapabilities.Surfaces
         | DaemonCapabilities.SurfaceInstall
-        | DaemonCapabilities.SurfaceRemove;
+        | DaemonCapabilities.SurfaceRemove
+        | DaemonCapabilities.SurfaceForm
+        | DaemonCapabilities.SurfaceExchange;
 
     internal int MaxInFlightCalls { get; set; } = DaemonLimits.MaxConcurrentCallsPerConnection;
 

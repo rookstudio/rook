@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Re.Product;
 using Respect.Avalonia.UI;
 using Rook.Desktop.App.Composition;
@@ -20,6 +21,8 @@ public partial class MainWindow
     private PresentationModule? _presentationModule;
     private PresentationView? _presentationPage;
     private ShellRouteViews _routeViews = null!;
+    private bool _reviewActive;
+    private IInputElement? _reviewReturnFocus;
     internal PresentationView PresentationPage => _presentationPage!;
     internal ShellLayout LayoutEditor => _layout!;
 
@@ -28,6 +31,7 @@ public partial class MainWindow
         Presentations.DataContext = null;
         _routeViews = new ShellRouteViews(Routes);
         DataContextChanged += (_, _) => AttachLayout();
+        ActualThemeVariantChanged += (_, _) => ApplyPalette();
         Closed += (_, _) => DetachLayout();
     }
 
@@ -35,14 +39,19 @@ public partial class MainWindow
     {
         DetachLayout();
         if (DataContext is not ShellWindowViewModel model) return;
+        ApplyPalette();
+        ApplyIcons(model);
         _routeViews.Attach(model);
-        _layout = new ShellLayout(model, Destinations, AppTools, GameTools, Presentations);
+        _layout = new ShellLayout(model, Destinations, AppTools, GameTools, Presentations,
+            GameTabBar, GameTabs, GameTabHost, GameWorkspacePage);
         _presentationModule = new PresentationModule(model);
         AttachPresentation(_presentationModule.Page);
         LibraryPage.Navigation = model;
         LayoutEditor.Install(_presentationModule,
             new PlacementModule("library", LibraryView.Mounts, LibraryPage, "LibraryLink"), new ToolsModule());
         model.PropertyChanged += UpdateLayoutParts;
+        model.LayoutChanged += RefreshLayout;
+        SyncReviewFocus(model);
         _presentationModule.Activate(model.IsPlayActive);
         if (_beforeCouch.HasValue && !_presentationModule.Page.IsVisible
             && !(Routes.IsVisible && GamePage.IsVisible))
@@ -60,7 +69,10 @@ public partial class MainWindow
         LibraryPage.Navigation = null;
         if (_layout is null) return;
         _layout.Shell.PropertyChanged -= UpdateLayoutParts;
+        _layout.Shell.LayoutChanged -= RefreshLayout;
         _layout = null;
+        _reviewActive = false;
+        _reviewReturnFocus = null;
         _menu?.Close();
         DetachPresentation();
         _presentationModule = null;
@@ -95,16 +107,63 @@ public partial class MainWindow
     private void FocusPresentationRail() =>
         _presentationModule?.Link.Focus(NavigationMethod.Directional);
 
-    private void UpdateLayoutParts(object? sender, PropertyChangedEventArgs e)
+    private void RefreshLayout()
     {
-        _routeViews.Refresh(_layout?.Shell);
-        if (e.PropertyName is nameof(ShellWindowViewModel.IsPlayActive) or null or "")
-            _presentationModule?.Activate(sender is ShellWindowViewModel model && model.IsPlayActive);
-        if (e.PropertyName is nameof(ShellWindowViewModel.SurfaceScreens) or null or "")
-            LayoutEditor.Refresh();
+        _routeViews.Refresh(LayoutEditor.Shell);
+        LayoutEditor.Refresh();
     }
 
-    private void AddOverflow(ContextMenu menu)
+    private void UpdateLayoutParts(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ShellWindowViewModel.SelectedAccent) or null or "")
+            ApplyPalette();
+        if (e.PropertyName is nameof(ShellWindowViewModel.SelectedGlyphStyle) or nameof(ShellWindowViewModel.AnimateGlyphs) or null or ""
+            && sender is ShellWindowViewModel appearance)
+            ApplyIcons(appearance);
+        if (e.PropertyName is nameof(ShellWindowViewModel.IsPlayActive) or null or "")
+            _presentationModule?.Activate(sender is ShellWindowViewModel model && model.IsPlayActive);
+        if (e.PropertyName is nameof(ShellWindowViewModel.HasReview) or null or "")
+            SyncReviewFocus(sender as ShellWindowViewModel);
+    }
+
+    private void SyncReviewFocus(ShellWindowViewModel? model)
+    {
+        var active = model?.HasReview == true;
+        if (active == _reviewActive)
+            return;
+        if (active)
+        {
+            _reviewActive = true;
+            _reviewReturnFocus = this.FocusManager?.GetFocusedElement();
+            Dispatcher.UIThread.Post(FocusReviewHost, DispatcherPriority.Loaded);
+            return;
+        }
+        _reviewActive = false;
+        var returnFocus = _reviewReturnFocus;
+        _reviewReturnFocus = null;
+        if (returnFocus is Control control)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (control.IsEffectivelyVisible && control.IsEffectivelyEnabled)
+                    control.Focus(AutomaticFocusMethod);
+            }, DispatcherPriority.Loaded);
+        }
+    }
+
+    private void FocusReviewHost()
+    {
+        if (!_reviewActive || DataContext is not ShellWindowViewModel model || !model.HasReview)
+            return;
+        var target = (model.ReviewContent as WorkspaceDialog)?.InitialFocus
+            ?? ReviewHost.GetVisualDescendants().OfType<Control>()
+            .FirstOrDefault(control => control.Focusable
+                && control.IsEffectivelyVisible
+                && control.IsEffectivelyEnabled);
+        (target ?? ReviewHost).Focus(AutomaticFocusMethod);
+    }
+
+    private void AddOverflow(ContextMenu menu, Button anchor)
     {
         if (LayoutEditor.Overflow.Count == 0) return;
         menu.Items.Add(new Separator());
@@ -112,10 +171,30 @@ public partial class MainWindow
         {
             var button = (Button)part.Control;
             var icon = (Glyph)button.Content!;
+            if (button.Tag is SurfaceItem statusItem)
+            {
+                var status = DesktopMenu.Item(part.Title, () =>
+                    Dispatcher.UIThread.Post(() => StatusFlyout.Show(anchor, AppTools, statusItem, part.Title)),
+                    icon.Kind);
+                ((Glyph)status.Icon!).Artwork = icon.Artwork;
+                menu.Items.Add(status);
+                continue;
+            }
             var item = DesktopMenu.Item(part.Title, button.Command!, icon.Kind);
             ((Glyph)item.Icon!).Artwork = icon.Artwork;
             menu.Items.Add(item);
         }
+    }
+
+    IReadOnlyList<GameMenuEntry> IGameMenuHost.GameMenuEntries(string gameId) =>
+        _layout?.GameMenuEntries(gameId) ?? [];
+
+    private void CustomizeFromAppearance(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (AppTools.Children.OfType<Button>().FirstOrDefault(b => b.Classes.Contains("palette")) is not { } button)
+            return;
+        button.Flyout?.Hide();
+        ShowLayoutEditor(button);
     }
 
     private void ShowLayoutEditor(Button anchor)
@@ -145,6 +224,8 @@ public partial class MainWindow
                 AddArea(SurfaceSlots.Sidebar, "SIDEBAR");
                 AddArea(SurfaceSlots.AppBar, "APP BAR");
                 AddArea(SurfaceSlots.Game, "GAME WORKSPACE");
+                AddArea(SurfaceSlots.GameTab, "GAME TABS");
+                AddArea(SurfaceSlots.GameMenu, "GAME MENUS");
             }
             void AddArea(string area, string title)
             {

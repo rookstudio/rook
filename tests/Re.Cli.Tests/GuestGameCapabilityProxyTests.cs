@@ -69,6 +69,82 @@ public sealed class GuestGameCapabilityProxyTests
     }
 
     [Fact]
+    public void RegisteredGameShapes_MapToExactProxyTypesWithoutExtraCapabilities()
+    {
+        var dispatcher = new ScriptedGuestDispatcher(_ =>
+            throw new InvalidOperationException("Shape registration must not dispatch."));
+        var session = CreateSession(dispatcher);
+        static GuestGameSummary Summary(string id, params string[] capabilities)
+        {
+            var set = capabilities.ToHashSet(StringComparer.Ordinal);
+            return new GuestGameSummary(id, id + " Game")
+            {
+                Capabilities = capabilities,
+                ExternalStores = set.Contains(GuestCapabilityNames.ExternalStore) ? ["steam"] : [],
+                ContentEdit = set.Contains(GuestCapabilityNames.ContentEdit)
+                    ? new ContentEditView(Enabled: true, Order: true, Sort: false)
+                    : null,
+                ConflictKinds = set.Contains(GuestCapabilityNames.ContentConflict)
+                    ? [new ContentConflictAlias("cycle", ContentSortConflictKinds.Cycle)]
+                    : null,
+            };
+        }
+
+        var drg = Summary(
+            "eco:drg-shape",
+            GuestCapabilityNames.Backup,
+            GuestCapabilityNames.Content,
+            GuestCapabilityNames.ContentApply,
+            GuestCapabilityNames.ContentConflict,
+            GuestCapabilityNames.ContentDeployment,
+            GuestCapabilityNames.ContentDeploymentIngest,
+            GuestCapabilityNames.ContentEdit,
+            GuestCapabilityNames.ContentUpdate,
+            GuestCapabilityNames.ExternalStore,
+            GuestCapabilityNames.TargetLifecycle,
+            GuestCapabilityNames.TargetSwitch);
+        var minecraft = Summary(
+            "eco:minecraft-shape",
+            GuestCapabilityNames.Backup,
+            GuestCapabilityNames.Content,
+            GuestCapabilityNames.ContentApply,
+            GuestCapabilityNames.ContentConflict,
+            GuestCapabilityNames.ContentDeployment,
+            GuestCapabilityNames.ContentDeploymentIngest,
+            GuestCapabilityNames.ContentEdit,
+            GuestCapabilityNames.ContentInstaller,
+            GuestCapabilityNames.ContentPack,
+            GuestCapabilityNames.ContentUpdate,
+            GuestCapabilityNames.Capture,
+            GuestCapabilityNames.Diagnostics,
+            GuestCapabilityNames.Save,
+            GuestCapabilityNames.TargetLifecycle,
+            GuestCapabilityNames.TargetSwitch,
+            GuestCapabilityNames.GameVersions);
+
+        var games = RegisterProxies(session, drg, minecraft);
+        var drgGame = games.Should().ContainSingle(game => game.Id == drg.Id).Subject;
+        var minecraftGame = games.Should().ContainSingle(game => game.Id == minecraft.Id).Subject;
+
+        drgGame.Should().BeOfType<GuestGameStatusProxyEBGAIKWPQXY>();
+        drgGame.Should().NotBeAssignableTo<IGameUpdate>();
+        drgGame.Should().NotBeAssignableTo<IGameVerify>();
+        drgGame.Should().NotBeAssignableTo<IDiagnostics>();
+        drgGame.Should().NotBeAssignableTo<ICaptureSource>();
+        drgGame.Should().NotBeAssignableTo<ISaveGame>();
+        drgGame.Should().NotBeAssignableTo<IContentInstaller>();
+        drgGame.Should().NotBeAssignableTo<IContentPackLifecycle>();
+        drgGame.Should().NotBeAssignableTo<IGameVersions>();
+
+        minecraftGame.Should().BeOfType<GuestGameStatusProxyDCBSGAIKWPQNLXYZ>();
+        minecraftGame.Should().NotBeAssignableTo<IGameUpdate>();
+        minecraftGame.Should().NotBeAssignableTo<IGameVerify>();
+        minecraftGame.Should().NotBeAssignableTo<IExternalStoreGame>();
+
+        dispatcher.DispatchCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task HoyoCapableGuestGame_ExposesAllFiveCapabilitiesAndMetadata()
     {
         var dispatcher = new ScriptedGuestDispatcher(_ =>

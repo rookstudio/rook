@@ -44,7 +44,15 @@ public sealed class ModuleActionsViewModel
         return new PlannedActionViewModel<ModuleInstallPlanView, ModuleInstallOutcome>(
             _consent,
             _board,
-            ct => _api.PlanModuleInstallAsync(request, ct),
+            async ct =>
+            {
+                var plan = await _api.PlanModuleInstallAsync(request, ct).ConfigureAwait(false);
+                // Older hosts ignore unknown request fields and would plan an install instead.
+                if (plan.Action != request.Action)
+                    throw new ApiException(new ApiError(ApiErrorCodes.CapabilityUnavailable,
+                        "Update the Rook host before changing this package."));
+                return plan;
+            },
             (_, grant, key, ct) => _api.InstallModuleAsync(request, grant, key, ct));
     }
 

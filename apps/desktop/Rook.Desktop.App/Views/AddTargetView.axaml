@@ -1,0 +1,101 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:Respect.Avalonia.UI" xmlns:sdk="using:Rook.Desktop.Sdk" xmlns:vm="using:Rook.Desktop.App.ViewModels" xmlns:views="using:Rook.Desktop.App.Views"
+             x:Class="Rook.Desktop.App.Views.AddTargetView" x:ClassModifier="internal" x:DataType="vm:GameWorkspaceScreenViewModel" x:CompileBindings="True" KeyDown="HandleKey">
+  <UserControl.Styles>
+    <Style Selector="Button.source">
+      <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="CornerRadius" Value="10" /><Setter Property="Padding" Value="12,11" />
+    </Style>
+    <Style Selector="Button.source.current /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource RespectAccentTintBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.label"><Setter Property="FontSize" Value="13" /><Setter Property="FontWeight" Value="Medium" /></Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*" ColumnDefinitions="Auto,*">
+    <Grid x:Name="Heading" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="0,0,0,16">
+      <Button x:Name="Return" Classes="quiet icon" Click="Back" ToolTip.Tip="Back · Esc"><ui:Glyph Kind="Back" /></Button>
+      <TextBlock Grid.Column="1" Text="{Binding CreateLabel}" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CreateLabel}" />
+      <ComboBox Grid.Column="2" x:Name="CompactSources" IsVisible="False" MinWidth="156" SelectionChanged="SelectCompact" />
+    </Grid>
+      <Border Grid.Row="1" x:Name="Rail" Width="212" BorderBrush="{DynamicResource RespectBorderBrush}" BorderThickness="0,0,1,0" Padding="0,0,18,0" Margin="0,0,30,0">
+        <ScrollViewer><StackPanel x:Name="Sources" Spacing="5" /></ScrollViewer>
+      </Border>
+      <Grid x:Name="Body" Grid.Column="1" Grid.RowSpan="2" RowDefinitions="*,Auto" RowSpacing="12">
+        <Panel x:Name="Editor">
+          <ScrollViewer x:Name="FormScroll" HorizontalScrollBarVisibility="Disabled">
+            <Border Classes="sheet" Padding="22" HorizontalAlignment="Left" MaxWidth="720"
+                    Width="{Binding #FormScroll.Bounds.Width}" VerticalAlignment="Top">
+            <StackPanel Spacing="18">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <views:InstanceEmblem Emblem="{Binding Emblem}" Width="48" Height="48" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                  <TextBlock x:Name="Title" FontWeight="SemiBold" FontSize="19" TextTrimming="CharacterEllipsis" />
+                  <TextBlock x:Name="Description" Classes="muted" TextWrapping="Wrap" LineHeight="20" />
+                </StackPanel>
+              </Grid>
+              <Border Height="1" Background="{DynamicResource RespectBorderBrush}" />
+              <Border x:Name="Drop" Classes="sheet" Padding="18" DragDrop.AllowDrop="True" IsVisible="False">
+                <StackPanel Spacing="12">
+                  <StackPanel Orientation="Horizontal" Spacing="10"><ui:Glyph Kind="Folder" Width="20" Height="20" /><TextBlock Text="Drop an archive here" FontWeight="SemiBold" /></StackPanel>
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox x:Name="Archive" PlaceholderText="Local archive path" TextChanged="ArchiveChanged" />
+                    <Button Grid.Column="1" Click="PickFile" Content="Browse…" />
+                  </Grid>
+                  <TextBlock x:Name="Formats" Classes="detail" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+              <StackPanel Spacing="7">
+                <TextBlock Classes="label" Text="Name" />
+                <TextBox x:Name="TargetName" TextChanged="Check" />
+              </StackPanel>
+              <StackPanel x:Name="Fields" Spacing="16" />
+              <Border Height="1" Background="{DynamicResource RespectBorderBrush}" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                <TextBlock x:Name="Hint" Classes="detail" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Button Grid.Column="1" x:Name="Submit" Classes="primary" Click="SubmitForm" Padding="20,11" />
+              </Grid>
+            </StackPanel>
+            </Border>
+          </ScrollViewer>
+          <Grid x:Name="Catalog" RowDefinitions="Auto,Auto,*" RowSpacing="12" IsVisible="False">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" x:Name="SearchBar">
+              <TextBox x:Name="Query" Classes="search" />
+              <TextBox x:Name="Version" Grid.Column="1" Width="134" PlaceholderText="Game version" ToolTip.Tip="Optional game version" />
+              <Button Grid.Column="2" Classes="primary" Click="Search" Content="Search" />
+            </Grid>
+            <TextBlock Grid.Row="1" x:Name="ResultLabel" Classes="detail" TextWrapping="Wrap" />
+            <ListBox Grid.Row="2" x:Name="Results" BorderThickness="0" Background="Transparent" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Margin" Value="0,3" /></Style>
+              </ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="sdk:DesktopTargetHit">
+                  <Button Classes="quiet" Click="ChooseProject" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,12" CornerRadius="12">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+                      <views:InstanceEmblem Emblem="{Binding $parent[views:AddTargetView].DataContext.Emblem}" Width="44" Height="44" VerticalAlignment="Center" />
+                      <StackPanel Grid.Column="1" Spacing="5">
+                        <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Summary}" Classes="muted" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="detail" Text="{Binding Downloads, StringFormat='{}{0:N0} downloads'}" />
+                      </StackPanel>
+                      <ui:Glyph Grid.Column="2" Kind="ChevronRight" Width="17" Height="17" VerticalAlignment="Center" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+          <StackPanel x:Name="Transfer" IsVisible="False" VerticalAlignment="Center" Spacing="14" MaxWidth="420" Margin="16">
+            <ui:Glyph Kind="Folder" Width="34" Height="34" HorizontalAlignment="Center" />
+            <TextBlock x:Name="TransferTitle" TextWrapping="Wrap" TextAlignment="Center" FontWeight="SemiBold" FontSize="20" />
+            <ProgressBar IsIndeterminate="{Binding #Transfer.IsVisible}" Height="4" />
+            <TextBlock Classes="muted" Text="Preparing the game and its files. The first installation can take several minutes."
+                       TextWrapping="Wrap" TextAlignment="Center" LineHeight="21" />
+          </StackPanel>
+        </Panel>
+        <TextBlock Grid.Row="1" x:Name="Status" IsVisible="False" TextWrapping="Wrap" Classes="muted" />
+      </Grid>
+  </Grid>
+</UserControl>

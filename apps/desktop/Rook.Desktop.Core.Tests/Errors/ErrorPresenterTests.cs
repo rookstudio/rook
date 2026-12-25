@@ -13,6 +13,16 @@ namespace Rook.Desktop.Core.Tests.Errors;
 
 public sealed class ErrorPresenterTests
 {
+    [Fact]
+    public void Registry_failure_explains_why_retry_alone_cannot_load_the_catalog()
+    {
+        var error = new ApiError(ModuleErrorCodes.RegistryUnavailable, "Registry unavailable",
+            new Dictionary<string, string> { ["reason"] = "Index requires a newer host." });
+        var presented = ErrorPresenter.Present(error);
+        presented.Hint.Should().Be("Index requires a newer host.");
+        presented.SuggestedActions.Should().ContainSingle();
+    }
+
     [Theory]
     [InlineData(DaemonErrorCodes.Unavailable, new[] { PresentedActionKinds.Retry, PresentedActionKinds.StartDaemon })]
     [InlineData(DaemonErrorCodes.ProtocolMismatch, new[] { PresentedActionKinds.RestartDaemon, PresentedActionKinds.OpenStatus })]

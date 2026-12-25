@@ -64,26 +64,68 @@ public sealed class GameActionsViewModel
                 ct));
     }
 
-    /// <summary>Creates a single-step target creation action with a write consent requirement.</summary>
+    /// <summary>Creates a single-step target creation action with a write consent requirement.
+    /// Supplying an exact selected archive path creates an import action with no custom options;
+    /// <paramref name="allowDownload"/> additionally requires and grants the network effect, which
+    /// the host honors only when the game's declared import format supports downloads.</summary>
     public SingleStepOperationActionViewModel<GameTarget> CreateTargetCreate(
         string gameId,
         string name,
         GameTargetKind kind = GameTargetKind.Profile,
-        IReadOnlyDictionary<string, string>? options = null)
+        IReadOnlyDictionary<string, string>? options = null,
+        string? importPath = null,
+        bool allowDownload = false,
+        GameTargetSource? source = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        var capturedOptions = options is null
+        if (importPath is not null)
+        {
+            ValidateImportPath(importPath);
+            if (options is { Count: > 0 })
+            {
+                throw new ArgumentException(
+                    "Archive import does not accept custom creation options.",
+                    nameof(options));
+            }
+        }
+        else if (allowDownload)
+        {
+            throw new ArgumentException(
+                "Download consent requires a local archive import path.",
+                nameof(allowDownload));
+        }
+        var capturedOptions = importPath is not null || options is null
             ? null
             : new Dictionary<string, string>(options, StringComparer.Ordinal);
+        EffectKind[] requiredGrants = allowDownload
+            ? [EffectKind.Write, EffectKind.Network]
+            : [EffectKind.Write];
         return new SingleStepOperationActionViewModel<GameTarget>(
             _board,
-            [EffectKind.Write],
+            requiredGrants,
             hostEnforcesConsent: true,
             (grant, key, ct) => _api.CreateTargetAsync(
-                new GameTargetCreateCommand(gameId, name, kind, capturedOptions, grant),
+                new GameTargetCreateCommand(gameId, name, kind, capturedOptions, grant)
+                {
+                    ImportPath = importPath,
+                    Source = source,
+                },
                 key,
                 ct));
+    }
+
+    private static void ValidateImportPath(string importPath)
+    {
+        if (string.IsNullOrWhiteSpace(importPath)
+            || importPath.Length > 4096
+            || importPath.Any(char.IsControl)
+            || !Path.IsPathFullyQualified(importPath))
+        {
+            throw new ArgumentException(
+                "The selected archive path must be an exact absolute local file path.",
+                nameof(importPath));
+        }
     }
 
     /// <summary>Creates a single-step target deletion action with a delete consent requirement.</summary>

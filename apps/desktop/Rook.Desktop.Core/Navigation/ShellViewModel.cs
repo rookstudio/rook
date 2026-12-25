@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.Globalization;
 using Re.Product;
 using Re.Product.Api;
+using Re.Vocab.Core;
 using Rook.Desktop.Core.Actions;
 using Rook.Desktop.Core.Common;
 using Rook.Desktop.Core.Consent;
@@ -26,6 +28,20 @@ public sealed record SurfacePackageReview(
     string Target,
     bool IsUpdate,
     bool IsRemove);
+
+/// <summary>One editable form field as shown in the reviewed change summary. The label and
+/// canonical value are display-only and never persisted or logged.</summary>
+public sealed record SurfaceFormFieldReview(string Name, string Label, string Value);
+
+/// <summary>One validated surface form request bound to the live item revision. The action owns
+/// read-only planning, shared consent and operation tracking; the changes summarise the exact
+/// canonical values the person is asked to confirm.</summary>
+public sealed record SurfaceFormReview(
+    PlannedActionViewModel<EffectPlanView, bool> Action,
+    string ItemTitle,
+    string Revision,
+    string Submit,
+    IReadOnlyList<SurfaceFormFieldReview> Changes);
 
 /// <summary>Toolkit-neutral shell composition: connection status, navigation, overview, selected
 /// game workspace, library, operation dock (including the global prompt queue), consent
@@ -410,6 +426,77 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         return true;
     }
 
+    /// <summary>Creates a plan-first surface form action only when <paramref name="surfaceId"/>
+    /// and <paramref name="itemId"/> resolve exactly one live editable form whose revision and
+    /// canonical editable values match <paramref name="request"/>. Planning and applying
+    /// revalidate the same live snapshot before calling the optional <see cref="ISurfaceFormApi"/>;
+    /// grants stay owned by <see cref="Consent"/> and progress by the shared
+    /// <see cref="Operations"/> board. Raw values are carried only to the reviewed change summary
+    /// and the host request; they are never logged or included in local refusals.</summary>
+    public bool TryCreateSurfaceForm(
+        string surfaceId,
+        string itemId,
+        SurfaceFormRequest request,
+        out SurfaceFormReview? review,
+        out ApiError? error)
+    {
+        review = null;
+        error = ValidateSurfaceFormSelection(
+            surfaceId,
+            itemId,
+            request,
+            out var item,
+            out _,
+            out var canonical,
+            out var changes);
+        if (error is not null || item is null || canonical is null || changes is null)
+            return false;
+        if (Session.Api is not ISurfaceFormApi formApi)
+        {
+            error = SurfaceFormUnavailable();
+            return false;
+        }
+        var captured = canonical;
+        var action = new PlannedActionViewModel<EffectPlanView, bool>(
+            _consent,
+            Operations,
+            ct =>
+            {
+                var invalid = ValidateSurfaceFormSelection(
+                    captured.SurfaceId,
+                    captured.ItemId,
+                    captured,
+                    out _,
+                    out _,
+                    out _,
+                    out _);
+                if (invalid is not null)
+                    throw new ApiException(invalid);
+                return formApi.PlanSurfaceFormAsync(captured, ct);
+            },
+            (plan, grant, key, ct) =>
+            {
+                var invalid = ValidateSurfaceFormSelection(
+                    captured.SurfaceId,
+                    captured.ItemId,
+                    captured,
+                    out _,
+                    out _,
+                    out _,
+                    out _);
+                if (invalid is not null)
+                    throw new ApiException(invalid);
+                return formApi.SubmitSurfaceFormAsync(captured, grant, key, ct);
+            });
+        review = new SurfaceFormReview(
+            action,
+            string.IsNullOrWhiteSpace(item.Title) ? itemId : item.Title.Trim(),
+            captured.Revision,
+            item.Form!.Submit!.Trim(),
+            changes);
+        return true;
+    }
+
     private sealed record SurfacePackageSelection(string Title, string Target, bool IsUpdate);
 
     private ApiError? ValidateSurfacePackageSelection(
@@ -588,6 +675,303 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             {
                 ["operation"] = remove ? "surface.remove" : "surface.install",
                 ["missingApi"] = nameof(ISurfaceInstallApi),
+            });
+
+    private ApiError? ValidateSurfaceFormSelection(
+        string surfaceId,
+        string itemId,
+        SurfaceFormRequest? request,
+        out SurfaceItem? item,
+        out SurfaceForm? form,
+        out SurfaceFormRequest? canonical,
+        out IReadOnlyList<SurfaceFormFieldReview>? changes)
+    {
+        item = null;
+        form = null;
+        canonical = null;
+        changes = null;
+        if (string.IsNullOrWhiteSpace(surfaceId)
+            || string.IsNullOrWhiteSpace(itemId)
+            || request is null)
+        {
+            return new ApiError(
+                ApiErrorCodes.ArgumentInvalid,
+                "A surface form request requires a surface id, an item id and values.");
+        }
+        if (request.Values is null)
+            return new ApiError(ApiErrorCodes.ArgumentInvalid, "The surface form values are required.");
+        var surface = FindSupportedSurface(Library.Surfaces, surfaceId);
+        if (surface is null)
+        {
+            return SurfaceFormRefused(
+                surfaceId,
+                itemId,
+                "surface.unavailable",
+                "The surface is no longer available; refresh before submitting the form.");
+        }
+        SurfaceItem? match = null;
+        var matches = 0;
+        foreach (var section in surface.Sections ?? [])
+        {
+            if (section?.Items is null)
+                continue;
+            foreach (var candidate in section.Items)
+            {
+                if (candidate is null || !string.Equals(candidate.Id, itemId, StringComparison.Ordinal))
+                    continue;
+                match = candidate;
+                matches++;
+            }
+        }
+        if (matches != 1 || match is null)
+        {
+            return new ApiError(
+                ApiErrorCodes.NotFound,
+                "The form item is no longer available; refresh before submitting the form.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["surfaceId"] = surfaceId,
+                    ["itemId"] = itemId,
+                });
+        }
+        if (!string.Equals(request.SurfaceId, surfaceId, StringComparison.Ordinal)
+            || !string.Equals(request.ItemId, itemId, StringComparison.Ordinal))
+        {
+            return SurfaceFormRefused(
+                surfaceId,
+                itemId,
+                "form.request-mismatch",
+                "The form request does not match the selected item.");
+        }
+        var liveForm = match.Form;
+        if (liveForm is null)
+        {
+            return SurfaceFormRefused(
+                surfaceId,
+                itemId,
+                "form.read-only",
+                "This item does not provide a form.");
+        }
+        if (string.IsNullOrWhiteSpace(liveForm.Submit))
+        {
+            return SurfaceFormRefused(
+                surfaceId,
+                itemId,
+                "form.read-only",
+                "This form is read-only and cannot be submitted.");
+        }
+        if (!IsFormRevision(request.Revision))
+        {
+            return SurfaceFormRefused(
+                surfaceId,
+                itemId,
+                "form.revision-invalid",
+                "The form revision is missing or invalid.");
+        }
+        if (!string.Equals(liveForm.Revision, request.Revision, StringComparison.Ordinal)
+            || !IsFormRevision(liveForm.Revision))
+        {
+            return SurfaceFormRefused(
+                surfaceId,
+                itemId,
+                "form.changed",
+                "The form changed after it was opened; refresh and review the current fields.");
+        }
+        if (liveForm.Fields is null || liveForm.Fields.Count > 32)
+        {
+            return SurfaceFormRefused(
+                surfaceId,
+                itemId,
+                "form.invalid",
+                "The form definition is invalid.");
+        }
+        var editable = new List<SettingField>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in liveForm.Fields)
+        {
+            if (field is null
+                || string.IsNullOrWhiteSpace(field.Name)
+                || field.Name.Length > 512
+                || field.Name.Any(char.IsControl)
+                || !names.Add(field.Name)
+                || string.IsNullOrWhiteSpace(field.Label)
+                || field.Label.Length > 512
+                || field.Label.Any(char.IsControl)
+                || !IsSupportedFieldType(field.Type)
+                || field.Type == "enum" && !ValidChoices(field.Choices))
+            {
+                return SurfaceFormRefused(
+                    surfaceId,
+                    itemId,
+                    "form.invalid",
+                    "The form definition is invalid.");
+            }
+            if (!field.ReadOnly)
+                editable.Add(field);
+        }
+        if (request.Values.Count != editable.Count)
+        {
+            return SurfaceFormRefused(
+                surfaceId,
+                itemId,
+                "form.values-mismatch",
+                "The form values must match the editable fields exactly.");
+        }
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var reviewed = new List<SurfaceFormFieldReview>(editable.Count);
+        var canonicalMatchesRequest = true;
+        foreach (var field in editable)
+        {
+            if (!request.Values.TryGetValue(field.Name, out var raw))
+            {
+                return SurfaceFormRefused(
+                    surfaceId,
+                    itemId,
+                    "form.values-mismatch",
+                    "The form values must match the editable fields exactly.");
+            }
+            if (!TryCanonicalFormValue(field, raw, out var value, out var reason))
+            {
+                return SurfaceFormRefused(
+                    surfaceId,
+                    itemId,
+                    "form.value-invalid",
+                    $"{field.Label} {reason}");
+            }
+            if (!string.Equals(raw, value, StringComparison.Ordinal))
+                canonicalMatchesRequest = false;
+            values[field.Name] = value;
+            reviewed.Add(new SurfaceFormFieldReview(field.Name, field.Label, value));
+        }
+        canonical = canonicalMatchesRequest
+            ? request
+            : new SurfaceFormRequest(surfaceId, itemId, liveForm.Revision!, values);
+        item = match;
+        form = liveForm;
+        changes = reviewed;
+        return null;
+    }
+
+    private static bool ValidChoices(IReadOnlyList<string>? choices) =>
+        choices is { Count: > 0 and <= 128 }
+        && choices.All(choice => IsSingleLineFormValue(choice, 512))
+        && choices.Distinct(StringComparer.Ordinal).Count() == choices.Count;
+
+    private static bool IsSupportedFieldType(string? type) =>
+        type is "string" or "int" or "bool" or "enum";
+
+    private static bool IsFormRevision(string? revision)
+    {
+        if (string.IsNullOrEmpty(revision) || revision.Length > 128)
+            return false;
+        foreach (var character in revision)
+        {
+            if (!char.IsAsciiLetterOrDigit(character)
+                && character is not ('.' or '_' or ':' or '-'))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool IsSingleLineFormValue(string? value, int maximumLength) =>
+        !string.IsNullOrWhiteSpace(value)
+        && value.Length <= maximumLength
+        && value.All(character => !char.IsControl(character));
+
+    private static bool TryCanonicalFormValue(
+        SettingField field,
+        string? raw,
+        out string value,
+        out string reason)
+    {
+        value = string.Empty;
+        switch (field.Type)
+        {
+            case "string":
+                if (!IsSingleLineFormValue(raw, 512))
+                {
+                    reason = "must be a non-empty single-line value of at most 512 characters.";
+                    return false;
+                }
+                value = raw!;
+                reason = string.Empty;
+                return true;
+            case "int":
+                if (raw is null
+                    || raw.Length == 0
+                    || raw.Length > 512
+                    || !int.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed))
+                {
+                    reason = "must be a whole number.";
+                    return false;
+                }
+                value = parsed.ToString(CultureInfo.InvariantCulture);
+                reason = string.Empty;
+                return true;
+            case "bool":
+                if (raw is "true" or "false")
+                {
+                    value = raw;
+                    reason = string.Empty;
+                    return true;
+                }
+                reason = "must be true or false.";
+                return false;
+            case "enum":
+                if (raw is null || field.Choices is null || !field.Choices.Contains(raw, StringComparer.Ordinal))
+                {
+                    reason = "must be one of the available choices.";
+                    return false;
+                }
+                value = raw;
+                reason = string.Empty;
+                return true;
+            default:
+                reason = "has an unsupported type.";
+                return false;
+        }
+    }
+
+    private static ModuleSurface? FindSupportedSurface(IReadOnlyList<ModuleSurface>? surfaces, string surfaceId)
+    {
+        if (surfaces is null)
+            return null;
+        foreach (var surface in surfaces)
+        {
+            if (SurfaceRouting.IsSupported(surface)
+                && string.Equals(surface!.Id, surfaceId, StringComparison.Ordinal))
+            {
+                return surface;
+            }
+        }
+        return null;
+    }
+
+    private static ApiError SurfaceFormRefused(
+        string surfaceId,
+        string itemId,
+        string reason,
+        string message) =>
+        new(
+            ApiErrorCodes.PlanNotApplicable,
+            message,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["surfaceId"] = surfaceId,
+                ["itemId"] = itemId,
+                ["reason"] = reason,
+            });
+
+    private static ApiError SurfaceFormUnavailable() =>
+        new(
+            ApiErrorCodes.CapabilityUnavailable,
+            "Surface forms are not provided by the connected host.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["operation"] = "surface.form",
+                ["missingApi"] = nameof(ISurfaceFormApi),
             });
 
     /// <summary>Navigates to the game workspace for a library row when it carries a known
@@ -1007,7 +1391,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             await GameWorkspace.SelectGameAsync(gameId, ct).ConfigureAwait(false);
     }
 
-    private async Task ActivateLibraryRouteAsync(bool force, CancellationToken ct)
+    private Task ActivateLibraryRouteAsync(bool force, CancellationToken ct) =>
+        Task.WhenAll(RefreshLibraryTriggersAsync(force, ct),
+            force ? Library.RefreshAsync(ct) : Library.EnsureLoadedAsync(ct));
+
+    private async Task RefreshLibraryTriggersAsync(bool force, CancellationToken ct)
     {
         try
         {
@@ -1021,10 +1409,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         }
         ct.ThrowIfCancellationRequested();
         Library.RefreshTriggers();
-        if (force)
-            await Library.RefreshAsync(ct).ConfigureAwait(false);
-        else
-            await Library.EnsureLoadedAsync(ct).ConfigureAwait(false);
     }
 
     private void OnNavigationDiagnostic(PresentedError error)

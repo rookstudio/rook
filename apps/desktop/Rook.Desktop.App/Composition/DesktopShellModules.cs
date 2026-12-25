@@ -30,7 +30,6 @@ internal sealed class PresentationModule : IShellModule
         Link.Command = layout.Shell.NavigatePlayCommand;
         layout.Register(presentation.Id, new("stage", ShellLayout.Presentation) { Title = presentation.Title }, () => Page, required: true);
         layout.Register(presentation.Id, new("open", SurfaceSlots.Sidebar) { Title = presentation.Title, Order = 100 }, () => Link, required: true);
-        layout.Template(presentation.Id, new("PresentationSwitch", SurfaceSlots.AppBar) { Title = "Switch presentation", Order = 100 });
         layout.Template(presentation.Id, new("CouchSwitch", SurfaceSlots.AppBar) { Title = "Couch mode", Order = 200 });
     }
 
@@ -52,7 +51,7 @@ internal sealed class ToolsModule : IShellModule
 {
     public void Register(ShellLayout layout)
     {
-        layout.Template("tools", new("ModuleManager", SurfaceSlots.Sidebar) { Title = "Manage modules", Order = 900, HiddenByDefault = true });
+        layout.Template("tools", new("ModuleManager", SurfaceSlots.Sidebar) { Title = "Manage modules", Order = 900 });
         layout.Template("tools", new("Appearance", SurfaceSlots.AppBar) { Title = "Appearance", Order = 800 });
         layout.Template("tools", new("Operations", SurfaceSlots.AppBar) { Title = "Operations", Order = 900 });
     }

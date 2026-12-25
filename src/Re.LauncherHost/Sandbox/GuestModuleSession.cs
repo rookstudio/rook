@@ -80,18 +80,64 @@ internal sealed partial class GuestModuleSession
         var invocation = JsonSerializer.SerializeToElement(
             new Dictionary<string, object?> { ["kind"] = "register" },
             JsonOptions);
-        var terminal = await DispatchAsync(SandboxGuestOperations.Register, invocation, ct)
+        using var registrationStaging = new GuestRegistrationStaging();
+        var terminal = await DispatchAsync(
+                SandboxGuestOperations.Register,
+                invocation,
+                ct,
+                registrationStaging: registrationStaging)
             .ConfigureAwait(false);
         var reply = ParseReply(terminal, "registration");
-        if (reply.Value is not { } value || value.ValueKind != JsonValueKind.Object)
+        if (!reply.Ok)
+        {
             throw new GuestModuleFailure(
                 reply.ErrorCode ?? "registration.failed",
                 reply.ErrorMessage ?? "The guest module returned no registration document.");
+        }
+
+        JsonElement? value = null;
+        if (GuestRegistrationTransport.TryDecodeInline(
+                reply.Value,
+                out var inlineValue,
+                out var inlineError))
+        {
+            if (inlineError is not null || inlineValue is null)
+            {
+                throw new GuestModuleFailure(
+                    "guest.invalid-result",
+                    inlineError ?? "The guest registration payload is invalid.");
+            }
+            value = inlineValue;
+        }
+        else if (registrationStaging.HasActivity)
+        {
+            if (!registrationStaging.TryTakeValue(reply.Value, out var stagedValue, out var transferError))
+            {
+                throw new GuestModuleFailure(
+                    "guest.invalid-result",
+                    transferError ?? "The guest registration transfer is invalid.");
+            }
+            value = stagedValue;
+        }
+        else
+        {
+            value = reply.Value;
+        }
+
+        if (value is not { } registrationValue
+            || registrationValue.ValueKind != JsonValueKind.Object)
+        {
+            throw new GuestModuleFailure(
+                reply.ErrorCode ?? "registration.failed",
+                reply.ErrorMessage ?? "The guest module returned no registration document.");
+        }
+
+        var registeredValue = registrationValue;
 
         GuestRegistrationSnapshot snapshot;
         try
         {
-            snapshot = value.TryGetProperty("registration", out var registrationElement)
+            snapshot = registeredValue.TryGetProperty("registration", out var registrationElement)
                 ? registrationElement.Deserialize<GuestRegistrationSnapshot>(JsonOptions)
                     ?? throw new JsonException("Registration snapshot was null.")
                 : throw new JsonException("Registration snapshot is missing.");
@@ -384,7 +430,7 @@ internal sealed partial class GuestModuleSession
             }
         }
 
-        if (value.TryGetProperty("statuses", out var statusList)
+        if (registeredValue.TryGetProperty("statuses", out var statusList)
             && statusList.ValueKind == JsonValueKind.Array)
         {
             foreach (var statusElement in statusList.EnumerateArray())
@@ -412,11 +458,7 @@ internal sealed partial class GuestModuleSession
                         "registration.invalid-status",
                         "The guest module returned a status for an undeclared game.");
                 }
-                if (status.DisplayName is { Length: > GuestContributionLimits.MaxDisplayNameLength }
-                    || status.DisplayName?.Any(char.IsControl) == true
-                    || status.Summary is { Length: > 1024 }
-                    || status.Summary?.Any(char.IsControl) == true
-                    || status.Steps is { Count: > 64 })
+                if (!ValidStatus(status))
                 {
                     throw new GuestModuleFailure(
                         "registration.invalid-status",
@@ -424,19 +466,6 @@ internal sealed partial class GuestModuleSession
                 }
                 statuses[status.Id] = status;
                 _statuses[status.Id] = status;
-            }
-        }
-
-        foreach (var game in snapshot.Games)
-        {
-            if (!_statuses.ContainsKey(game.Id))
-            {
-                _statuses[game.Id] = new GameStatus(
-                    game.Id,
-                    game.DisplayName,
-                    Ready: false,
-                    Summary: "Status has not been read yet.",
-                    Steps: []);
             }
         }
 
@@ -537,17 +566,14 @@ internal sealed partial class GuestModuleSession
     internal static bool IsContainedUnder(string root, string path) =>
         GuestSandboxRules.IsContainedUnder(root, path);
 
-    internal GameStatus StatusOrPlaceholder(string gameId)
-    {
-        if (_statuses.TryGetValue(gameId, out var status))
-            return status;
-        return new GameStatus(
-            gameId,
-            gameId,
-            Ready: false,
-            Summary: "Status has not been read yet.",
-            Steps: []);
-    }
+    private static bool ValidStatus(GameStatus status) =>
+        status.DisplayName is not { Length: > GuestContributionLimits.MaxDisplayNameLength }
+        && status.DisplayName?.Any(char.IsControl) != true
+        && status.Summary is not { Length: > 1024 }
+        && status.Summary?.Any(char.IsControl) != true
+        && status.Steps is not { Count: > 64 };
+
+    internal GameStatus? CachedStatus(string gameId) => _statuses.GetValueOrDefault(gameId);
 
     internal async Task<GameStatus> InspectGameAsync(string gameId, CancellationToken ct)
     {
@@ -584,6 +610,8 @@ internal sealed partial class GuestModuleSession
                 "game.status-invalid",
                 "The guest game status identity does not match the requested game.");
         }
+        if (!ValidStatus(status))
+            throw new GuestModuleFailure("game.status-invalid", "The guest returned an invalid game status.");
         _statuses[status.Id] = status;
         return status;
     }
@@ -634,7 +662,8 @@ internal sealed partial class GuestModuleSession
             reply.Value,
             "storage boundary");
         EnsurePluginExportResult(
-            GuestPluginExportValidation.ValidateStorageBoundaryDeclaration(declaration));
+            GuestPluginExportValidation.ValidateStorageBoundaryDeclaration(
+                declaration, Launch.ResolvedRoots.ContainsKey("kernel-world")));
         if (ValidateStorageBoundaryGrantScope(declaration) is { } scopeError)
             throw new GuestModuleFailure("guest.invalid-result", scopeError);
         return declaration;
@@ -891,7 +920,12 @@ internal sealed partial class GuestModuleSession
                 "The plugin export request exceeds the bounded invocation size.");
         }
 
-        var terminal = await DispatchAsync(SandboxGuestOperations.Status, spec, ct)
+        using var staging = invocation.Capability == GuestPluginExportNames.Reconcilable
+            ? new GuestRegistrationStaging(GuestReconciliationPlan.MaxBytes)
+            : null;
+        var terminal = await DispatchAsync(
+                SandboxGuestOperations.Status, spec, ct, registrationStaging: staging,
+                waitsForProcess: invocation.StarterToken is not null)
             .ConfigureAwait(false);
         var reply = ParseReply(terminal, "plugin export");
         if (!reply.Ok)
@@ -901,6 +935,12 @@ internal sealed partial class GuestModuleSession
                 reply.ErrorMessage ?? "The guest plugin export failed.");
         }
 
+        if (staging is { HasActivity: true })
+        {
+            if (!staging.TryTakeValue(reply.Value, out var value, out var error))
+                throw new GuestModuleFailure("guest.invalid-result", error ?? "Incomplete installation plan.");
+            return reply with { Value = value };
+        }
         return reply;
     }
 
@@ -958,9 +998,8 @@ internal sealed partial class GuestModuleSession
         {
             if (!string.Equals(root.Kind, "fs", StringComparison.Ordinal))
                 continue;
-            if (!Path.IsPathFullyQualified(root.Target))
-                return "The guest storage boundary writable root must be an absolute path.";
-            if (!IsUnderAnyGrantedRoot(root.Target, writableRoots))
+            if (GrantedPath(root.Target, write: true) is not { } target
+                || !IsUnderAnyGrantedRoot(target, writableRoots))
             {
                 return "The guest storage boundary writable root is outside the module's granted writable roots.";
             }
@@ -969,9 +1008,8 @@ internal sealed partial class GuestModuleSession
         {
             if (!string.Equals(seal.Kind, "fs", StringComparison.Ordinal))
                 continue;
-            if (!Path.IsPathFullyQualified(seal.Prefix))
-                return "The guest storage boundary sealed subtree must be an absolute path.";
-            if (!IsUnderAnyGrantedRoot(seal.Prefix, allRoots))
+            if (GrantedPath(seal.Prefix) is not { } target
+                || !IsUnderAnyGrantedRoot(target, allRoots))
             {
                 return "The guest storage boundary sealed subtree is outside the module's granted roots.";
             }
@@ -983,12 +1021,18 @@ internal sealed partial class GuestModuleSession
     {
         var allRoots = ResolvedGrantRoots(includeRead: true);
         var executableRoots = ResolvedProcessExecutableRoots();
-        if (!Path.IsPathFullyQualified(description.Executable)
-            || !IsUnderAnyGrantedRoot(description.Executable, executableRoots))
+        var storeHandoff = description.Ownership == ProcessOwnership.Handoff
+            && description.Secrets.Count == 0 && description.Environment.Count == 0
+            && description.Areas.Count == 0 && description.PreLaunch is not { Count: > 0 }
+            && description.PostExit is not { Count: > 0 }
+            && _hostServices.IsStoreCommand(description.Executable, description.Arguments, description.WorkingArea);
+        if (!storeHandoff && (GrantedPath(description.Executable) is not { } executable
+            || !IsUnderAnyGrantedRoot(executable, executableRoots)))
         {
             return "The guest launch executable is outside the module's granted executable roots.";
         }
-        if (!IsExistingDirectoryUnderGrantedRoot(description.WorkingArea, allRoots))
+        if (GrantedPath(description.WorkingArea) is not { } working
+            || !IsExistingDirectoryUnderGrantedRoot(working, allRoots))
         {
             return "The guest launch working area is outside the module's granted roots.";
         }
@@ -1029,7 +1073,7 @@ internal sealed partial class GuestModuleSession
         return null;
     }
 
-    private static string? ValidateLaunchScope(
+    private string? ValidateLaunchScope(
         string executable,
         string workingArea,
         IReadOnlyDictionary<string, string> areas,
@@ -1049,15 +1093,14 @@ internal sealed partial class GuestModuleSession
         return ValidateLaunchAreas(areas, allRoots, label);
     }
 
-    private static string? ValidateLaunchAreas(
+    private string? ValidateLaunchAreas(
         IReadOnlyDictionary<string, string> areas,
         IReadOnlyList<string> allRoots,
         string label = "launch")
     {
         foreach (var (name, target) in areas)
         {
-            if (!Path.IsPathFullyQualified(target)
-                || !IsUnderAnyGrantedRoot(target, allRoots))
+            if (GrantedPath(target) is not { } path || !IsUnderAnyGrantedRoot(path, allRoots))
             {
                 return $"The guest {label} area '{name}' is outside the module's granted roots.";
             }
@@ -1887,7 +1930,9 @@ internal sealed partial class GuestModuleSession
         JsonElement invocationSpec,
         CancellationToken ct,
         GuestDispatchConsent? consent = null,
-        GuestShareStaging? shareStaging = null)
+        GuestShareStaging? shareStaging = null,
+        GuestRegistrationStaging? registrationStaging = null,
+        bool waitsForProcess = false)
     {
         EnsureStorageBudget();
         using var dispatchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1897,11 +1942,14 @@ internal sealed partial class GuestModuleSession
             invocationSpec,
             consent,
             shareStaging,
+            registrationStaging,
             budgetWatch,
             dispatchCts);
         var request = new SandboxModuleDispatchRequest(ModuleId, operation)
         {
             Guest = Launch,
+            StagedResponseBytes = registrationStaging?.MaxBytes ?? 0,
+            WaitForSession = operation == SandboxGuestOperations.Command || waitsForProcess,
             HostCallHandler = hostCalls.HandleAsync,
         };
         // The host-side watchdog and host-call boundary rechecks observe declared state/cache
@@ -2160,6 +2208,7 @@ internal sealed partial class GuestModuleSession
         JsonElement invocationSpec,
         GuestDispatchConsent? consent,
         GuestShareStaging? shareStaging,
+        GuestRegistrationStaging? registrationStaging,
         StorageBudgetWatch budgetWatch,
         CancellationTokenSource dispatchCts)
     {
@@ -2218,6 +2267,20 @@ internal sealed partial class GuestModuleSession
                             "Share staging is not active for this dispatch."));
                     }
                     return shareStaging.HandleCallAsync(request.Operation, request.Arguments, ct);
+
+                case GuestRegistrationTransport.BeginOperation:
+                case GuestRegistrationTransport.ChunkOperation:
+                case GuestRegistrationTransport.CommitOperation:
+                    if (registrationStaging is null)
+                    {
+                        return Task.FromResult(SandboxHostCallOutcome.Failure(
+                            "registration.inactive",
+                            "Registration transfer is not active for this dispatch."));
+                    }
+                    return registrationStaging.HandleCallAsync(
+                        request.Operation,
+                        request.Arguments,
+                        ct);
 
                 case "external.handoff":
                     if (consent is { IsShareApplyScoped: true }

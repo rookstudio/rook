@@ -3,6 +3,7 @@ using Re.Product;
 using Re.Product.Api;
 using Rook.Desktop.Core.Common;
 using Rook.Desktop.Core.Errors;
+using Rook.Desktop.Core.Modules;
 using Rook.Desktop.Core.State;
 
 namespace Rook.Desktop.Core.Library;
@@ -474,6 +475,24 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         get { lock (_gate) return _data?.Registry?.Sources ?? []; }
     }
 
+    /// <summary>Store integrations from the signed snapshot, never projected as games.</summary>
+    public IReadOnlyList<ModuleOffer> Stores
+    {
+        get { lock (_gate) return _data?.Registry?.Stores ?? []; }
+    }
+
+    /// <summary>Verified offers and their relationships for the committed library snapshot.</summary>
+    public ModuleCatalog? Catalog
+    {
+        get { lock (_gate) return _data?.Catalog; }
+    }
+
+    /// <summary>Exact game support and optional integrations, never install authority.</summary>
+    public IReadOnlyList<ModuleOffer> IntegrationsFor(GameCard? game)
+    {
+        return game is null ? [] : Catalog?.ForGame(game) ?? [];
+    }
+
     /// <summary>Number of registry entries hidden by the host because they do not support this
     /// platform.</summary>
     public int RegistryHiddenForPlatform
@@ -589,7 +608,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_hasLoaded)
+            if (_hasLoaded && !_isLoading)
                 return;
             if (_loadCompletion is { Task.IsCompleted: false })
             {
@@ -612,14 +631,25 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     /// <summary>Forces a fresh read of the overview, installed module inventory (when game offers
     /// exist) and signed module registry from the configured source, replacing any in-flight
     /// load. A failed refresh keeps the last committed data and exposes the new error.</summary>
-    public async Task RefreshAsync(CancellationToken ct = default)
+    public Task RefreshAsync(CancellationToken ct = default) => ReloadAsync(refreshRegistry: true, ct);
+
+    /// <summary>Refresh games and their module views after an edit without forcing an
+    /// online update of the add-on catalog.</summary>
+    public Task RefreshGamesAsync(CancellationToken ct = default) => ReloadAsync(refreshRegistry: false, ct);
+
+    private async Task ReloadAsync(bool refreshRegistry, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         PendingLoad pending;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            pending = PrepareLoadLocked(force: true, refreshRegistry: true, ct);
+            pending = PrepareLoadLocked(force: true, refreshRegistry, ct) with
+            {
+                // Only explicit game edits may reuse a catalog. State invalidation,
+                // resync and a manual refresh always perform authoritative reads.
+                Previous = !refreshRegistry && _data?.Registry is { Stale: false } ? _data : null,
+            };
         }
         Launch(pending);
         await pending.Completion.Task.WaitAsync(ct).ConfigureAwait(false);
@@ -846,8 +876,10 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         bool refreshRegistry,
         CancellationToken ct)
     {
-        CancelCts(_loadCts);
+        // Advance before canceling: cancellation continuations may run inline and observe
+        // CompleteLoad, which must see the superseded generation as stale.
         _generation++;
+        CancelCts(_loadCts);
         var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _loadCts = cts;
@@ -888,7 +920,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         {
             for (var attempt = 0; ; attempt++)
             {
-                var result = await LoadBundleAsync(pending.RefreshRegistry, token)
+                var result = await LoadBundleAsync(pending, token)
                     .ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 var outcome = CommitResult(
@@ -980,14 +1012,14 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     }
 
     private async Task<LibraryLoadResult> LoadBundleAsync(
-        bool refreshRegistry,
+        PendingLoad pending,
         CancellationToken token)
     {
         if (_cache is not null)
         {
             return await _cache.GetOrLoadAsync(
                 _descriptor,
-                cacheToken => LoadRawAsync(refreshRegistry, cacheToken),
+                cacheToken => LoadRawAsync(pending, cacheToken),
                 token).ConfigureAwait(false);
         }
 
@@ -995,7 +1027,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         {
             try
             {
-                return await LoadRawAsync(refreshRegistry, token).ConfigureAwait(false);
+                return await LoadRawAsync(pending, token).ConfigureAwait(false);
             }
             catch (ApiException exception) when (
                 exception.Error.Code == ApiErrorCodes.StaleCursor
@@ -1006,7 +1038,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     }
 
     private async Task<LibraryLoadResult> LoadRawAsync(
-        bool refreshRegistry,
+        PendingLoad pending,
         CancellationToken token)
     {
         IReadOnlySet<string>? activeTriggers = null;
@@ -1023,17 +1055,39 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             overview.CatalogGeneration,
             overview.StateRevision,
             overview.DaemonEpoch);
-        var registry = await LoadRegistryAsync(refreshRegistry, token).ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        ModulesLoad? modules = null;
-        if (registry.Offers.Count > 0 || overview.Games.Count > 0)
+        IReadOnlyList<ModuleSurface> surfaces = overview.Surfaces.ToArray();
+        if (pending.Previous is { } previous && previous.Stamp == overviewStamp)
         {
-            modules = await LoadModulesAsync(token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
+            ValidateStamps(overviewStamp, null, null);
+            return new(previous with
+            {
+                Games = overview.Games,
+                Diagnostics = overview.Diagnostics,
+                ObservedAt = overview.ObservedAt,
+                Surfaces = surfaces,
+            }, activeTriggers, null);
         }
+        var registryRead = LoadRegistryAsync(pending.RefreshRegistry, token);
+        var inventoryRead = overview.Games.Count > 0 ? LoadModulesAsync(token) : null;
+        // The overview already owns playable cards and every placement. Publish them
+        // together on cold open; never replace a complete snapshot with a partial refresh.
+        if ((!registryRead.IsCompleted || inventoryRead is { IsCompleted: false })
+            && !HasLoaded && !pending.Cts.IsCancellationRequested)
+        {
+            var local = new LibraryData(overview.Games, [], [], overview.Diagnostics,
+                overview.ObservedAt, overviewStamp, null, surfaces, null);
+            CommitResult(pending.Generation, pending.ResetVersion, pending.StartStamp,
+                pending.TriggerVersion, pending.SurfaceVersion, new(local, activeTriggers, null), localOnly: true);
+        }
+        if (inventoryRead is not null)
+            await Task.WhenAll(registryRead, inventoryRead).ConfigureAwait(false);
+        var registry = await registryRead.ConfigureAwait(false);
+        if (inventoryRead is null && registry.Offers.Count > 0)
+            inventoryRead = LoadModulesAsync(token);
+        var modules = inventoryRead is null ? null : await inventoryRead.ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
         ValidateStamps(overviewStamp, registry.Stamp, modules?.Stamp);
         IReadOnlyList<ModuleInfo> installedModules = modules?.Modules ?? [];
-        IReadOnlyList<ModuleSurface> surfaces = (overview.Surfaces ?? []).ToArray();
         var data = new LibraryData(
             overview.Games,
             installedModules,
@@ -1042,7 +1096,10 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             overview.ObservedAt,
             overviewStamp,
             registry.Metadata,
-            surfaces);
+            surfaces,
+            registry.Metadata is { } metadata
+                ? new ModuleCatalog(registry.Offers.Concat(metadata.Stores).Concat(metadata.Providers), installedModules)
+                : null);
         return new LibraryLoadResult(data, activeTriggers, registry.RegistryError);
     }
 
@@ -1053,6 +1110,8 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         for (var attempt = 0; ; attempt++)
         {
             var offers = new List<ModuleOffer>();
+            var stores = new List<ModuleOffer>();
+            var providers = new List<ModuleOffer>();
             var seenOffers = new HashSet<string>(StringComparer.Ordinal);
             var seenCursors = new HashSet<string>(StringComparer.Ordinal);
             StateStamp? stamp = null;
@@ -1115,7 +1174,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                         response.Stale,
                         response.Warning,
                         response.Sources,
-                        response.HiddenForPlatform);
+                        response.HiddenForPlatform, stores, providers);
                 }
 
                 foreach (var offer in response.Items)
@@ -1124,6 +1183,10 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                         continue;
                     if (IsGameOffer(offer))
                         offers.Add(offer);
+                    else if (offer is { Kind: "extension", Group: "stores" })
+                        stores.Add(offer);
+                    else if (offer is { Kind: "extension" })
+                        providers.Add(offer);
                 }
 
                 if (response.NextCursor is null)
@@ -1230,12 +1293,17 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         StateStamp? startStamp,
         long triggerVersion,
         long surfaceVersion,
-        LibraryLoadResult result)
+        LibraryLoadResult result,
+        bool localOnly = false)
     {
         var surfacesChanged = false;
         lock (_gate)
         {
             if (_disposed || generation != _generation)
+                return CommitOutcome.Superseded;
+            if (localOnly && (_hasLoaded || _loadCompletion is null
+                || _state?.CurrentStamp is { } current && (!result.Data.Stamp.SameEpoch(current)
+                    || result.Data.Stamp.Revision < current.Revision)))
                 return CommitOutcome.Superseded;
             if (_state is not null
                 && (resetVersion != _state.ResetVersion
@@ -1254,15 +1322,10 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             }
             if (surfaceVersion == _surfaceVersion)
             {
-                if (!SameReferences(_surfaces, data.Surfaces))
-                {
-                    _surfaces = data.Surfaces;
-                    surfacesChanged = true;
-                }
-                else
-                {
-                    data = data with { Surfaces = _surfaces };
-                }
+                var next = SurfaceSnapshots.Reuse(_surfaces, data.Surfaces);
+                surfacesChanged = !ReferenceEquals(next, _surfaces);
+                _surfaces = next;
+                if (!ReferenceEquals(next, data.Surfaces)) data = data with { Surfaces = next };
             }
             else
             {
@@ -1276,7 +1339,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                 .Select(ErrorPresenter.PresentDiagnostic)
                 .ToArray();
             _hasLoaded = true;
-            _isLoading = false;
+            _isLoading = localOnly;
             _error = null;
             _registryError = result.RegistryError;
             _lastResetVersion = _state?.ResetVersion ?? _lastResetVersion;
@@ -1435,7 +1498,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             _selectedKey = resolved.Key;
             return;
         }
-        if (_hasLoaded)
+        if (_hasLoaded && !_isLoading)
             _selectedKey = null;
     }
 
@@ -1702,6 +1765,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         bool clearSurfaces)
     {
         PendingLoad? reload = null;
+        CancellationTokenSource? previousLoad = null;
         var changed = false;
         var surfacesChanged = false;
         lock (_gate)
@@ -1722,7 +1786,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                 || _isLoading
                 || _loadCts is not null)
             {
-                CancelCts(_loadCts);
+                previousLoad = _loadCts;
                 if (identityChanged)
                     surfacesChanged = ClearSnapshotLocked(clearSurfaces);
                 _isLoading = false;
@@ -1748,6 +1812,9 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                     CancellationToken.None);
             }
         }
+        // PrepareLoadLocked already advanced the generation, so an inlined cancellation
+        // continuation cannot finalize the superseded load as current.
+        CancelCts(previousLoad);
         if (reload is { } pending)
         {
             if (surfacesChanged)
@@ -1847,7 +1914,8 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         DateTimeOffset ObservedAt,
         StateStamp Stamp,
         LibraryRegistryMetadata? Registry,
-        IReadOnlyList<ModuleSurface> Surfaces);
+        IReadOnlyList<ModuleSurface> Surfaces,
+        ModuleCatalog? Catalog);
 
     private sealed record LibraryRegistryMetadata(
         string Source,
@@ -1857,7 +1925,9 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         bool Stale,
         string? Warning,
         IReadOnlyList<ModuleRegistrySourceInfo> Sources,
-        int HiddenForPlatform);
+        int HiddenForPlatform,
+        IReadOnlyList<ModuleOffer> Stores,
+        IReadOnlyList<ModuleOffer> Providers);
 
     private sealed record LibraryLoadResult(
         LibraryData Data,
@@ -1896,5 +1966,6 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         long ResetVersion,
         StateStamp? StartStamp,
         long TriggerVersion,
-        long SurfaceVersion);
+        long SurfaceVersion,
+        LibraryData? Previous = null);
 }

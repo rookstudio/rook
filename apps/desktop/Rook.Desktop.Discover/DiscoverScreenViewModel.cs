@@ -1,7 +1,11 @@
+using Re.Product.Api;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Library;
 
 namespace Rook.Desktop.Discover;
+
+/// <summary>One store provider and its install or library action.</summary>
+public sealed record StoreEntry(string Name, string Label, RelayCommand Command);
 
 /// <summary>UI-thread adapter for the Discover surface over Core's signed registry read model. It
 /// projects available game offers, advisory trigger suggestions, registry metadata and errors. It
@@ -10,6 +14,13 @@ namespace Rook.Desktop.Discover;
 public sealed class DiscoverScreenViewModel : ObservableObject
 {
     private readonly LibraryViewModel _core;
+    private readonly Action<ModuleOffer> _install;
+    private readonly Action _showLibrary;
+    private readonly Func<string, string, string?, Task> _addLocal;
+    private IReadOnlyList<ModuleOffer> _storeSource = [];
+    private IReadOnlyList<StoreEntry> _stores = [];
+    private string _localPath = string.Empty, _localName = string.Empty, _runner = string.Empty, _localError = string.Empty;
+    private bool _editing;
     private readonly Func<LibraryGameRow, bool> _openRow;
     private readonly Func<Task> _refreshRoute;
     private readonly Action _requestRefresh;
@@ -44,7 +55,11 @@ public sealed class DiscoverScreenViewModel : ObservableObject
         Func<Task> refreshRoute,
         Action requestRefresh,
         Func<Exception, Task> reportError,
-        Func<PresentedError?, ErrorViewModel?> errorFactory)
+        Func<PresentedError?, ErrorViewModel?> errorFactory,
+        Action<ModuleOffer> install,
+        Action showLibrary,
+        Action<string> browseModules,
+        Func<string, string, string?, Task> addLocal)
     {
         ArgumentNullException.ThrowIfNull(core);
         ArgumentNullException.ThrowIfNull(openRow);
@@ -58,9 +73,62 @@ public sealed class DiscoverScreenViewModel : ObservableObject
         _requestRefresh = requestRefresh;
         _reportError = reportError;
         _errorFactory = errorFactory;
+        _install = install;
+        _showLibrary = showLibrary;
+        _addLocal = addLocal;
+        BrowseModulesCommand = new RelayCommand(() => browseModules(SearchText));
+        AddLocalCommand = new AsyncRelayCommand(SaveLocalAsync);
+        CancelLocalCommand = new RelayCommand(() => Editing = false);
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         ClearSearchCommand = new RelayCommand(() => SearchText = string.Empty);
         Refresh();
+    }
+
+    /// <summary>Open the full module catalog with the current query.</summary>
+    public RelayCommand BrowseModulesCommand { get; }
+    /// <summary>Save the local launch entry without executing it.</summary>
+    public AsyncRelayCommand AddLocalCommand { get; }
+    /// <summary>Leave the draft without changing the library.</summary>
+    public RelayCommand CancelLocalCommand { get; }
+    /// <summary>Available store integrations.</summary>
+    public IReadOnlyList<StoreEntry> Stores => _stores;
+    /// <summary>Whether the executable editor is open.</summary>
+    public bool Editing { get => _editing; private set => SetProperty(ref _editing, value); }
+    /// <summary>Display name of the shortcut.</summary>
+    public string LocalName { get => _localName; set => SetProperty(ref _localName, value); }
+    /// <summary>Absolute path from the system file picker.</summary>
+    public string LocalPath { get => _localPath; set => SetProperty(ref _localPath, value); }
+    /// <summary>Optional compatibility runner.</summary>
+    public string Runner { get => _runner; set => SetProperty(ref _runner, value); }
+    /// <summary>Inline validation or persistence error.</summary>
+    public string LocalError { get => _localError; private set => SetProperty(ref _localError, value); }
+
+    internal void EditLocal(string path, string error = "")
+    {
+        LocalPath = path;
+        LocalName = Path.GetFileNameWithoutExtension(path);
+        Runner = string.Empty;
+        LocalError = error;
+        Editing = true;
+    }
+
+    private async Task SaveLocalAsync()
+    {
+        if (string.IsNullOrWhiteSpace(LocalName) || string.IsNullOrWhiteSpace(LocalPath))
+        {
+            LocalError = "Choose a file and give the game a name.";
+            return;
+        }
+        LocalError = string.Empty;
+        try
+        {
+            await _addLocal(LocalName.Trim(), LocalPath.Trim(), string.IsNullOrWhiteSpace(Runner) ? null : Runner.Trim());
+            Editing = false;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            LocalError = exception.Message;
+        }
     }
 
     /// <summary>Restores the unfiltered catalog without downloading it again.</summary>
@@ -268,6 +336,15 @@ public sealed class DiscoverScreenViewModel : ObservableObject
     /// <summary>Copies current Core state into App properties. Always called on the UI thread.</summary>
     public void Refresh()
     {
+        var stores = _core.Stores;
+        if (!ReferenceEquals(stores, _storeSource))
+        {
+            _storeSource = stores;
+            _stores = stores.Select(offer => new StoreEntry(offer.DisplayName,
+                offer.Installed ? "Open library" : "Connect",
+                new RelayCommand(offer.Installed ? _showLibrary : () => _install(offer)))).ToArray();
+            OnPropertyChanged(nameof(Stores));
+        }
         var offers = _core.AvailableGames;
         if (!ReferenceEquals(_visibleOffers, offers))
         {

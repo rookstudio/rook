@@ -39,6 +39,10 @@ public static class PathSafety
                 continue;
             if (segment == "..")
                 return false;
+            // A leading tilde on the first segment reads as a home-relative path; later segments
+            // are literal names, such as a resource pack's "textures/~icons.png".
+            if (kept.Count == 0 && segment[0] == '~')
+                return false;
             if (!IsSafeSegment(segment.AsSpan()))
                 return false;
             kept.Add(segment);
@@ -173,8 +177,6 @@ public static class PathSafety
         if (segment[^1] is ' ' or '.')
             return false;
         if (IsReservedName(segment))
-            return false;
-        if (segment[0] == '~')
             return false;
         foreach (var character in segment)
         {

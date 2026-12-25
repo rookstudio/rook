@@ -31,12 +31,15 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
     private bool _isLoading;
     private bool _isLoadingMore;
     private bool _invalidated;
+    private bool _stale;
     private bool _hasLoaded;
     private bool _disposed;
 
     /// <summary>Creates a paged feed. When a descriptor and state coordinator are supplied, matching
     /// domain changes and catalog/resync resets invalidate the feed and trigger a first-page reload;
-    /// operation lists deliberately leave them null and rely on stale-cursor handling.</summary>
+    /// operation lists deliberately leave them null and rely on stale-cursor handling. Keep
+    /// committed rows visible while refreshing the same scope. Explicit invalidation,
+    /// catalog resets and epoch changes discard the previous scope.</summary>
     public PagedFeed(
         Func<PageRequest, CancellationToken, Task<Page<T>>> loadPage,
         Func<T, string>? keySelector = null,
@@ -109,6 +112,25 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
         get { lock (_gate) return _committedTag; }
     }
 
+    /// <summary>Whether a retained committed snapshot is being refreshed or no longer matches
+    /// the current state stamp. False before the first commit or when no snapshot is visible.</summary>
+    public bool IsSnapshotStale
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_disposed || _stamp is null)
+                    return false;
+                return _stale
+                    || _isLoading
+                    || _error is not null
+                    || _state is not null && _resetVersion != _state.ResetVersion
+                    || _state?.CurrentStamp is { } current && !_stamp.Value.SameEpoch(current);
+            }
+        }
+    }
+
     /// <summary>The last presented load error, cleared by a new load.</summary>
     public PresentedError? Error
     {
@@ -140,19 +162,21 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
         ct.ThrowIfCancellationRequested();
         int generation;
         CancellationToken token;
+        CancellationTokenSource? previous;
         lock (_gate)
         {
             if (_disposed)
                 return;
             _generation++;
             generation = _generation;
-            ReplaceLoadStateLocked(ct);
+            previous = ReplaceLoadStateLocked(ct);
             token = _loadCts!.Token;
             _isLoading = true;
             _isLoadingMore = false;
             _error = null;
             _invalidated = false;
         }
+        CancelLoad(previous);
         RaiseChanged();
         await LoadFirstCoreAsync(generation, token).ConfigureAwait(false);
     }
@@ -168,13 +192,14 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
         int generation;
         string cursor;
         CancellationToken token;
+        CancellationTokenSource? previous = null;
         lock (_gate)
         {
             if (_disposed || _isLoading || _isLoadingMore)
                 return;
             if (_nextCursor is null)
                 return;
-            reloadFirst = _invalidated || IsStampStaleLocked();
+            reloadFirst = _invalidated || _stale || IsStampStaleLocked();
             if (reloadFirst)
             {
                 generation = 0;
@@ -183,7 +208,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
             }
             else
             {
-                ReplaceLoadStateLocked(ct);
+                previous = ReplaceLoadStateLocked(ct);
                 generation = _generation;
                 cursor = _nextCursor;
                 token = _loadCts!.Token;
@@ -198,36 +223,29 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
             return;
         }
 
+        CancelLoad(previous);
         RaiseChanged();
         await LoadMoreCoreAsync(generation, cursor, token).ConfigureAwait(false);
     }
 
-    /// <summary>Clears accumulated items and marks the feed stale without starting a load.</summary>
-    public void Invalidate()
-    {
-        bool hadLoaded;
-        lock (_gate)
-        {
-            if (_disposed)
-                return;
-            hadLoaded = ClearForInvalidationLocked();
-        }
-        RaiseInvalidated();
-        if (hadLoaded)
-            _ = ReloadAfterInvalidationAsync();
-    }
+    /// <summary>Clears accumulated items and reloads a previously loaded feed.</summary>
+    public void Invalidate() => InvalidateFromState(dedupeReset: false, clearSnapshot: true);
 
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
+        CancellationTokenSource? previous;
         lock (_gate)
         {
             if (_disposed)
                 return ValueTask.CompletedTask;
             _disposed = true;
             _committedTag = null;
-            CancelLoadLocked();
+            _stale = false;
+            previous = _loadCts;
+            _loadCts = null;
         }
+        CancelLoad(previous);
         if (_state is not null && _descriptor is not null)
         {
             _state.DomainInvalidated -= OnDomainInvalidated;
@@ -298,6 +316,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
                     _isLoadingMore = false;
                     _error = null;
                     _invalidated = false;
+                    _stale = false;
                     _hasLoaded = true;
                     committed = true;
                 }
@@ -346,12 +365,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
                 {
                     if (generation == _generation && !_disposed)
                     {
-                        _isLoadingMore = false;
-                        _items.Clear();
-                        _nextCursor = null;
-                        _stamp = null;
-                        _committedTag = null;
-                        _invalidated = true;
+                        ResetPageForStaleReloadLocked();
                         reload = true;
                     }
                 }
@@ -379,12 +393,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
                         || stamp.Revision != current.Revision
                         || _resetVersion != _state.ResetVersion))
             {
-                _isLoadingMore = false;
-                _items.Clear();
-                _nextCursor = null;
-                _stamp = null;
-                _committedTag = null;
-                _invalidated = true;
+                ResetPageForStaleReloadLocked();
                 reloadFirst = true;
             }
             else
@@ -407,6 +416,13 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
         }
         if (committed)
             RaiseChanged();
+    }
+
+    private void ResetPageForStaleReloadLocked()
+    {
+        _isLoadingMore = false;
+        _stale = _stamp is not null;
+        _invalidated = true;
     }
 
     private void AppendDeduplicatedLocked(IReadOnlyList<T> pageItems)
@@ -438,25 +454,19 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
             || _resetVersion != _state.ResetVersion;
     }
 
-    private void ReplaceLoadStateLocked(CancellationToken ct)
+    private CancellationTokenSource? ReplaceLoadStateLocked(CancellationToken ct)
     {
-        CancelLoadLocked();
+        var previous = _loadCts;
         _loadCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        return previous;
     }
 
-    private void CancelLoadLocked()
+    // Cancel can run page continuations and their view-model observers inline. Detach the
+    // old request and publish the new generation under the lock, then cancel outside it.
+    private static void CancelLoad(CancellationTokenSource? previous)
     {
-        if (_loadCts is null)
-            return;
-        try
-        {
-            _loadCts.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-        _loadCts.Dispose();
-        _loadCts = null;
+        using (previous)
+            previous?.Cancel();
     }
 
     private bool HandleCancellation(int generation)
@@ -489,20 +499,31 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
             RaiseChanged();
     }
 
-    private bool ClearForInvalidationLocked()
+    private bool ClearForInvalidationLocked(bool clearSnapshot)
     {
-        CancelLoadLocked();
         _generation++;
+        var hadLoaded = _hasLoaded || _isLoading;
+        if (!clearSnapshot)
+        {
+            _stale = _stamp is not null;
+            _resetVersion = _state?.ResetVersion ?? 0;
+            _error = null;
+            _isLoading = false;
+            _isLoadingMore = false;
+            _invalidated = true;
+            return hadLoaded || _stamp is not null;
+        }
         _items.Clear();
         _nextCursor = null;
         _stamp = null;
         _committedTag = null;
+        _stale = false;
         _resetVersion = _state?.ResetVersion ?? 0;
         _error = null;
         _isLoading = false;
         _isLoadingMore = false;
         _invalidated = true;
-        return _hasLoaded;
+        return hadLoaded;
     }
 
     private async Task ReloadAfterInvalidationAsync()
@@ -535,7 +556,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
             InvalidateFromState(dedupeReset: false);
     }
 
-    private void OnFullReset(CatalogChangedEvent _) => InvalidateFromState(dedupeReset: true);
+    private void OnFullReset(CatalogChangedEvent _) => InvalidateFromState(dedupeReset: true, clearSnapshot: true);
 
     private void OnFullReset(ResyncRequiredEvent _) => InvalidateFromState(dedupeReset: true);
 
@@ -553,9 +574,10 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
             InvalidateFromState(dedupeReset: true);
     }
 
-    private void InvalidateFromState(bool dedupeReset)
+    private void InvalidateFromState(bool dedupeReset, bool clearSnapshot = false)
     {
         bool hadLoaded;
+        CancellationTokenSource? previous;
         lock (_gate)
         {
             if (_disposed)
@@ -566,8 +588,15 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
                 if (_resetVersion == resetVersion)
                     return;
             }
-            hadLoaded = ClearForInvalidationLocked();
+            previous = _loadCts;
+            _loadCts = null;
+            // A missed event invalidates the cursor, not the identity of the visible rows.
+            // Never retain data across a catalog or daemon boundary.
+            var identityChanged = dedupeReset && (_stamp is not { } stamp
+                || _state?.CurrentStamp is not { } current || !stamp.SameEpoch(current));
+            hadLoaded = ClearForInvalidationLocked(clearSnapshot || identityChanged);
         }
+        CancelLoad(previous);
         RaiseInvalidated();
         if (hadLoaded)
             _ = ReloadAfterInvalidationAsync();

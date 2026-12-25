@@ -155,10 +155,7 @@ public sealed class ModulesDoctorSettingsHeadlessTests
                 && host.ViewModel.Modules.InstalledModules.Count == 1);
 
         var modules = host.ViewModel.Modules;
-        modules.CanMutate.Should().BeFalse();
         modules.CanManageUnsandboxed.Should().BeTrue();
-        modules.ReadOnlyNotice.Should().Contain(ApiErrorCodes.CapabilityUnavailable);
-        modules.ReadOnlyNotice.Should().Contain("unsandboxed");
         modules.TrustMode.Should().Be("permissive");
         modules.ModulesRoot.Should().Be("/modules");
         modules.AuditHealthy.Should().Be("issues");

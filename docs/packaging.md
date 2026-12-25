@@ -1,6 +1,6 @@
-# Packaging
-
 Status: current · Owner: rook · Read next: [delivery.md](delivery.md), [releasing.md](releasing.md)
+
+# Packaging
 
 ## CLI and module artifacts
 
@@ -187,11 +187,12 @@ while a previous setup is active (`SetupMutex`). Signing is a separate release s
 `-RequireSignature` refuses an unsigned package. A local package without a certificate is a
 development build.
 
-## Desktop client (not packaged here yet)
+## Desktop client
 
-No desktop client is packaged in this repository. The typed daemon protocol/`Re.Daemon.Client` are
-ready for a separate C# client; Linux/Windows/macOS desktop packaging and update artifacts come with
-that client. `rl update desktop` targets separate `rook/app` when installed.
+`./workspace/with-build-lock.sh ./scripts/package-nightly.sh` builds the Linux x64 CLI release
+and self-contained desktop together in `artifacts/rook-nightly-linux-x64.tar.gz` with a sibling
+checksum. [Local Nightly installation](install.md#rook-nightly) keeps the desktop and CLI on
+the same build. The archive is not an update artifact for `rl update desktop`.
 
 ## Known gaps
 

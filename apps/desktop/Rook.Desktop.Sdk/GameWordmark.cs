@@ -3,12 +3,11 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 using Re.Product;
-using Rook.Desktop.Sdk;
 
-namespace Rook.Desktop.Play;
+namespace Rook.Desktop.Sdk;
 
 /// <summary>Fits the wordmark without scaling the action bar. Only the host owns fonts and effects.</summary>
-internal sealed class PlayTitle : Panel
+public sealed class GameWordmark : Panel
 {
     private static readonly FontFamily Serif = new("Georgia, Times New Roman, Liberation Serif, DejaVu Serif");
     private static readonly IBrush Neon = Brush.Parse("#EC3982");
@@ -27,7 +26,7 @@ internal sealed class PlayTitle : Panel
     private ILibraryGame? _game;
     private double _size;
 
-    internal PlayTitle()
+    public GameWordmark()
     {
         _depth.RenderTransform = _depthOffset;
         _edge.RenderTransform = _edgeOffset;
@@ -48,7 +47,7 @@ internal sealed class PlayTitle : Panel
         _letters.IsVisible = !show;
     }
 
-    internal void Show(ILibraryGame? game)
+    public void Show(ILibraryGame? game)
     {
         if (ReferenceEquals(_game, game)) return;
         _game = game;
@@ -78,7 +77,7 @@ internal sealed class PlayTitle : Panel
         _logo.DataContext = branding?.Logo is not null ? game : null;
     }
 
-    internal void Resize(double width, double height)
+    public void Resize(double width, double height)
     {
         _size = Math.Clamp(Math.Min(width * .063, height * .098), 36, 144);
         _logo.Width = Math.Min(width * .39, height * .63);

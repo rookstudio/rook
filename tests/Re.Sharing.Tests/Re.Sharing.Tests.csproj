@@ -12,6 +12,8 @@
     <ProjectReference Include="..\..\src\Re.Sharing\Re.Sharing.csproj" />
     <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\..\modules\Re.Module.Sharing\Re.Module.Sharing.csproj" />
+    <ProjectReference Include="..\..\modules\Re.Module.Sharing\Desktop\Re.Module.Sharing.Desktop.csproj" />
+    <ProjectReference Include="..\..\apps\desktop\Rook.Desktop.Sdk\Rook.Desktop.Sdk.csproj" />
     <ProjectReference Include="..\..\src\Re.Module.Testing\Re.Module.Testing.csproj" />
     <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
     <ProjectReference Include="..\..\src\Re.Platform.Local\Re.Platform.Local.csproj" />

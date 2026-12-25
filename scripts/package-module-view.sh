@@ -7,11 +7,19 @@ version=$3
 project="$module/Desktop/${module##*/}.Desktop.csproj"
 descriptor="$module/Desktop/desktop.json"
 if [[ ! -f $project && ! -f $descriptor ]]; then exit 0; fi
+
+build_options=()
+if [[ -n ${ROOK_ARTIFACTS_ROOT:-} ]]; then
+    build_options+=(--artifacts-path "$ROOK_ARTIFACTS_ROOT")
+fi
+
 files=$(jq -er 'select(.schemaVersion == 1 and (.dependencies | type == "array")) |
     [.assembly, .dependencies[]] | select(length == (unique | length)) |
     select(all(.[]; test("^[A-Za-z0-9_][A-Za-z0-9_.-]*\\.dll$"))) | .[]' "$descriptor")
 view=$(dotnet build "$project" --configuration Release --nologo -v:q -t:Build \
-    -p:ModuleVersion="$version" -p:DebugType=None -p:DebugSymbols=false -getProperty:TargetPath)
+    "${build_options[@]}" \
+    -p:ModuleVersion="$version" -p:DebugType=None -p:DebugSymbols=false \
+    -p:Deterministic=true -getProperty:TargetPath)
 [[ ${view##*/} == "${files%%$'\n'*}" ]] || { echo "Desktop assembly mismatch: $project" >&2; exit 1; }
 while IFS= read -r file; do
     source="${view%/*}/$file"

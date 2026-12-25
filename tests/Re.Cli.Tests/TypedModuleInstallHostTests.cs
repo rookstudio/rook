@@ -1,9 +1,11 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Re.Abi;
 using Re.Application;
 using Re.LauncherHost;
 using Re.Module.Sdk;
 using Re.Modules;
+using Re.Platform.Local;
 using Re.Product;
 using Re.Product.Api;
 
@@ -58,6 +60,7 @@ public sealed class TypedModuleInstallHostTests
 
             var oldGeneration = host.Current;
             var oldState = host.Launcher.Core.State.Snapshot();
+            var revisionBefore = ProductCatalogRevision.Read(host.Runtime.Paths);
             using var watchCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var watcher = host.Current.Api.WatchStateAsync(
                     new StateCursor(
@@ -138,6 +141,22 @@ public sealed class TypedModuleInstallHostTests
                 reloaded.CatalogGeneration.Should().Be(value.CatalogGeneration);
                 reloaded.Modules.Modules.Should().ContainSingle()
                     .Which.Module.Id.Should().Be(OfficialAddonHostFixture.AddonId);
+                reloaded.Modules.Plugins.Should()
+                    .Contain(plugin => plugin.Id == new PluginId("re.sample.external"));
+                var reloadedModules = await reloaded.Api.QueryModulesAsync(
+                    new ModulesQuery(IncludeHealth: false));
+                reloadedModules.Items.Should().ContainSingle()
+                    .Which.Id.Should().Be(OfficialAddonHostFixture.AddonId);
+                var revisionAfter = ProductCatalogRevision.Read(host.Runtime.Paths);
+                revisionAfter.Should().NotBeNull().And.NotBe(revisionBefore);
+                ModuleInventoryReadModelStore.ForPaths(host.Runtime.Paths)
+                    .TryRead(
+                        ReadModelCompatibilityContext.ForModuleInventory(host.Runtime.Paths),
+                        out var passiveInventory,
+                        out var passiveInventoryError)
+                    .Should().BeTrue(passiveInventoryError);
+                passiveInventory!.Modules.Should().ContainSingle()
+                    .Which.Id.Should().Be(OfficialAddonHostFixture.AddonId);
                 oldGeneration.IsRetired.Should().BeTrue();
                 oldServedDuringReload.Should().BeTrue(
                     "the previous generation must keep serving while the install reload runs");
@@ -540,6 +559,7 @@ public sealed class TypedModuleInstallHostTests
                 var request = new ModuleInstallRequest(
                     OfficialAddonHostFixture.AddonId,
                     Version: "1.0.0");
+                var revisionBeforeTampered = ProductCatalogRevision.Read(host.Runtime.Paths);
                 var plan = await host.Current.Api.PlanModuleInstallAsync(request);
                 var archive = Path.Combine(
                     tamperedFixture.Work,
@@ -557,6 +577,7 @@ public sealed class TypedModuleInstallHostTests
                 outcome.Status.Should().Be(OperationStatus.Failed);
                 outcome.Error!.Code.Should().Be(ModuleErrorCodes.PackageTampered);
                 outcome.Value.Should().BeNull();
+                ProductCatalogRevision.Read(host.Runtime.Paths).Should().Be(revisionBeforeTampered);
                 OfficialAddonStore.TryReadActive(
                         host.Runtime.Paths.UserModules,
                         OfficialAddonHostFixture.AddonId,
@@ -689,6 +710,26 @@ public sealed class TypedModuleInstallHostTests
             host.Current.Modules.Modules.Select(module => module.Module.Id)
                 .Should().Contain(OfficialAddonHostFixture.AddonId)
                 .And.Contain("fixture");
+
+            var dependency = OfficialAddonHostFixture.AddonId;
+            var items = (await host.Current.Api.QueryModulesAsync(new ModulesQuery())).Items;
+            items.Single(m => m.Id == dependency).Maintenance!.ActiveDependents.Should().Equal("fixture");
+            async Task Blocked(string id, ModulePackageAction action, string blocker)
+            {
+                var refusal = await CaptureApiExceptionAsync(() => host.Current.Api.PlanModuleInstallAsync(
+                    new ModuleInstallRequest(id, "1.0.0") { Action = action }));
+                refusal.Error.Message.Should().Contain(blocker);
+            }
+            await Blocked(dependency, ModulePackageAction.Disable, "fixture");
+            await Blocked(dependency, ModulePackageAction.Remove, "fixture");
+            await ChangeAsync(host, "fixture", "1.0.0", ModulePackageAction.Disable);
+            await ChangeAsync(host, dependency, "1.0.0", ModulePackageAction.Disable);
+            await Blocked(dependency, ModulePackageAction.Remove, "fixture");
+            await Blocked("fixture", ModulePackageAction.Enable, dependency);
+            await ChangeAsync(host, "fixture", "1.0.0", ModulePackageAction.Remove);
+            await ChangeAsync(host, dependency, "1.0.0", ModulePackageAction.Enable);
+            await ChangeAsync(host, dependency, "1.0.0", ModulePackageAction.Remove);
+            (await host.Current.Api.QueryModulesAsync(new ModulesQuery())).Items.Should().BeEmpty();
         }
         finally
         {
@@ -984,6 +1025,71 @@ public sealed class TypedModuleInstallHostTests
         }
     }
 
+    private static async Task<ModuleInstallOutcome> ChangeAsync(LauncherGenerationFixture host, string id,
+        string version, ModulePackageAction action)
+    {
+        var api = host.Current.Api;
+        var request = new ModuleInstallRequest(id, version) { Action = action };
+        var plan = await api.PlanModuleInstallAsync(request);
+        plan.Action.Should().Be(action);
+        var result = await (await api.InstallModuleAsync(request,
+            new ConsentGrant(plan.PlanId, plan.PlanHash, plan.RequiredGrants), Guid.NewGuid().ToString("N")))
+            .WaitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        result.Status.Should().Be(OperationStatus.Succeeded, result.Error?.Message);
+        result.Value!.Action.Should().Be(action);
+        return result.Value;
+    }
+
+    [Fact]
+    public async Task Signed_versions_switch_restore_and_remain_manageable_while_disabled()
+    {
+        using var fixture = new OfficialAddonHostFixture();
+        var previous = SaveEnvironment();
+        try
+        {
+            fixture.Prepare([fixture.PackageDirectory], installIntoStore: false, writeCache: true);
+            var type = typeof(Re.Sandbox.Guest.Fixture.InstallFixtureModule);
+            var first = fixture.CreatePackage("fixture", "1.0.0", moduleType: type);
+            var next = fixture.CreatePackage("fixture", "1.1.0", moduleType: type);
+            var release = fixture.CreatePackage("release-only", "1.0.0");
+            ApplyEnvironment(fixture, fixture.WriteRegistry("versions", [first, next]));
+            ConfigureReleaseAuthority(fixture, "release-only", release);
+            await using var host = await LauncherGenerationFixture.CreateAsync(
+                async (launcher, trust, ct) => await LauncherGenerationFactory.PrepareAsync(
+                    launcher.Runtime, trust, launcher.Time, ct),
+                profileRoot: fixture.Paths.ProfileRoot!, keepProfileOnDispose: true);
+            async Task<ModuleInfo> Installed() =>
+                (await host.Current.Api.QueryModulesAsync(new ModulesQuery())).Items.Single();
+            var catalog = await host.Current.Api.QueryModuleRegistryAsync(new ModuleRegistryQuery());
+            catalog.Items.Single().Versions.Should().Equal("1.1.0", "1.0.0");
+            await ChangeAsync(host, "fixture", "1.0.0", ModulePackageAction.Install);
+            await ChangeAsync(host, "fixture", "1.1.0", ModulePackageAction.Install);
+            (await Installed()).Maintenance!.RollbackVersion.Should().Be("1.0.0");
+            await ChangeAsync(host, "fixture", "1.0.0", ModulePackageAction.Rollback);
+            (await Installed()).Version.Should().Be("1.0.0");
+            await ChangeAsync(host, "fixture", "1.1.0", ModulePackageAction.Install);
+            await ChangeAsync(host, "fixture", "1.0.0", ModulePackageAction.SwitchVersion);
+            (await Installed()).Version.Should().Be("1.0.0");
+            var disable = new ModuleInstallRequest("fixture", "1.0.0") { Action = ModulePackageAction.Disable };
+            var plan = await host.Current.Api.PlanModuleInstallAsync(disable);
+            var wrongAction = await CaptureApiExceptionAsync(() => host.Current.Api.InstallModuleAsync(
+                disable with { Action = ModulePackageAction.Remove },
+                new ConsentGrant(plan.PlanId, plan.PlanHash, plan.RequiredGrants)));
+            wrongAction.Error.Code.Should().Be(ApiErrorCodes.ConsentPlanMismatch);
+            await ChangeAsync(host, "fixture", "1.0.0", ModulePackageAction.Disable);
+            (await Installed()).Maintenance.Should().Match<ModuleMaintenance>(state => state.Disabled && !state.Active);
+            host.Current.Modules.Modules.Should().BeEmpty();
+            await ChangeAsync(host, "fixture", "1.0.0", ModulePackageAction.Enable);
+            (await Installed()).Maintenance!.Active.Should().BeTrue();
+            await ChangeAsync(host, "fixture", "1.0.0", ModulePackageAction.Remove);
+            (await host.Current.Api.QueryModulesAsync(new ModulesQuery())).Items.Should().BeEmpty();
+        }
+        finally
+        {
+            RestoreEnvironment(previous);
+        }
+    }
+
     [Fact]
     public async Task Already_installed_third_party_module_no_op_reports_activation_and_no_restart()
     {
@@ -1024,6 +1130,8 @@ public sealed class TypedModuleInstallHostTests
             initial.Value.Activated.Should().BeTrue();
             initial.Value.RestartRequired.Should().BeFalse();
             initial.Value.OfficialAddon.Should().BeFalse();
+            var revisionAfterInitial = ProductCatalogRevision.Read(host.Runtime.Paths);
+            revisionAfterInitial.Should().NotBeNull();
 
             var noOpPlan = await host.Current.Api.PlanModuleInstallAsync(request);
             noOpPlan.AlreadyInstalled.Should().BeTrue();
@@ -1038,9 +1146,10 @@ public sealed class TypedModuleInstallHostTests
             noOp.Status.Should().Be(OperationStatus.Succeeded, noOp.Error?.Message);
             noOp.Value!.Installed.Should().BeFalse();
             noOp.Value.Changed.Should().BeFalse();
-            noOp.Value.Activated.Should().BeTrue();
+            noOp.Value!.Activated.Should().BeTrue();
             noOp.Value.RestartRequired.Should().BeFalse();
             noOp.Value.OfficialAddon.Should().BeFalse();
+            ProductCatalogRevision.Read(host.Runtime.Paths).Should().Be(revisionAfterInitial);
         }
         finally
         {

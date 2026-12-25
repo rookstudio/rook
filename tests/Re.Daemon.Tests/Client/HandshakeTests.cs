@@ -287,6 +287,133 @@ public sealed class HandshakeTests
     }
 
     [Fact]
+    public async Task Surface_form_calls_are_refused_before_sending_without_form_capability()
+    {
+        await using var daemon = new TestDaemon
+        {
+            Capabilities = DaemonCapabilities.Queries
+                | DaemonCapabilities.Plans
+                | DaemonCapabilities.Operations
+                | DaemonCapabilities.Surfaces
+                | DaemonCapabilities.SurfaceInstall
+                | DaemonCapabilities.SurfaceRemove,
+        };
+        await using var client = daemon.CreateClient();
+        ISurfaceFormApi formApi = client;
+        var request = ProtocolTestData.SurfaceForm();
+
+        var planError = await ClientTestData.CaptureApiExceptionAsync(
+            () => formApi.PlanSurfaceFormAsync(request).WaitAsync(Timeout));
+        planError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        planError.Error.Details.Should().ContainKey("capability").WhoseValue
+            .Should().Be(nameof(DaemonCapabilities.SurfaceForm));
+
+        var submitError = await ClientTestData.CaptureApiExceptionAsync(
+            () => formApi.SubmitSurfaceFormAsync(
+                request, WriteGrant, "key-form-old-daemon").WaitAsync(Timeout));
+        submitError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        submitError.Error.Details.Should().ContainKey("capability").WhoseValue
+            .Should().Be(nameof(DaemonCapabilities.SurfaceForm));
+        daemon.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Surface_form_calls_are_refused_before_sending_below_form_api_minor()
+    {
+        await using var daemon = new TestDaemon
+        {
+            Capabilities = DaemonCapabilities.Queries
+                | DaemonCapabilities.Plans
+                | DaemonCapabilities.Operations
+                | DaemonCapabilities.SurfaceForm,
+            ApiMinor = DaemonHandshake.SurfaceFormApiMinor - 1,
+        };
+        await using var client = daemon.CreateClient();
+        ISurfaceFormApi formApi = client;
+        var request = ProtocolTestData.SurfaceForm();
+
+        var planError = await ClientTestData.CaptureApiExceptionAsync(
+            () => formApi.PlanSurfaceFormAsync(request).WaitAsync(Timeout));
+        planError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        planError.Error.Details.Should().ContainKey("negotiatedApiMinor").WhoseValue
+            .Should().Be((DaemonHandshake.SurfaceFormApiMinor - 1)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        var submitError = await ClientTestData.CaptureApiExceptionAsync(
+            () => formApi.SubmitSurfaceFormAsync(
+                request, WriteGrant, "key-form-old-minor").WaitAsync(Timeout));
+        submitError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        daemon.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Surface_exchange_calls_are_refused_before_sending_without_exchange_capability()
+    {
+        await using var daemon = new TestDaemon
+        {
+            Capabilities = DaemonCapabilities.Queries
+                | DaemonCapabilities.Plans
+                | DaemonCapabilities.Operations
+                | DaemonCapabilities.Surfaces
+                | DaemonCapabilities.SurfaceInstall
+                | DaemonCapabilities.SurfaceRemove
+                | DaemonCapabilities.SurfaceForm,
+        };
+        await using var client = daemon.CreateClient();
+        ISurfaceExchangeApi exchangeApi = client;
+        var request = ProtocolTestData.SurfaceExchange();
+
+        var planError = await ClientTestData.CaptureApiExceptionAsync(
+            () => exchangeApi.PlanSurfaceExchangeAsync(request).WaitAsync(Timeout));
+        planError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        planError.Error.Details.Should().ContainKey("capability").WhoseValue
+            .Should().Be(nameof(DaemonCapabilities.SurfaceExchange));
+
+        var directError = await ClientTestData.CaptureApiExceptionAsync(
+            () => exchangeApi.ExchangeSurfaceAsync(request).WaitAsync(Timeout));
+        directError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+
+        var submitError = await ClientTestData.CaptureApiExceptionAsync(
+            () => exchangeApi.SubmitSurfaceExchangeAsync(
+                request, WriteGrant).WaitAsync(Timeout));
+        submitError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        daemon.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Surface_exchange_calls_are_refused_before_sending_below_exchange_api_minor()
+    {
+        await using var daemon = new TestDaemon
+        {
+            Capabilities = DaemonCapabilities.Queries
+                | DaemonCapabilities.Plans
+                | DaemonCapabilities.Operations
+                | DaemonCapabilities.SurfaceExchange,
+            ApiMinor = DaemonHandshake.SurfaceExchangeApiMinor - 1,
+        };
+        await using var client = daemon.CreateClient();
+        ISurfaceExchangeApi exchangeApi = client;
+        var request = ProtocolTestData.SurfaceExchange();
+
+        var planError = await ClientTestData.CaptureApiExceptionAsync(
+            () => exchangeApi.PlanSurfaceExchangeAsync(request).WaitAsync(Timeout));
+        planError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        planError.Error.Details.Should().ContainKey("negotiatedApiMinor").WhoseValue
+            .Should().Be((DaemonHandshake.SurfaceExchangeApiMinor - 1)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        var directError = await ClientTestData.CaptureApiExceptionAsync(
+            () => exchangeApi.ExchangeSurfaceAsync(request).WaitAsync(Timeout));
+        directError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+
+        var submitError = await ClientTestData.CaptureApiExceptionAsync(
+            () => exchangeApi.SubmitSurfaceExchangeAsync(
+                request, WriteGrant).WaitAsync(Timeout));
+        submitError.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        daemon.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Handshake_rejects_unexpected_minor_negotiation()
     {
         await using var daemon = new TestDaemon();

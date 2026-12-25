@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -7,6 +8,8 @@ using FluentAssertions;
 using Re.Product;
 using Respect.Avalonia.UI;
 using Rook.Desktop.App.Headless.Tests.Support;
+using Rook.Desktop.App.ViewModels;
+using Rook.Desktop.Core.Preferences;
 
 namespace Rook.Desktop.App.Headless.Tests;
 
@@ -45,6 +48,131 @@ public sealed class ShellLayoutTests
         await reopened.PumpAsync();
         restored.Children.Should().HaveCount(4);
         restored.GetVisualDescendants().OfType<NavigationItem>().Select(link => link.Content).Should().Equal("Play", "Library");
+    }
+
+    [AvaloniaFact]
+    public async Task Legacy_library_layout_migrates_to_shell_and_reset_preserves_library_preferences()
+    {
+        using var temp = new TempDirectory();
+        var preferencesPath = temp.File("desktop.json");
+        await File.WriteAllTextAsync(
+            preferencesPath,
+            """
+            {
+              "library": {
+                "layout": "table",
+                "sort": "name",
+                "dense": true,
+                "captionsBelow": true,
+                "flatGrid": true,
+                "pinsCollapsed": true,
+                "collectionsCollapsed": true,
+                "pins": ["game:eco:one"],
+                "visibilityOverrides": ["surface:a"],
+                "placementOrder": ["surface:b", "surface:a"],
+                "foldedGroups": ["group:one"]
+              }
+            }
+            """);
+        await using var host = await UiTestHost.CreateAsync(temp: temp, preferencesPath: preferencesPath);
+        var vm = host.ViewModel;
+        vm.LayoutPreferences.VisibilityOverrides.Should().Equal("surface:a");
+        vm.LayoutPreferences.PlacementOrder.Should().Equal("surface:b", "surface:a");
+        vm.LayoutPreferences.FoldedGroups.Should().Equal("group:one");
+        vm.Library.LayoutPreferences.Layout.Should().Be("table");
+        vm.Library.LayoutPreferences.Pins.Should().Equal("game:eco:one");
+
+        vm.ResetLayout();
+        await vm.FlushPreferencesAsync();
+        await host.PumpAsync();
+
+        vm.LayoutPreferences.VisibilityOverrides.Should().BeEmpty();
+        vm.LayoutPreferences.PlacementOrder.Should().BeEmpty();
+        vm.LayoutPreferences.FoldedGroups.Should().BeEmpty();
+        var library = vm.Library.LayoutPreferences;
+        library.Layout.Should().Be("table");
+        library.Sort.Should().Be("name");
+        library.Dense.Should().BeTrue();
+        library.CaptionsBelow.Should().BeTrue();
+        library.FlatGrid.Should().BeTrue();
+        library.PinsCollapsed.Should().BeTrue("shell layout reset must not reset library-specific preferences");
+        library.CollectionsCollapsed.Should().BeTrue("shell layout reset must not reset library-specific preferences");
+        library.Pins.Should().Equal("game:eco:one");
+
+        var saved = await new JsonDesktopPreferencesStore(preferencesPath).LoadAsync();
+        saved.Layout.Should().Be(new LayoutPreferences());
+        saved.Library.Layout.Should().Be("table");
+        saved.Library.Sort.Should().Be("name");
+        saved.Library.Dense.Should().BeTrue();
+        saved.Library.CaptionsBelow.Should().BeTrue();
+        saved.Library.FlatGrid.Should().BeTrue();
+        saved.Library.PinsCollapsed.Should().BeTrue();
+        saved.Library.CollectionsCollapsed.Should().BeTrue();
+        saved.Library.Pins.Should().Equal("game:eco:one");
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(preferencesPath));
+        var rawLibrary = document.RootElement.GetProperty("library");
+        rawLibrary.TryGetProperty("visibilityOverrides", out _).Should().BeFalse();
+        rawLibrary.TryGetProperty("placementOrder", out _).Should().BeFalse();
+        rawLibrary.TryGetProperty("foldedGroups", out _).Should().BeFalse();
+    }
+
+    [AvaloniaFact]
+    public async Task Shell_layout_updates_race_with_preference_saves_without_losing_changes()
+    {
+        using var temp = new TempDirectory();
+        await using var host = await UiTestHost.CreateAsync(temp: temp);
+        var vm = host.ViewModel;
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        vm.CustomizeLayout(["surface:one"], ["surface:one"]);
+        var windowTask = vm.UpdateWindowPreferencesAsync(1024, 700, "normal");
+        vm.CustomizeLayout(["surface:one", "surface:two"], ["surface:two", "surface:one"]);
+        vm.FoldGroup("group:one");
+        var themeTask = vm.SetThemeAsync("dark");
+        vm.FoldGroup("group:one");
+        vm.FoldGroup("group:one");
+        vm.FoldGroup(" ");
+        await themeTask;
+        await windowTask;
+        await vm.FlushPreferencesAsync();
+        await host.PumpAsync();
+
+        var layout = vm.LayoutPreferences;
+        layout.VisibilityOverrides.Should().Equal("surface:one", "surface:two");
+        layout.PlacementOrder.Should().Equal("surface:two", "surface:one");
+        layout.FoldedGroups.Should().Equal("group:one");
+        changed.Should().Contain(nameof(ShellWindowViewModel.LayoutPreferences));
+        var saved = await new JsonDesktopPreferencesStore(host.PreferencesPath).LoadAsync();
+        saved.Layout.Should().Be(layout);
+        saved.WindowWidth.Should().Be(1024);
+        saved.WindowHeight.Should().Be(700);
+        saved.WindowState.Should().Be("normal");
+        saved.ThemeId.Should().Be("dark");
+    }
+
+    [AvaloniaFact]
+    public async Task Detailed_review_preference_defaults_off_and_round_trips_across_reopen()
+    {
+        using var temp = new TempDirectory();
+        await using (var host = await UiTestHost.CreateAsync(temp: temp))
+        {
+            host.ViewModel.DetailedReview.Should().BeFalse();
+            await host.ViewModel.SetDetailedReviewAsync(true);
+            host.ViewModel.DetailedReview.Should().BeTrue();
+            await host.ViewModel.FlushPreferencesAsync();
+            var saved = await new JsonDesktopPreferencesStore(host.PreferencesPath).LoadAsync();
+            saved.DetailedReview.Should().BeTrue();
+        }
+
+        await using (var reopened = await UiTestHost.CreateAsync(temp: temp))
+        {
+            reopened.ViewModel.DetailedReview.Should().BeTrue();
+            await reopened.ViewModel.SetDetailedReviewAsync(false);
+            await reopened.ViewModel.FlushPreferencesAsync();
+            var saved = await new JsonDesktopPreferencesStore(reopened.PreferencesPath).LoadAsync();
+            saved.DetailedReview.Should().BeFalse();
+        }
     }
 
     [AvaloniaFact]

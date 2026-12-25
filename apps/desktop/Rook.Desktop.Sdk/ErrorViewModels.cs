@@ -94,7 +94,7 @@ public sealed class ErrorActionViewModel
         PresentedActionKinds.RestartDaemon => "Restart daemon",
         PresentedActionKinds.RefreshState => "Refresh",
         PresentedActionKinds.ResetPagination => "Reload",
-        PresentedActionKinds.ReviewPlan => "Review plan",
+        PresentedActionKinds.ReviewPlan => "Check again",
         PresentedActionKinds.ReattachOperation => "Reattach operation",
         PresentedActionKinds.DismissPrompt => "Dismiss prompt",
         PresentedActionKinds.WaitForOperations => "Wait for operations",

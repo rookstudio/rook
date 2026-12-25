@@ -1,10 +1,11 @@
+Status: current · Owner: rook · Read next: [module-sdk.md](module-sdk.md)
+
 # Accounts and provider modules
 
-Status: current · Owner: rook · Read next: [module-sdk.md](module-sdk.md)
 
 Implemented for offline, Microsoft, Ely.by, Hytale and SS14 boundaries. Accounts are provider-
 neutral: `AccountProvider -> AccountCapability -> GameModule`. Minecraft asks for
-`minecraft:game-session` (any launch provider) or `minecraft:java-session` (official licence proof);
+`minecraft:game-session` (online launch), `minecraft:client-download` or `minecraft:java-session` (official licence proof);
 Sunrise asks `minecraft:java-session`; Terraria future `steam:ticket`.
 
 ## Domain and capabilities
@@ -33,14 +34,15 @@ handle (retried next refresh).
 |---|---|---|
 | `minecraft:java-session` | Microsoft/Xbox | Sunrise and Minecraft official licence gate |
 | `minecraft:game-session` | Microsoft/Xbox, Ely.by, future | Minecraft launch |
+| `minecraft:client-download` | Microsoft/Xbox, Ely.by | Client installation and repair with an online game session |
 | `hytale:game-session` | `accounts.hytale` | Hytale launch |
 | `ss14:session` | `accounts.ss14` | SS14 launch |
 | `steam:ticket` | future | future Steam-backed game |
 
-`minecraft:java-session` is the official entitlement proof for downloads and `--offline`.
-`minecraft:game-session` is provider-neutral: any provider returning the same named material
-contract launches Minecraft; Minecraft never inspects `Account.Provider`. Official downloads remain
-separately gated. `IAccountSessionBroker.AcquireAsync(account, capabilities)` selects the first
+`minecraft:java-session` proves ownership for offline play and also permits installation.
+`minecraft:client-download` is a capability flag, not a credential and not ownership proof.
+`minecraft:game-session` supplies launch material without inspecting the provider id.
+`IAccountSessionBroker.AcquireAsync(account, capabilities)` selects the first
 advertised capability, refreshes expiring credentials and returns an opaque `AccountSession` with a
 read-only `ProjectCredential()` bound to that credential (cannot read another account).
 `Supports(account, capability)` answers without refresh/read. `AcquireMaterialAsync` asks an
@@ -115,11 +117,10 @@ its own identity: offline is useful where accepted; Minecraft refuses it for dow
 name); Sunrise passes `SUNRISE_PLAYER_NAME` only after Microsoft proves the Minecraft licence.
 
 Acceptance: with `accounts` and no online provider, offline works; base without `accounts` has no
-account module/commands. Removing Microsoft keeps offline/Ely.by login but Minecraft/Sunrise refuse
-downloads and Play without ownership proof. Removing Minecraft still allows login/management;
-Sunrise reports capability refusal without referencing Minecraft. Ely.by is refused for online
-Sunrise and Minecraft downloads/`--offline` but can launch an installed instance through
-`minecraft:game-session`. Selecting Steam for Minecraft reports a capability mismatch before launch.
+account module/commands. With only Ely.by installed, Minecraft can download, repair and launch
+online. This does not enable `--offline`, Sunrise or Microsoft-authenticated servers. Removing
+Minecraft still allows login and account management. Selecting an incompatible provider for a
+game reports a capability mismatch before launch.
 Tokens never appear in state/args/logs/journals/JSON.
 
 Boundaries: account providers are host-trusted, never guest contributions. Hytale/SS14 providers are

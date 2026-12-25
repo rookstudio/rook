@@ -152,7 +152,8 @@ internal static class LauncherGenerationFactory
         ModuleTrustPolicy trust,
         TimeProvider time,
         Action<PluginHost>? afterActivation,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IGuestGrantConsent? grantConsent = null)
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(trust);
@@ -228,6 +229,7 @@ internal static class LauncherGenerationFactory
                         services,
                         paths,
                         runtime.Prompt,
+                        grantConsent: grantConsent,
                         placementPolicy: placementPolicy,
                         unsandboxedGrants: runtime.ModuleUnsandboxedGrants,
                         time: time))
@@ -347,7 +349,7 @@ internal static class LauncherGenerationFactory
         PendingGeneration generation,
         Func<CatalogReloadRequest, CancellationToken, Task<CatalogReloadResult>> reloadCatalog,
         ModuleOperationDispatcher? dispatcher,
-        Func<string, string, CancellationToken, Task<ModuleInstallReloadObservation>> reloadModuleInstall,
+        Func<string, string, IGuestGrantConsent?, CancellationToken, Task<ModuleInstallReloadObservation>> reloadModuleInstall,
         Func<string, string, bool> isModuleLoadedInCurrentGeneration)
     {
         ArgumentNullException.ThrowIfNull(launcher);
@@ -432,6 +434,13 @@ internal static class LauncherGenerationFactory
         launch?.ConfigureSessionStopObserver(
             (stop, token) => diagnostics.CaptureSessionStopAsync(stop, token),
             () => snapshotStore.ReserveCaptureOrdinal(TimeSpan.FromMilliseconds(250)));
+        var inventory = new GenerationModuleCatalogSource(
+            launcher.Runtime.Paths, moduleDeployment, generation.Services, generation.Modules,
+            generation.CatalogSnapshot, generation.Revocations, generation.RevocationError);
+        var mutations = new GenerationModuleMutationSource(
+            launcher.Runtime, moduleDeployment, generation.Services, generation.CatalogSnapshot,
+            inventory, launcher.Time, () => launcher.Core.State.Snapshot().CatalogGeneration,
+            reloadModuleInstall, isModuleLoadedInCurrentGeneration);
         return new ApplicationApiDependencies
         {
             Games = games,
@@ -450,32 +459,9 @@ internal static class LauncherGenerationFactory
             Launch = launch,
             ContentUpdates = services.Find<ContentUpdateWorkflow>(),
             ContentPacks = services.Find<ContentPackWorkflow>(),
-            Modules = new GenerationModuleCatalogSource(
-                launcher.Runtime.Paths,
-                moduleDeployment,
-                generation.Services,
-                generation.Modules,
-                generation.CatalogSnapshot,
-                generation.Revocations,
-                generation.RevocationError),
-            ModuleMutations = new GenerationModuleMutationSource(
-                launcher.Runtime,
-                moduleDeployment,
-                generation.Services,
-                generation.CatalogSnapshot,
-                launcher.Time,
-                () => launcher.Core.State.Snapshot().CatalogGeneration,
-                reloadModuleInstall,
-                isModuleLoadedInCurrentGeneration),
-            UnsandboxedGrants = new GenerationModuleMutationSource(
-                launcher.Runtime,
-                moduleDeployment,
-                generation.Services,
-                generation.CatalogSnapshot,
-                launcher.Time,
-                () => launcher.Core.State.Snapshot().CatalogGeneration,
-                reloadModuleInstall,
-                isModuleLoadedInCurrentGeneration),
+            Modules = inventory,
+            ModuleMutations = mutations,
+            UnsandboxedGrants = mutations,
             ApplicationTriggers = services.Find<IApplicationTriggerSource>(),
             CatalogGeneration = generation.CatalogSnapshot.Generation,
             CatalogDigest = generation.CatalogSnapshot.Digest,

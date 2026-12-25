@@ -60,6 +60,13 @@ public enum DaemonCapabilities : uint
     /// <summary>Optional explicit surface package removal planning and dispatch; a removal can
     /// never be interpreted by a daemon that only knows installation.</summary>
     SurfaceRemove = 32768,
+
+    /// <summary>Optional provider-owned surface form planning and reviewed submission dispatch.</summary>
+    SurfaceForm = 65536,
+
+    /// <summary>Optional private surface exchange planning, direct read-only dispatch and reviewed
+    /// effectful dispatch with short-lived results.</summary>
+    SurfaceExchange = 131072,
 }
 
 /// <summary>First client frame on every connection: token proof, versions, client identity,
@@ -134,6 +141,14 @@ public static class DaemonHandshake
     /// <summary>First API minor that carries explicit surface package removal and package
     /// target/release/update metadata.</summary>
     public const int SurfaceRemovalApiMinor = 8;
+
+    /// <summary>First API minor that carries provider-owned surface form planning and reviewed
+    /// submission dispatch.</summary>
+    public const int SurfaceFormApiMinor = 9;
+
+    /// <summary>First API minor that carries private surface exchange planning, direct read-only
+    /// dispatch and reviewed effectful dispatch.</summary>
+    public const int SurfaceExchangeApiMinor = 10;
 
     private const string ClientProofDomain = "rook-daemon-client-v1\n";
     private const string ServerProofDomain = "rook-daemon-server-v1\n";

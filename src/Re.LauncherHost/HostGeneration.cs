@@ -81,6 +81,28 @@ internal sealed class HostGeneration : IAsyncDisposable
         }
     }
 
+    /// <summary>Whether the underlying generation API actually supports provider-owned surface
+    /// forms; the leased wrapper never advertises more than its inner implementation.</summary>
+    internal bool SupportsSurfaceForm
+    {
+        get
+        {
+            lock (_gate)
+                return _rawApi is ISurfaceFormApi;
+        }
+    }
+
+    /// <summary>Whether the underlying generation API actually supports private surface
+    /// exchange; the leased wrapper never advertises more than its inner implementation.</summary>
+    internal bool SupportsSurfaceExchange
+    {
+        get
+        {
+            lock (_gate)
+                return _rawApi is ISurfaceExchangeApi;
+        }
+    }
+
     internal int ActiveLeases
     {
         get
@@ -468,7 +490,8 @@ internal sealed class HostGeneration : IAsyncDisposable
     /// <see cref="WatchStateAsync"/> are backed only by the process-scoped coordinator/StateHub and
     /// therefore intentionally do not lease a generation; their streams never pin an old
     /// generation or execute module services.</summary>
-    private sealed class LeasedApplicationApi : IApplicationApi, ISurfaceApi, ISurfaceInstallApi
+    private sealed class LeasedApplicationApi : IApplicationApi, ISurfaceApi, ISurfaceInstallApi,
+        ISurfaceFormApi, ISurfaceExchangeApi
     {
         private readonly HostGeneration _generation;
         private IApplicationApi? _inner;
@@ -549,6 +572,95 @@ internal sealed class HostGeneration : IAsyncDisposable
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["capability"] = "surfaceInstall",
+                }));
+
+        // ---- ISurfaceFormApi ----
+        public Task<EffectPlanView> PlanSurfaceFormAsync(
+            SurfaceFormRequest request, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            return Call(async inner =>
+            {
+                if (inner is not ISurfaceFormApi forms)
+                    throw SurfaceFormUnavailable();
+                return await forms.PlanSurfaceFormAsync(request, ct).ConfigureAwait(false);
+            });
+        }
+
+        public Task<OperationHandle<bool>> SubmitSurfaceFormAsync(
+            SurfaceFormRequest request,
+            ConsentGrant consent,
+            string? idempotencyKey = null,
+            CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            ArgumentNullException.ThrowIfNull(consent);
+            return _generation.TrackOperation(() =>
+            {
+                if (Inner is not ISurfaceFormApi forms)
+                    throw SurfaceFormUnavailable();
+                return forms.SubmitSurfaceFormAsync(
+                    request, consent, idempotencyKey, ct);
+            });
+        }
+
+        private static ApiException SurfaceFormUnavailable() =>
+            new(new ApiError(
+                ApiErrorCodes.CapabilityUnavailable,
+                "Surface forms are not provided by this generation.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["capability"] = "surfaceForm",
+                }));
+
+        // ---- ISurfaceExchangeApi ----
+        public Task<SurfaceExchangeResult> ExchangeSurfaceAsync(
+            SurfaceExchangeRequest request, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            return Call(async inner =>
+            {
+                if (inner is not ISurfaceExchangeApi exchanges)
+                    throw SurfaceExchangeUnavailable();
+                return await exchanges.ExchangeSurfaceAsync(request, ct).ConfigureAwait(false);
+            });
+        }
+
+        public Task<EffectPlanView> PlanSurfaceExchangeAsync(
+            SurfaceExchangeRequest request, CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            return Call(async inner =>
+            {
+                if (inner is not ISurfaceExchangeApi exchanges)
+                    throw SurfaceExchangeUnavailable();
+                return await exchanges.PlanSurfaceExchangeAsync(request, ct).ConfigureAwait(false);
+            });
+        }
+
+        public Task<SurfaceExchangeResult> SubmitSurfaceExchangeAsync(
+            SurfaceExchangeRequest request,
+            ConsentGrant consent,
+            CancellationToken ct = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            ArgumentNullException.ThrowIfNull(consent);
+            return Call(async inner =>
+            {
+                if (inner is not ISurfaceExchangeApi exchanges)
+                    throw SurfaceExchangeUnavailable();
+                return await exchanges.SubmitSurfaceExchangeAsync(request, consent, ct)
+                    .ConfigureAwait(false);
+            });
+        }
+
+        private static ApiException SurfaceExchangeUnavailable() =>
+            new(new ApiError(
+                ApiErrorCodes.CapabilityUnavailable,
+                "Private surface exchange is not provided by this generation.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["capability"] = "surfaceExchange",
                 }));
 
         // ---- IOverviewApi ----

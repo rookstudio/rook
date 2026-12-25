@@ -417,11 +417,9 @@ public sealed class DaemonSessionCoordinator
         {
             try
             {
-                if (_state.Status == StateWatchStatus.Stopped && stateStamp is null)
-                {
-                    await _state.StartAsync(ct).ConfigureAwait(false);
-                }
-                else if (epochDiffersFromState || generationDiffersFromState)
+                // Use the accepted status for the initial watch as well. A second
+                // probe can return a different epoch between connection and watch.
+                if (stateStamp is null || epochDiffersFromState || generationDiffersFromState)
                 {
                     await _state.RestartAsync(
                         new StateCursor(

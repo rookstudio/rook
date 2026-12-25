@@ -49,6 +49,10 @@ public sealed class HandshakeAndCodesTests
         ((uint)DaemonCapabilities.Surfaces).Should().Be(8192);
         ((uint)DaemonCapabilities.SurfaceInstall).Should().Be(16384);
         ((uint)DaemonCapabilities.SurfaceRemove).Should().Be(32768);
+        ((uint)DaemonCapabilities.SurfaceForm).Should().Be(65536);
+        ((uint)DaemonCapabilities.SurfaceExchange).Should().Be(131072);
+        DaemonHandshake.SurfaceFormApiMinor.Should().Be(9);
+        DaemonHandshake.SurfaceExchangeApiMinor.Should().Be(10);
 
         var server = DaemonCapabilities.Queries | DaemonCapabilities.Operations;
         DaemonHandshake.SatisfiesCapabilities(server, DaemonCapabilities.Queries)
@@ -112,6 +116,48 @@ public sealed class HandshakeAndCodesTests
                 preview,
                 DaemonCapabilities.SurfaceRemove,
                 DaemonHandshake.SurfaceRemovalApiMinor)
+            .Should().BeFalse();
+
+        var form = response with
+        {
+            Capabilities = response.Capabilities | DaemonCapabilities.SurfaceForm,
+            NegotiatedApiMinor = DaemonHandshake.SurfaceFormApiMinor,
+        };
+        DaemonHandshake.OffersFeature(
+                form,
+                DaemonCapabilities.SurfaceForm,
+                DaemonHandshake.SurfaceFormApiMinor)
+            .Should().BeTrue();
+        DaemonHandshake.OffersFeature(
+                form with { NegotiatedApiMinor = DaemonHandshake.SurfaceFormApiMinor - 1 },
+                DaemonCapabilities.SurfaceForm,
+                DaemonHandshake.SurfaceFormApiMinor)
+            .Should().BeFalse();
+        DaemonHandshake.OffersFeature(
+                response,
+                DaemonCapabilities.SurfaceForm,
+                DaemonHandshake.SurfaceFormApiMinor)
+            .Should().BeFalse();
+
+        var exchange = response with
+        {
+            Capabilities = response.Capabilities | DaemonCapabilities.SurfaceExchange,
+            NegotiatedApiMinor = DaemonHandshake.SurfaceExchangeApiMinor,
+        };
+        DaemonHandshake.OffersFeature(
+                exchange,
+                DaemonCapabilities.SurfaceExchange,
+                DaemonHandshake.SurfaceExchangeApiMinor)
+            .Should().BeTrue();
+        DaemonHandshake.OffersFeature(
+                exchange with { NegotiatedApiMinor = DaemonHandshake.SurfaceExchangeApiMinor - 1 },
+                DaemonCapabilities.SurfaceExchange,
+                DaemonHandshake.SurfaceExchangeApiMinor)
+            .Should().BeFalse();
+        DaemonHandshake.OffersFeature(
+                response,
+                DaemonCapabilities.SurfaceExchange,
+                DaemonHandshake.SurfaceExchangeApiMinor)
             .Should().BeFalse();
     }
 

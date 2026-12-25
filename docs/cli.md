@@ -5,7 +5,13 @@ Read next: [Installation](install.md)
 # CLI guide
 
 `rl` is the primary supported interface; the typed daemon protocol/client expose the same product
-surface as the in-tree Avalonia desktop (not yet packaged).
+surface as the Avalonia desktop in [Rook Nightly](install.md#rook-nightly).
+
+Use `rl targets list <game-id>` to see the game's launch options. `rl library play <game-id>`
+previews the active option; `--target <target-id>` chooses another. `--profile` names a launcher
+data directory, not a game target. Add `--allow-launch` to
+start it. If switching the profile or applying content is required, the preview also asks for
+`--allow-write`. Games with dedicated setup or account flows return their own next command.
 
 ## First screen and play-time ledger
 

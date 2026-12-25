@@ -986,6 +986,7 @@ public sealed class ModulesApiTests
         public Task<ModuleInstallExecution> InstallAsync(
             ModuleInstallRequest request,
             ModuleInstallObservation observation,
+            Func<string, IReadOnlyList<string>, CancellationToken, Task<bool>> confirmAccess,
             CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();

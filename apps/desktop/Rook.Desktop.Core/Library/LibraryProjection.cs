@@ -63,6 +63,16 @@ internal static class LibraryProjection
         ArgumentNullException.ThrowIfNull(gameOffers);
         ArgumentNullException.ThrowIfNull(activeTriggers);
 
+        // Keep the full inventory for management, but do not synthesize playable cards
+        // from an installed package that the host deliberately did not start.
+        var inactive = modules.Where(module => module.Maintenance?.Active == false)
+            .Select(module => module.Id).ToHashSet(StringComparer.Ordinal);
+        if (inactive.Count != 0)
+        {
+            modules = modules.Where(module => !inactive.Contains(module.Id)).ToArray();
+            gameOffers = gameOffers.Where(offer => !inactive.Contains(offer.Id)).ToArray();
+        }
+
         var cardMatches = new (ModuleInfo Module, LibraryContribution? Contribution)?[cards.Count];
         var installedRows = new List<LibraryGameRow>(cards.Count);
         var matchedOffers = new bool[gameOffers.Count];

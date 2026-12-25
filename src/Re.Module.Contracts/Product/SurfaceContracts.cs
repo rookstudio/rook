@@ -31,6 +31,10 @@ public static class SurfaceSlots
     public const string Group = "group";
     /// <summary>A workspace link for games referenced by the named section.</summary>
     public const string Game = "game";
+    /// <summary>Embeds the named section's matching game items in the game workspace.</summary>
+    public const string GameTab = "game-tab";
+    /// <summary>Offers the module in Library and Play, opening its matching game tab or section.</summary>
+    public const string GameMenu = "game-menu";
 }
 
 /// <summary>One stable placement owned by its surface. Navigation stays inside the host.</summary>
@@ -38,7 +42,8 @@ public sealed record SurfaceMount(string Id, string Slot)
 {
     /// <summary>Optional label instead of the screen or group title.</summary>
     public string? Title { get; init; }
-    /// <summary>Target section. Required for group and game placements.</summary>
+    /// <summary>Target section. Required for group and game placements; game-tab and game-menu
+    /// also require the section to contain an item with a matching game id.</summary>
     public string? SectionId { get; init; }
     /// <summary>Named or custom animated symbol.</summary>
     public SurfaceGlyph? Glyph { get; init; }
@@ -82,6 +87,100 @@ public sealed record SurfaceItem(
     /// tool row shown beside a game row. The host only correlates records; it never navigates
     /// or mutates through this id.</summary>
     public string? RelatedItemId { get; init; }
+
+    /// <summary>Optional exact per-game target id this row addresses within
+    /// <see cref="GameId"/>, carried unchanged by the host. Null addresses the game as a whole;
+    /// a non-null id requires <see cref="GameId"/>.</summary>
+    public string? TargetId { get; init; }
+
+    /// <summary>Optional provider-owned typed form. Never combined with <see cref="Package"/>;
+    /// may accompany <see cref="GameId"/>.</summary>
+    public SurfaceForm? Form { get; init; }
+}
+
+/// <summary>A provider-owned typed form displayed for one surface item. Fields are declared,
+/// never drawn; an editable form carries a human submit verb, a provider-owned revision token
+/// and a closed set of effects. A null submit verb means the whole form is read-only and declares
+/// no revision or effects.</summary>
+public sealed record SurfaceForm(
+    IReadOnlyList<Re.Vocab.Core.SettingField> Fields,
+    string? Submit = null,
+    string? Revision = null,
+    IReadOnlyList<string>? Effects = null);
+
+/// <summary>The closed set of lower-case effect tokens a surface form may declare.</summary>
+public static class SurfaceFormEffects
+{
+    /// <summary>Writes provider-owned state.</summary>
+    public const string Write = "write";
+    /// <summary>Deletes provider-owned state.</summary>
+    public const string Delete = "delete";
+    /// <summary>Uses the network.</summary>
+    public const string Network = "network";
+    /// <summary>Starts or observes a process.</summary>
+    public const string Process = "process";
+
+    /// <summary>True when the token names one of the supported effect tokens.</summary>
+    public static bool IsKnown(string? effect) =>
+        effect is Write or Delete or Network or Process;
+}
+
+/// <summary>A reviewed form submission routed to the owning surface item. Values carry exact
+/// editable field names and their canonical text; read-only fields and extra keys are rejected.</summary>
+public sealed record SurfaceFormRequest(
+    string SurfaceId,
+    string ItemId,
+    string Revision,
+    IReadOnlyDictionary<string, string> Values);
+
+/// <summary>Optional form submission capability on the provider of a surface. The host calls
+/// <see cref="SubmitAsync"/> only after schema validation, a reviewed plan and a fresh
+/// re-resolution; the provider rechecks semantics, revision and existing permissions before
+/// writing. A refusal throws <see cref="SurfaceEditException"/>.</summary>
+public interface ISurfaceFormProvider : IModuleSurfaceProvider
+{
+    /// <summary>Applies one validated form submission after rechecking semantics, revision and
+    /// permissions.</summary>
+    Task SubmitAsync(SurfaceFormRequest request, CancellationToken ct);
+}
+
+/// <summary>One private surface exchange request. <see cref="Action"/> must be declared in the
+/// owning provider's <see cref="ISurfaceExchangeProvider.Exchanges"/>; <see cref="ItemId"/> when
+/// supplied names an item in the current surface snapshot; <see cref="Input"/>, the sorted
+/// <see cref="Options"/> map and the optional provider-owned <see cref="Revision"/> are bound
+/// exactly into any reviewed plan and are never persisted or echoed in errors.</summary>
+public sealed record SurfaceExchangeRequest(
+    string SurfaceId,
+    string Action,
+    string? ItemId = null,
+    string? Input = null,
+    IReadOnlyDictionary<string, string>? Options = null,
+    string? Revision = null);
+
+/// <summary>Short-lived private result returned directly to the requesting caller. The output and
+/// sections are sensitive direct data: they are never shown in overview, history, events, logs or
+/// operation persistence.</summary>
+public sealed record SurfaceExchangeResult(
+    string? Output = null,
+    IReadOnlyList<SurfaceSection>? Sections = null,
+    string? Revision = null);
+
+/// <summary>Optional private exchange capability on the provider of a surface. The provider
+/// declares every supported action and its effect tokens statically so the host never trusts a
+/// client effect list and never invokes an undeclared action. Effect tokens are the closed
+/// <see cref="SurfaceFormEffects"/> set; an empty list declares a read-only action. A provider
+/// refusal throws <see cref="SurfaceEditException"/> and may use any safe stable code.</summary>
+public interface ISurfaceExchangeProvider : IModuleSurfaceProvider
+{
+    /// <summary>Every supported action mapped to its declared effect tokens. An unknown action is
+    /// refused; an empty list is read-only; tokens come from <see cref="SurfaceFormEffects"/>.</summary>
+    IReadOnlyDictionary<string, IReadOnlyList<string>> Exchanges { get; }
+
+    /// <summary>Runs one declared action after the host has validated the request, ownership and
+    /// required consent. The provider rechecks semantics, revision and permissions.</summary>
+    Task<SurfaceExchangeResult> ExchangeAsync(
+        SurfaceExchangeRequest request,
+        CancellationToken ct = default);
 }
 
 /// <summary>Display metadata for a pinned build. Revision is an opaque SHA-512 identity

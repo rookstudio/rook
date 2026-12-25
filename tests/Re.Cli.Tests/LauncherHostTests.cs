@@ -25,6 +25,7 @@ public sealed class LauncherHostTests
             var options = new LauncherHostOptions
             {
                 ConfigurePlatformPlugins = _ => composed = true,
+                ReadDaemonStatus = PlatformComposition.ReadDaemonStatusAsync,
                 BundleRoot = Path.Combine(root, "missing-bundle"),
                 Clock = () => new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero),
             };
@@ -37,6 +38,15 @@ public sealed class LauncherHostTests
             {
                 var data = document.RootElement.GetProperty("data");
                 data.GetProperty("games").GetArrayLength().Should().Be(0);
+            }
+
+            var daemon = await RunAsync(["--profile", root, "--json", "daemon", "status"], options);
+            daemon.Exit.Should().Be(0, daemon.Error);
+            using (var document = JsonDocument.Parse(daemon.Output))
+            {
+                var data = document.RootElement.GetProperty("data");
+                data.GetProperty("listening").GetBoolean().Should().BeFalse();
+                data.GetProperty("pidAlive").GetBoolean().Should().BeFalse();
             }
 
             var schema = await RunAsync(

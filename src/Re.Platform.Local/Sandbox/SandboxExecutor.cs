@@ -435,6 +435,12 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
         var stdin = process.StandardInput.BaseStream;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
         linked.CancelAfter(plan.Limits.WallTime);
+        using var workerTime = plan.Limits.WallTime > SandboxProfiles.LinuxX64ManagedV1.Limits.WallTime && hostCall is not null
+            ? CancellationTokenSource.CreateLinkedTokenSource(linked.Token) : null;
+        var channelToken = workerTime?.Token ?? linked.Token;
+        var workerBudget = SandboxProfiles.LinuxX64ManagedV1.Limits.WallTime;
+        var workerStarted = stopwatch.Elapsed;
+        workerTime?.CancelAfter(workerBudget);
         var cancelled = false;
         var timedOut = false;
         SandboxFrame? terminal = null;
@@ -444,13 +450,13 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
         {
             try
             {
-                await stdin.WriteAsync(requestBytes.AsMemory(), linked.Token).ConfigureAwait(false);
-                await stdin.FlushAsync(linked.Token).ConfigureAwait(false);
+                await stdin.WriteAsync(requestBytes.AsMemory(), channelToken).ConfigureAwait(false);
+                await stdin.FlushAsync(channelToken).ConfigureAwait(false);
                 await WriteFrameOrThrowAsync(
                     stdin,
                     SandboxFrames.Hello(handshake, sequence: 1),
-                    linked.Token).ConfigureAwait(false);
-                var ready = await receiver.ReadFrameAsync(linked.Token).ConfigureAwait(false);
+                    channelToken).ConfigureAwait(false);
+                var ready = await receiver.ReadFrameAsync(channelToken).ConfigureAwait(false);
                 if (ready.IsEndOfStream)
                 {
                     protocolError = new(
@@ -477,11 +483,11 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
                             callId: 1,
                             operation,
                             sequence: 2),
-                        linked.Token).ConfigureAwait(false);
+                        channelToken).ConfigureAwait(false);
                     long hostSequence = 3;
                     while (true)
                     {
-                        var guestRead = await receiver.ReadFrameAsync(linked.Token).ConfigureAwait(false);
+                        var guestRead = await receiver.ReadFrameAsync(channelToken).ConfigureAwait(false);
                         if (guestRead.IsEndOfStream)
                         {
                             protocolError = new(
@@ -505,11 +511,23 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
                                 requestPayload.Operation,
                                 requestPayload.ResourceId,
                                 requestPayload.Arguments);
+                            if (workerTime is not null)
+                            {
+                                workerBudget -= stopwatch.Elapsed - workerStarted;
+                                workerTime.CancelAfter(Timeout.InfiniteTimeSpan);
+                                if (workerBudget <= TimeSpan.Zero)
+                                    throw new OperationCanceledException();
+                            }
                             var reply = await InvokeHostCallAsync(
                                     hostCall,
                                     call,
                                     linked.Token)
                                 .ConfigureAwait(false);
+                            if (workerTime is not null)
+                            {
+                                workerStarted = stopwatch.Elapsed;
+                                workerTime.CancelAfter(workerBudget);
+                            }
                             var encoded = SandboxHostCallCodec.Encode(
                                 reply,
                                 SandboxChannelLimits.Default);
@@ -538,7 +556,7 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
                                     requestCallId,
                                     encoded.Envelope,
                                     sequence: hostSequence++),
-                                linked.Token).ConfigureAwait(false);
+                                channelToken).ConfigureAwait(false);
                             continue;
                         }
 
@@ -607,7 +625,7 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
             {
                 try
                 {
-                    await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
+                    await process.WaitForExitAsync(channelToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -631,7 +649,7 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
         {
             try
             {
-                var trailing = await receiver.ReadFrameAsync(linked.Token).ConfigureAwait(false);
+                var trailing = await receiver.ReadFrameAsync(channelToken).ConfigureAwait(false);
                 if (!trailing.IsEndOfStream)
                 {
                     protocolError = trailing.Error ?? new(

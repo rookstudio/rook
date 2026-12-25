@@ -26,7 +26,7 @@
             <StackPanel Spacing="3">
               <TextBlock Text="{Binding DisplayName}" Foreground="White" FontSize="16" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
               <DockPanel HorizontalAlignment="Left" TextElement.Foreground="#E2E3EA" TextElement.FontSize="12">
-                <TextBlock DockPanel.Dock="Right" Text="{Binding PlayTime, StringFormat='  ·  {0}'}" IsVisible="{Binding CanOpen}" />
+                <TextBlock DockPanel.Dock="Right" Text="{Binding PlayTime, StringFormat='  ·  {0}'}" IsVisible="{Binding HasPlayTime}" />
                 <TextBlock DockPanel.Dock="Right" Text="  ·  Not installed" IsVisible="{Binding NeedsDownload}" />
                 <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" />
               </DockPanel>
@@ -45,14 +45,15 @@
             <StackPanel Classes="legend" Spacing="4">
               <TextBlock Classes="name" Text="{Binding DisplayName}" ToolTip.Tip="{Binding DisplayName}" />
               <DockPanel Classes="meta" HorizontalAlignment="Left" ToolTip.Tip="{Binding Status}">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="7" Margin="7,0,0,0">
-                  <Ellipse Width="3" Height="3" Fill="{Binding $parent[StackPanel].(TextElement.Foreground)}" Opacity="0.65" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
+                            Spacing="7" Margin="7,0,0,0" IsVisible="{Binding HasPlayTime}">
+                  <Ellipse Width="3" Height="3" VerticalAlignment="Center" Fill="{Binding $parent[StackPanel].(TextElement.Foreground)}" Opacity="0.65" />
                   <TextBlock Text="{Binding PlayTime}" />
                 </StackPanel>
                 <TextBlock DockPanel.Dock="Right" Text="Update" IsVisible="{Binding HasUpdate}" Foreground="#FFBE8B" Margin="6,0,0,0" />
                 <Panel>
                   <DockPanel Classes="source" Classes.missing="{Binding NeedsDownload}">
-                    <ui:Glyph Kind="Download" Width="12" Height="12" Margin="0,0,5,0" IsVisible="{Binding NeedsDownload}" />
+                    <ui:Glyph Kind="Download" Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,5,0" IsVisible="{Binding NeedsDownload}" />
                     <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" />
                   </DockPanel>
                   <TextBlock Classes="when" Text="{Binding WhenPlayed}" TextTrimming="CharacterEllipsis" />
@@ -72,9 +73,9 @@
               <TextBlock Text="{Binding DisplayName}" Classes="name" ToolTip.Tip="{Binding DisplayName}" />
               <TextBlock Text="Update available" Classes="caption" IsVisible="{Binding HasUpdate}" />
             </StackPanel>
-            <DockPanel Grid.Column="2" Classes="meta source" Classes.missing="{Binding NeedsDownload}" HorizontalAlignment="Left" ToolTip.Tip="{Binding Status}">
-              <TextBlock DockPanel.Dock="Right" Text="{Binding PlayTime}" Margin="10,0,0,0" Classes="muted" />
-              <ui:Glyph Kind="Download" Width="13" Height="13" Margin="0,0,5,0" IsVisible="{Binding NeedsDownload}" />
+            <DockPanel Grid.Column="2" Classes="meta source" Classes.missing="{Binding NeedsDownload}" ToolTip.Tip="{Binding Status}">
+              <TextBlock DockPanel.Dock="Right" Text="{Binding PlayTime}" IsVisible="{Binding HasPlayTime}" Margin="10,0,0,0" Classes="muted" />
+              <ui:Glyph Kind="Download" Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,5,0" IsVisible="{Binding NeedsDownload}" />
               <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" />
             </DockPanel>
             <TextBlock Grid.Column="3" Text="{Binding WhenPlayed}" Classes="caption" ToolTip.Tip="{Binding PlayedDate}" />
@@ -90,8 +91,8 @@
             <sdk:GameArtwork Width="34" Height="34" CornerRadius="6" />
             <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontWeight="SemiBold" ToolTip.Tip="{Binding DisplayName}" />
             <DockPanel Grid.Column="2" Classes="meta source" Classes.missing="{Binding NeedsDownload}" ToolTip.Tip="{Binding Status}">
-              <ui:Glyph Kind="Download" Width="13" Height="13" Margin="0,0,5,0" IsVisible="{Binding NeedsDownload}" />
-              <TextBlock Text="{Binding Caption}" />
+              <ui:Glyph Kind="Download" Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,5,0" IsVisible="{Binding NeedsDownload}" />
+              <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" />
             </DockPanel>
             <TextBlock Grid.Column="3" Text="{Binding WhenPlayed}" Classes="muted" ToolTip.Tip="{Binding PlayedDate}" />
             <TextBlock Grid.Column="4" Text="{Binding PlayTime}" Classes="muted" />
@@ -132,23 +133,23 @@
       </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="LibraryLink" x:DataType="lib:ILibraryNavigation">
-      <Panel>
-        <ui:NavigationItem Content="Library" Icon="Library"
+        <ui:NavigationItem Content="Library" Icon="Library" Classes="dropTarget" Tag="library"
+                           Badge="{Binding Library.Total}"
                            Command="{Binding Library.SelectScopeCommand}" CommandParameter="all">
+          <ui:NavigationItem.IsBusy>
+            <MultiBinding Converter="{x:Static BoolConverters.Or}">
+              <Binding Path="Library.IsLoading" /><Binding Path="Library.IsOpeningGame" />
+            </MultiBinding>
+          </ui:NavigationItem.IsBusy>
           <ui:NavigationItem.IsCurrent>
             <MultiBinding Converter="{x:Static BoolConverters.And}">
               <Binding Path="InLibrary" /><Binding Path="LibraryRootSelected" />
             </MultiBinding>
           </ui:NavigationItem.IsCurrent>
         </ui:NavigationItem>
-        <Border Classes="expanded badge tally">
-          <TextBlock Text="{Binding Library.Total}" />
-        </Border>
-      </Panel>
     </DataTemplate>
     <DataTemplate x:Key="FavoriteLink" x:DataType="lib:ILibraryNavigation">
-      <Panel>
-        <ui:NavigationItem Content="Favorites" Icon="Star"
+        <ui:NavigationItem Content="Favorites" Icon="Star" Badge="{Binding Library.FavoriteCount}"
                            Command="{Binding Library.SelectScopeCommand}" CommandParameter="favorites"
                            Classes="dropTarget" Tag="favorites">
           <ui:NavigationItem.IsCurrent>
@@ -157,10 +158,6 @@
             </MultiBinding>
           </ui:NavigationItem.IsCurrent>
         </ui:NavigationItem>
-        <Border Classes="expanded badge tally">
-          <TextBlock Text="{Binding Library.FavoriteCount}" />
-        </Border>
-      </Panel>
     </DataTemplate>
     <DataTemplate x:Key="RecentLink" x:DataType="lib:ILibraryNavigation">
       <ui:NavigationItem Content="Recently played" Icon="Clock"
@@ -173,7 +170,7 @@
       </ui:NavigationItem>
     </DataTemplate>
     <DataTemplate x:Key="PinnedGroup" x:DataType="lib:ILibraryNavigation">
-      <StackPanel Classes="navGroup">
+      <StackPanel Classes="navGroup pinGroup dropTarget" Tag="pins" Background="Transparent">
         <DockPanel Classes="expanded railHeader dropTarget" Tag="pins">
           <Button DockPanel.Dock="Right" Classes="icon" ToolTip.Tip="Configure pins" Click="ConfigurePinsClick">
             <ui:Glyph Kind="Plus" />
@@ -204,6 +201,16 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
+        <Border Classes="pinSlot dropTarget" Tag="pins" Height="42" CornerRadius="10">
+          <Panel IsHitTestVisible="False">
+            <Rectangle RadiusX="10" RadiusY="10" Stroke="{DynamicResource RespectAccentBrush}"
+                       StrokeThickness="1.5" StrokeDashArray="4,3" Opacity="0.8" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+              <ui:Glyph Kind="Pin" Width="17" Height="17" Foreground="{DynamicResource RespectAccentBrush}" />
+              <TextBlock Classes="expanded" Text="Pin here" FontWeight="SemiBold" FontSize="13" />
+            </StackPanel>
+          </Panel>
+        </Border>
       </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="CollectionGroup" x:DataType="lib:ILibraryNavigation">
@@ -223,7 +230,7 @@
           <ItemsControl x:Name="Folders" Classes="navGroup" ItemsSource="{Binding Library.Collections}" IsVisible="{Binding Library.CollectionsExpanded}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="lib:LibraryCollection">
-                <ui:NavigationItem Icon="Folder"
+                <ui:NavigationItem Icon="Folder" Badge="{Binding Count}"
                                    AutomationProperties.Name="{Binding Name}" Classes="dropTarget"
                                    Command="{Binding $parent[Window].((lib:ILibraryNavigation)DataContext).Library.SelectScopeCommand}"
                                    CommandParameter="{Binding Scope}" ContextRequested="CollectionMenu">
@@ -233,12 +240,7 @@
                       <Binding Path="$parent[Window].((lib:ILibraryNavigation)DataContext).IsLibraryActive" />
                     </MultiBinding>
                   </ui:NavigationItem.IsCurrent>
-                  <DockPanel>
-                    <Border DockPanel.Dock="Right" Classes="badge" Margin="6,0,4,0" Padding="6,2">
-                      <TextBlock Text="{Binding Count}" />
-                    </Border>
-                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                  </DockPanel>
+                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </ui:NavigationItem>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
@@ -248,46 +250,35 @@
     </DataTemplate>
   </UserControl.Resources>
   <Grid x:Name="Page" RowDefinitions="Auto,Auto,Auto,*,Auto" Classes.dense="{Binding Dense}" Classes.portrait="{Binding IsPortrait}">
-    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,12">
+    <ui:PageHeader Classes="headline withTabs">
       <DockPanel HorizontalAlignment="Left">
         <Border DockPanel.Dock="Right" Classes="badge" VerticalAlignment="Center" Margin="14,0,0,0">
           <TextBlock Text="{Binding ScopeCount}" FontSize="13" />
         </Border>
         <TextBlock Text="{Binding Title}" Classes="page-title" TextTrimming="CharacterEllipsis" />
       </DockPanel>
-      <Button Grid.Column="1" Classes="icon" ToolTip.Tip="Refresh library" Command="{Binding RefreshCommand}">
-        <ui:Glyph Kind="Refresh" />
-      </Button>
-      <Button Grid.Column="2" Classes="primary" Command="{Binding FindGamesCommand}" Height="38" Padding="16,6" ToolTip.Tip="Discover games in the signed catalog">
-        <StackPanel Orientation="Horizontal" Spacing="10"><ui:Glyph Width="15" Height="15" Kind="Plus" /><TextBlock Text="Add games" /></StackPanel>
-      </Button>
-    </Grid>
-    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="0,0,0,11">
-      <Border Grid.ColumnSpan="2" Height="1" Background="{DynamicResource RespectBorderBrush}" VerticalAlignment="Bottom" />
-      <StackPanel Classes="tabs" Orientation="Horizontal" Spacing="24">
-        <Panel>
-          <Button Classes="quiet tab" Classes.active="{Binding AllStates}" Content="All games" Tag="all" Click="QuickFilter" />
-          <ui:SelectionMarker Active="{Binding AllStates}" />
-        </Panel>
-        <Panel>
-          <Button Classes="quiet tab" Classes.active="{Binding LocalSelected}" Tag="local" Click="QuickFilter">
-            <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="Installed" /><TextBlock Classes="count" Text="{Binding LocalCount}" /></StackPanel>
-          </Button>
-          <ui:SelectionMarker Active="{Binding LocalSelected}" />
-        </Panel>
-        <Panel>
-          <Button Classes="quiet tab" Classes.active="{Binding MissingSelected}" Tag="missing" Click="QuickFilter">
-            <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="Not installed" /><TextBlock Classes="count" Text="{Binding MissingCount}" /></StackPanel>
-          </Button>
-          <ui:SelectionMarker Active="{Binding MissingSelected}" />
-        </Panel>
+      <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="10">
+        <Button Classes="icon" ToolTip.Tip="Refresh library" Command="{Binding RefreshCommand}">
+          <ui:Glyph Kind="Refresh" />
+        </Button>
+        <Button Grid.Column="1" Classes="primary" Command="{Binding FindGamesCommand}" Height="38" Padding="16,6" ToolTip.Tip="Choose a game on this PC, connect a store or browse the catalog">
+          <StackPanel Orientation="Horizontal" Spacing="10"><ui:Glyph Width="15" Height="15" Kind="Plus" /><TextBlock Text="Add games" /></StackPanel>
+        </Button>
+      </Grid>
+    </ui:PageHeader>
+    <ui:PageToolbar Grid.Row="1" Classes="catalog">
+      <StackPanel Orientation="Horizontal" Spacing="24">
+        <ui:PageTab Content="All games" Tag="all" Click="QuickFilter" IsActive="{Binding AllStates}" />
+        <ui:PageTab Content="Installed" Count="{Binding LocalCount}" Tag="local" Click="QuickFilter" IsActive="{Binding LocalSelected}" />
+        <ui:PageTab Content="Not installed" Count="{Binding MissingCount}" Tag="missing" Click="QuickFilter" IsActive="{Binding MissingSelected}" />
       </StackPanel>
-      <Grid Classes="tools" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+      <Grid Classes="tools" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" VerticalAlignment="Center">
         <Panel>
           <TextBox x:Name="GameQuery" Classes="search clearButton" Text="{Binding SearchText, Mode=TwoWay}" AutomationProperties.Name="Search games"
                    ToolTip.Tip="{OnPlatform 'Search  ·  /  or  Ctrl + F', macOS='Search  ·  /  or  ⌘ + F'}" PlaceholderText="Find a game" />
-          <Border Width="19" Height="19" CornerRadius="4" BorderThickness="1"
-                  BorderBrush="{DynamicResource RespectBorderBrush}" HorizontalAlignment="Right" Margin="0,0,10,0" IsHitTestVisible="False">
+          <Border Width="20" Height="20" CornerRadius="5" BorderThickness="1" Background="{DynamicResource RespectHoverBrush}"
+                  BorderBrush="{DynamicResource RespectBorderBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  Margin="0,0,8,0" IsHitTestVisible="False">
             <Border.IsVisible>
               <MultiBinding Converter="{x:Static BoolConverters.And}">
                 <Binding Path="!IsFocused" ElementName="GameQuery" />
@@ -308,34 +299,23 @@
           </StackPanel>
         </Button>
         <Border Grid.Column="3" Width="1" Height="20" Background="{DynamicResource RespectBorderBrush}" Margin="5,0" />
-        <Border Grid.Column="4" Classes="modes" Background="{DynamicResource RespectHoverBrush}" CornerRadius="9" Padding="3">
+        <Border Grid.Column="4" Classes="segments">
           <StackPanel Orientation="Horizontal" Spacing="2">
-            <Panel>
-              <ui:SelectionMarker Active="{Binding IsGrid}" />
-              <Button Classes="icon" Classes.selected="{Binding IsGrid}" ToolTip.Tip="Grid" Command="{Binding LayoutCommand}" CommandParameter="grid"><ui:Glyph Kind="Grid" /></Button>
-            </Panel>
-            <Panel>
-              <ui:SelectionMarker Active="{Binding IsPortrait}" />
-              <Button Classes="icon" Classes.selected="{Binding IsPortrait}" ToolTip.Tip="Posters" Command="{Binding LayoutCommand}" CommandParameter="portrait"><ui:Glyph Kind="Portrait" /></Button>
-            </Panel>
-            <Panel>
-              <ui:SelectionMarker Active="{Binding IsList}" />
-              <Button Classes="icon" Classes.selected="{Binding IsList}" ToolTip.Tip="List" Command="{Binding LayoutCommand}" CommandParameter="list"><ui:Glyph Kind="List" /></Button>
-            </Panel>
-            <Panel>
-              <ui:SelectionMarker Active="{Binding IsTable}" />
-              <Button Classes="icon" Classes.selected="{Binding IsTable}" ToolTip.Tip="Table" Command="{Binding LayoutCommand}" CommandParameter="table"><ui:Glyph Kind="Table" /></Button>
-            </Panel>
+            <Button Classes="icon segment" Classes.current="{Binding IsGrid}" ToolTip.Tip="Grid" Command="{Binding LayoutCommand}" CommandParameter="grid"><ui:Glyph Kind="Grid" /></Button>
+            <Button Classes="icon segment" Classes.current="{Binding IsPortrait}" ToolTip.Tip="Posters" Command="{Binding LayoutCommand}" CommandParameter="portrait"><ui:Glyph Kind="Portrait" /></Button>
+            <Button Classes="icon segment" Classes.current="{Binding IsList}" ToolTip.Tip="List" Command="{Binding LayoutCommand}" CommandParameter="list"><ui:Glyph Kind="List" /></Button>
+            <Button Classes="icon segment" Classes.current="{Binding IsTable}" ToolTip.Tip="Table" Command="{Binding LayoutCommand}" CommandParameter="table"><ui:Glyph Kind="Table" /></Button>
           </StackPanel>
         </Border>
+        <Button Grid.Column="5" Classes="icon" ToolTip.Tip="View options" Click="ViewMenu">
+          <ui:Glyph Kind="Settings" />
+        </Button>
       </Grid>
-    </Grid>
+    </ui:PageToolbar>
     <StackPanel Grid.Row="2" Spacing="6">
       <Border Classes="subtle" IsVisible="{Binding HasError}">
         <ContentControl Content="{Binding Error}" ContentTemplate="{StaticResource ErrorDetail}" />
       </Border>
-      <TextBlock Text="Loading library..." Classes="muted" IsVisible="{Binding IsInitialLoading}" />
-      <TextBlock Text="Refreshing library..." Classes="muted" IsVisible="{Binding IsRefreshing}" />
       <TextBlock Text="Saving library changes..." Classes="muted" IsVisible="{Binding IsEditPending}" />
       <Button Classes="chip" IsVisible="{Binding Filtered}" Click="ClearFilter" ToolTip.Tip="Clear source and status filters" Margin="0,0,0,6">
         <DockPanel><ui:Glyph DockPanel.Dock="Right" Width="10" Height="10" Margin="9,0,0,0" Kind="Close" />
@@ -408,7 +388,7 @@
             <ui:Glyph Width="30" Height="30" Kind="Library" Foreground="{DynamicResource RespectAccentBrush}" />
           </Border>
           <TextBlock Text="No installed games yet." FontWeight="SemiBold" FontSize="21" HorizontalAlignment="Center" />
-          <TextBlock Text="Discover games and review the install plan before downloading anything." Classes="muted" TextWrapping="Wrap" TextAlignment="Center" />
+          <TextBlock Text="Choose a game on this PC, connect a store or browse the catalog." Classes="muted" TextWrapping="Wrap" TextAlignment="Center" />
           <Button Classes="primary" Content="Find games" Command="{Binding FindGamesCommand}" HorizontalAlignment="Center" Margin="0,4" />
         </StackPanel>
       </ScrollViewer>
@@ -428,7 +408,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="lib:LibraryRowViewModel">
                   <DockPanel Margin="0,2,12,2">
-                    <Button DockPanel.Dock="Right" Content="Review install" Command="{Binding InstallCommand}" />
+                    <Button DockPanel.Dock="Right" Content="Install" Command="{Binding InstallCommand}" />
                     <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                   </DockPanel>
                 </DataTemplate>

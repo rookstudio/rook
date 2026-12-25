@@ -132,6 +132,14 @@ internal sealed class UiTestHost : IAsyncDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>Opts this test host into the technical detailed review UI. Tests that assert
+    /// detailed plan facts or grants call this explicitly; the default stays ordinary simple mode.</summary>
+    public async Task EnableDetailedReviewAsync()
+    {
+        await ViewModel.SetDetailedReviewAsync(true).ConfigureAwait(true);
+        Dispatcher.UIThread.RunJobs();
+    }
+
     /// <summary>Pumps dispatcher jobs until a condition holds or fails after a deterministic timeout.</summary>
     public async Task PumpUntilAsync(Func<bool> condition, int timeoutMilliseconds = 8000)
     {

@@ -634,6 +634,75 @@ public sealed class LaunchWorkflowTests
     }
 
     [Fact]
+    public async Task HandoffLaunchPreviewsOnlyItsProcessAndReadsThenApprovesUnsupervised()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-launch-handoff-{Guid.NewGuid():N}");
+        try
+        {
+            var executable = TestProcess.Executable(Path.Combine(root, "fixture"), "exit 0");
+            var runner = new RecordingLaunch
+            {
+                DescribedOverride = new LaunchDescription(
+                    executable,
+                    [],
+                    "subject",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["{read}"] = "subject/read-area",
+                    },
+                    new Dictionary<string, SecretRef>(StringComparer.Ordinal),
+                    ProcessOwnership.Handoff,
+                    Caveat: "the store owns this process"),
+            };
+            var managed = new RecordingManagedHost();
+            var (workflow, _) = await CreateAsync(
+                runner,
+                managedHost: managed,
+                storage: new StorageBoundaryDeclaration(
+                    [], [new SealedSubtreeDeclaration("fs", "subject", "store-owned", Custody.Borrowed)]));
+
+            var preview = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", Kind)));
+
+            preview.Approved.Should().BeFalse();
+            preview.Refusal.Should().BeNull();
+            var planned = preview.Preview.Should().BeOfType<LaunchPreview>().Which;
+            planned.Description.Ownership.Should().Be(ProcessOwnership.Handoff);
+            planned.Effects.Should().ContainSingle(effect => effect.Write)
+                .Which.Should().Be(new Effect("proc", executable, Write: true));
+            planned.Effects.Where(effect => !effect.Write).Should().BeEquivalentTo(new[]
+            {
+                new Effect("fs", "subject", Write: false),
+                new Effect("fs", "subject/read-area", Write: false),
+            });
+            runner.Starts.Should().Be(0);
+            managed.Calls.Should().Be(0);
+
+            var approved = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+            approved.Refusal.Should().BeNull();
+            approved.Approved.Should().BeTrue();
+            approved.Started.Should().BeTrue();
+            approved.Successful.Should().BeTrue();
+            approved.ExitCode.Should().BeNull(
+                "a handed-off process is not supervised through exit");
+            approved.SessionId.Should().BeNull();
+            runner.Starts.Should().Be(1);
+            runner.Approved!.Ownership.Should().Be(ProcessOwnership.Handoff);
+            runner.Submitted!.Ownership.Should().Be(ProcessOwnership.Handoff);
+            runner.Submitted.WaitForExit.Should().BeFalse();
+            managed.Calls.Should().Be(0,
+                "a handed-off process is owned externally, not supervised by the managed host");
+            approved.Preview!.Description.Ownership.Should().Be(ProcessOwnership.Handoff);
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task DryRunDoesNotReadVaultOrMintAlias()
     {
         var runner = new RecordingLaunch();
@@ -831,6 +900,24 @@ public sealed class LaunchWorkflowTests
         refusal.Message.Should().Be("The launch credential has expired.");
         runner.Starts.Should().Be(0);
         source.Uses.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task InstallingAnotherInstanceRefusesLaunchUntilTheWorkspaceIsReleased()
+    {
+        var runner = new RecordingLaunch();
+        var (workflow, workspace) = await CreateAsync(runner);
+        var request = new ApplicationLaunchRequest(new LaunchTarget("subject", Kind), AllowLaunch: true);
+        using (ApplyLease.Acquire(workspace))
+        {
+            var busy = await workflow.LaunchAsync(request);
+            busy.Refusal?.Code.Should().Be("launch.workspace-busy");
+            busy.Started.Should().BeFalse();
+            runner.Starts.Should().Be(0);
+        }
+
+        (await workflow.LaunchAsync(request)).Succeeded.Should().BeTrue();
+        runner.Starts.Should().Be(1);
     }
 
     [Theory]
@@ -1118,12 +1205,13 @@ public sealed class LaunchWorkflowTests
         IPlayTracker? playTracker = null,
         IManagedProcessHost? managedHost = null,
         bool defaultDetach = false,
-        LaunchSessionOutputStore? sessionOutputs = null)
+        LaunchSessionOutputStore? sessionOutputs = null,
+        StorageBoundaryDeclaration? storage = null)
     {
         var host = new PluginHost(
             new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
         host.AddPlugin(new PluginId("test.vocabulary"), new VocabularyPlugin(), TrustLevel.Trusted);
-        host.AddPlugin(new PluginId("test.launch"), new LaunchPlugin(runner), TrustLevel.Signed);
+        host.AddPlugin(new PluginId("test.launch"), new LaunchPlugin(runner, storage), TrustLevel.Signed);
         await host.BuildAsync();
         var workspace = new KernelWorkspace(Path.Combine(
             Path.GetTempPath(), $"re-application-launch-{Guid.NewGuid():N}"));
@@ -1269,24 +1357,26 @@ public sealed class LaunchWorkflowTests
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
-    private sealed class LaunchPlugin(RecordingLaunch runner) : IPlugin
+    private sealed class LaunchPlugin(
+        RecordingLaunch runner,
+        StorageBoundaryDeclaration? storage = null) : IPlugin
     {
         public void Configure(IPluginBuilder builder)
         {
             builder.Contribute(VocabularyPoints.SubjectKinds,
                 new SubjectKindDeclaration(Kind, [Aspects.Launchable], "Launch test"));
             builder.Export<ILaunchable>(_ => runner);
-            builder.Export<IStorageBoundaryProvider>(_ => new Boundaries());
+            builder.Export<IStorageBoundaryProvider>(_ => new Boundaries(storage));
         }
 
         public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
-    private sealed class Boundaries : IStorageBoundaryProvider
+    private sealed class Boundaries(StorageBoundaryDeclaration? storage = null) : IStorageBoundaryProvider
     {
         public Task<StorageBoundaryDeclaration> DescribeAsync(EntityRef subject, CancellationToken ct) =>
-            Task.FromResult(new StorageBoundaryDeclaration(
+            Task.FromResult(storage ?? new StorageBoundaryDeclaration(
                 [new WritableRootDeclaration("fs", subject.Id, Custody.Owned)], []));
     }
 
@@ -1299,6 +1389,7 @@ public sealed class LaunchWorkflowTests
         public LaunchRequest? Request { get; private set; }
         public LaunchDescription? Described { get; private set; }
         public LaunchDescription? Approved { get; private set; }
+        public ProcessSpec? Submitted { get; private set; }
         public bool IncludeApprovedSecrets { get; init; }
         public string? Change { get; init; }
         public string? Caveat { get; init; }
@@ -1364,7 +1455,7 @@ public sealed class LaunchWorkflowTests
                 IncludeApprovedSecrets
                     ? new Dictionary<string, SecretRef>(approved.Secrets)
                     : new Dictionary<string, SecretRef>(),
-                WaitForExit: true,
+                WaitForExit: approved.Ownership == ProcessOwnership.Platform,
                 new Dictionary<string, string>(),
                 approved.Ownership);
             var environment = new Dictionary<string, string> { ["RE_LAUNCH_TEST"] = "changed" };
@@ -1375,7 +1466,7 @@ public sealed class LaunchWorkflowTests
                 spec = spec with { Environment = original };
             }
 
-            return await starter.StartAsync(Change switch
+            var submitted = Change switch
             {
                 "argv" => spec with { Arguments = ["-c", "exit 17"] },
                 "environment" => spec with { Environment = environment },
@@ -1383,7 +1474,9 @@ public sealed class LaunchWorkflowTests
                 "ownership" => spec with { Ownership = ProcessOwnership.Detached, WaitForExit = false },
                 "inheritance" => spec with { ScrubSensitiveEnvironment = false },
                 _ => spec,
-            }, ct);
+            };
+            Submitted = submitted;
+            return await starter.StartAsync(submitted, ct);
         }
     }
 }

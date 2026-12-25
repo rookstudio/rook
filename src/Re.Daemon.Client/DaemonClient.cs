@@ -8,12 +8,13 @@ using Re.Product.Api;
 namespace Re.Daemon.Client;
 
 /// <summary>Typed daemon client implementing <see cref="IApplicationApi"/>,
-/// <see cref="ISurfaceApi"/> and <see cref="IDaemonControl"/> over one lazily opened multiplexed
-/// connection. Domain refusals surface as the sealed <see cref="ApiException"/> with their
-/// stable error codes; transport failures map to <see cref="DaemonErrorCodes"/> values.
-/// Operation starts generate one
-/// idempotency key per logical call and reuse it on retries.</summary>
-public sealed partial class DaemonClient : IApplicationApi, ISurfaceApi, ISurfaceInstallApi, IDaemonControl, IAsyncDisposable
+/// <see cref="ISurfaceApi"/>, <see cref="ISurfaceInstallApi"/>, <see cref="ISurfaceFormApi"/>,
+/// <see cref="ISurfaceExchangeApi"/> and <see cref="IDaemonControl"/> over one lazily opened
+/// multiplexed connection. Domain refusals surface as the sealed <see cref="ApiException"/> with
+/// their stable error codes; transport failures map to <see cref="DaemonErrorCodes"/> values.
+/// Operation starts generate one idempotency key per logical call and reuse it on retries.</summary>
+public sealed partial class DaemonClient : IApplicationApi, ISurfaceApi, ISurfaceInstallApi,
+    ISurfaceFormApi, ISurfaceExchangeApi, IDaemonControl, IAsyncDisposable
 {
     private readonly DaemonClientOptions _options;
     private readonly DaemonConnectionManager _manager;
@@ -125,6 +126,71 @@ public sealed partial class DaemonClient : IApplicationApi, ISurfaceApi, ISurfac
         ArgumentNullException.ThrowIfNull(consent);
         return StartOperationAsync<bool>(
             key => new InstallSurfacePackageCall(request, consent, key), idempotencyKey, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<EffectPlanView> PlanSurfaceFormAsync(
+        SurfaceFormRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var reply = await CallAsync<EffectPlanReply>(
+            new PlanSurfaceFormCall(request), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Plan;
+    }
+
+    /// <inheritdoc />
+    public Task<OperationHandle<bool>> SubmitSurfaceFormAsync(
+        SurfaceFormRequest request,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(consent);
+        return StartOperationAsync<bool>(
+            key => new SubmitSurfaceFormCall(request, consent, key), idempotencyKey, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<SurfaceExchangeResult> ExchangeSurfaceAsync(
+        SurfaceExchangeRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var reply = await CallAsync<SurfaceExchangeReply>(
+            new ExchangeSurfaceCall(request), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Result;
+    }
+
+    /// <inheritdoc />
+    public async Task<EffectPlanView> PlanSurfaceExchangeAsync(
+        SurfaceExchangeRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var reply = await CallAsync<EffectPlanReply>(
+            new PlanSurfaceExchangeCall(request), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Plan;
+    }
+
+    /// <inheritdoc />
+    public async Task<SurfaceExchangeResult> SubmitSurfaceExchangeAsync(
+        SurfaceExchangeRequest request,
+        ConsentGrant consent,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(consent);
+        // A network-backed write (e.g. installing a collection) returns its final
+        // outcome inline, not a handle. A unary timeout abandons the reply while the
+        // daemon is still committing files. Wait for completion or caller cancellation.
+        var transfer = consent.Granted is { } grants && grants.Contains(EffectKind.Network)
+            && grants.Contains(EffectKind.Write);
+        var reply = await CallAsync<SurfaceExchangeReply>(
+            new SubmitSurfaceExchangeCall(request, consent), retryable: false,
+            transfer ? null : _options.CallTimeout, ct).ConfigureAwait(false);
+        return reply.Result;
     }
 
     /// <inheritdoc />

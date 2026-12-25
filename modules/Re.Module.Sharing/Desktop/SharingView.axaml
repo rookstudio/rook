@@ -1,0 +1,217 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:Respect.Avalonia.UI" xmlns:local="using:Re.Module.Sharing.Desktop"
+             x:Class="Re.Module.Sharing.Desktop.SharingView" x:ClassModifier="internal"
+             x:DataType="local:SharingViewModel" x:CompileBindings="True">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.error"><Setter Property="Foreground" Value="{DynamicResource RespectDangerBrush}" /></Style>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontSize" Value="17" /><Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="LetterSpacing" Value="-0.35" /><Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="ToggleButton.options">
+      <Setter Property="Width" Value="34" /><Setter Property="Height" Value="34" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="ToggleButton.options:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+    <Style Selector="Button.remove /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Foreground" Value="{DynamicResource RespectDangerBrush}" />
+    </Style>
+    <Style Selector="Border.policy">
+      <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+      <Setter Property="CornerRadius" Value="7" /><Setter Property="Padding" Value="8,4" />
+    </Style>
+    <Style Selector="Border.policy.on"><Setter Property="Background" Value="#194ABB8C" /></Style>
+    <Style Selector="Border.policy.on TextBlock"><Setter Property="Foreground" Value="{DynamicResource RespectPositiveBrush}" /></Style>
+  </UserControl.Styles>
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Re.Module.Sharing.Desktop/SharingArt.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <DataTemplate x:Key="Profile" x:DataType="local:ShareProfileRow">
+        <Border Classes="card" Padding="20,17" Margin="0,0,0,12">
+          <StackPanel Spacing="12">
+            <ui:PageHeader Breakpoint="730">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <ContentControl Theme="{StaticResource ProfileStack}" Width="46" Height="46" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+                  <TextBlock Classes="section" Text="{Binding Name}" />
+                  <WrapPanel ItemSpacing="12" LineSpacing="3">
+                    <TextBlock Classes="muted" Text="{Binding GameName}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <TextBlock Classes="caption" Text="{Binding RevisionText}" VerticalAlignment="Center" />
+                    <Border Classes="policy" Classes.on="{Binding AutoApply}" IsVisible="{Binding IsFollowed}">
+                      <TextBlock Text="{Binding StatusText}" Classes="caption" TextWrapping="Wrap" />
+                    </Border>
+                    <Border Classes="policy" Classes.on="{Binding IsPublishedCurrent}" IsVisible="{Binding IsOwned}">
+                      <TextBlock Text="{Binding PublishStatus}" Classes="caption" />
+                    </Border>
+                  </WrapPanel>
+                </StackPanel>
+              </Grid>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                <Button Classes="quiet" Content="Sync now" Command="{Binding SyncCommand}" IsVisible="{Binding CanSync}" />
+                <Button IsVisible="{Binding CanCopyCode}" Command="{Binding CopyCodeCommand}" ToolTip.Tip="Copy this version without future updates">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <PathIcon Width="15" Height="15" Data="M7 7 H21 V22 H7Z M9 9 V20 H19 V9Z M2 2 H16 V5 H14 V4 H4 V15 H5 V17 H2Z" />
+                    <TextBlock Text="Copy code" />
+                  </StackPanel>
+                </Button>
+                <Button IsVisible="{Binding CanPublish}" Content="{Binding PublishLabel}" Command="{Binding PublishCommand}" />
+                <Button Classes.primary="{Binding IsFollowed}" Classes.quiet="{Binding IsOwned}" IsVisible="{Binding CanOpenGame}"
+                        Command="{Binding OpenCommand}" ToolTip.Tip="Open game profile">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <TextBlock Text="Open game" /><ui:Glyph Kind="Forward" Width="16" Height="16" />
+                  </StackPanel>
+                </Button>
+                <ToggleButton Classes="options" IsChecked="{Binding IsAdvancedExpanded, Mode=TwoWay}"
+                              ToolTip.Tip="Profile settings" AutomationProperties.Name="Profile settings">
+                  <ui:Glyph Kind="Filter" Width="19" Height="19" />
+                </ToggleButton>
+              </StackPanel>
+            </ui:PageHeader>
+            <TextBlock Text="{Binding ErrorText}" IsVisible="{Binding HasErrorText}" Classes="error" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding CaptureWarning}" IsVisible="{Binding HasCaptureWarning}" Foreground="{DynamicResource RespectWarningBrush}" TextWrapping="Wrap" />
+            <Border IsVisible="{Binding IsAdvancedExpanded}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource RespectBorderBrush}" Padding="0,14,0,0">
+              <StackPanel Spacing="12">
+                <TextBlock Text="{Binding Description}" IsVisible="{Binding HasDescription}" TextWrapping="Wrap" />
+                <WrapPanel ItemSpacing="18" LineSpacing="6">
+                  <TextBlock Classes="caption" Text="{Binding Author, StringFormat='By {0}'}" IsVisible="{Binding HasAuthor}" />
+                  <TextBlock Classes="caption" Text="{Binding UpdatedText}" />
+                  <TextBlock Classes="caption" Text="{Binding LastCheckedText}" IsVisible="{Binding IsTracked}" />
+                </WrapPanel>
+                <StackPanel Spacing="4" IsVisible="{Binding HasPublishedPath}">
+                  <TextBlock Text="Published file" FontWeight="SemiBold" />
+                  <SelectableTextBlock Text="{Binding PublishedPath}" TextWrapping="Wrap" Foreground="{DynamicResource RespectMutedTextBrush}" />
+                </StackPanel>
+                <CheckBox IsVisible="{Binding IsTracked}" IsEnabled="{Binding CanAutoApply}" IsChecked="{Binding AutoApply, Mode=TwoWay}"
+                          HorizontalAlignment="Stretch" AutomationProperties.Name="Install updates automatically">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="Install updates automatically" FontWeight="SemiBold" />
+                    <TextBlock Classes="caption" Text="Rook checks every 15 minutes while running. New sources still need approval." TextWrapping="Wrap" />
+                  </StackPanel>
+                </CheckBox>
+                <CheckBox IsVisible="{Binding SupportsLocalExtras}" IsEnabled="{Binding CanKeepLocalExtras}"
+                          IsChecked="{Binding KeepLocalExtras, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="Keep my extra mods">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="Keep my extra mods" FontWeight="SemiBold" />
+                    <TextBlock Classes="caption" Text="Keep mods you added on this device. If a change conflicts with the shared build, the update stops." TextWrapping="Wrap" />
+                  </StackPanel>
+                </CheckBox>
+                <TextBlock IsVisible="{Binding IsPinned}" Classes="explanation" Text="This copy stays on its current version. To receive updates, add the publisher’s link or synced file." />
+                <ui:PageHeader Breakpoint="450" IsVisible="{Binding CanRemove}">
+                  <TextBlock Text="Removing this entry keeps the game and its local files." Classes="caption" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Button Classes="quiet remove" Command="{Binding RemoveCommand}" Content="Remove from Sharing" />
+                </ui:PageHeader>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+      </DataTemplate>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <Grid RowDefinitions="Auto,Auto,*">
+    <ui:PageHeader Classes="headline">
+      <TextBlock Text="{Binding Title}" Classes="page-title" />
+      <StackPanel Orientation="Horizontal" Spacing="10" IsEnabled="{Binding !IsPending}" IsVisible="{Binding !ShowReview}">
+        <Border Classes="segments">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <Button Classes="segment" Classes.current="{Binding IsReceived}" Command="{Binding ShowReceivedCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <ui:Glyph Kind="Download" Width="17" Height="17" /><TextBlock Text="Received" />
+                <TextBlock Text="{Binding ReceivedCount}" Opacity="0.8" IsVisible="{Binding ReceivedCount, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Button>
+            <Button Classes="segment" Classes.current="{Binding IsPublished}" Command="{Binding ShowPublishedCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <ui:Glyph Kind="Layers" Width="17" Height="17" /><TextBlock Text="My shares" />
+                <TextBlock Text="{Binding PublishedCount}" Opacity="0.8" IsVisible="{Binding PublishedCount, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Border>
+        <Button Classes="icon" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh shared profiles"><ui:Glyph Kind="Refresh" /></Button>
+      </StackPanel>
+    </ui:PageHeader>
+    <StackPanel Grid.Row="1">
+      <TextBlock Classes="error" Text="{Binding LoadError}" TextWrapping="Wrap" IsVisible="{Binding HasLoadError}" Margin="0,0,0,12" />
+      <TextBlock Classes="explanation" Text="{Binding ListWarning}" IsVisible="{Binding HasListWarning}" Margin="0,0,0,12" />
+      <DockPanel IsVisible="{Binding HasError}" Margin="0,0,0,12">
+        <Button DockPanel.Dock="Right" Classes="icon" ToolTip.Tip="Dismiss" Command="{Binding DismissErrorCommand}"><ui:Glyph Kind="Close" /></Button>
+        <TextBlock Text="{Binding ErrorMessage}" Classes="error" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+      <DockPanel IsVisible="{Binding HasNotice}" Margin="0,0,0,12">
+        <Button DockPanel.Dock="Right" Classes="icon" ToolTip.Tip="Dismiss" Command="{Binding DismissNoticeCommand}"><ui:Glyph Kind="Close" /></Button>
+        <ui:Glyph Kind="Check" Width="19" Height="19" Foreground="{DynamicResource RespectPositiveBrush}" Margin="0,0,9,0" />
+        <TextBlock Text="{Binding NoticeMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+      <DockPanel IsVisible="{Binding ShowPendingAction}" Margin="0,0,0,12">
+        <Button DockPanel.Dock="Right" Classes="quiet" Content="Cancel" Command="{Binding CancelCommand}" />
+        <TextBlock Text="{Binding PendingText}" Classes="muted" VerticalAlignment="Center" />
+      </DockPanel>
+    </StackPanel>
+    <ScrollViewer Grid.Row="2" IsVisible="{Binding !ShowReview}" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="0,0,6,18" IsEnabled="{Binding !IsPending}">
+        <StackPanel IsVisible="{Binding IsReceived}">
+          <HeaderedContentControl Classes="intake" Classes.compact="{Binding HasReceivedProfiles}">
+            <HeaderedContentControl.Header>
+              <ContentControl Theme="{StaticResource TransferArt}" Width="246" Height="148" />
+            </HeaderedContentControl.Header>
+            <StackPanel Spacing="16">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="lead" Text="Add a shared profile" />
+                <TextBlock Classes="explanation" IsVisible="{Binding ShowReceivedEmpty}" Text="Start with a friend’s setup. You’ll see what changes before you install anything." />
+              </StackPanel>
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="9">
+                <TextBox Text="{Binding ReceivedInput, Mode=TwoWay}" PlaceholderText="Paste a code or link" AutomationProperties.Name="Share code or link" MaxLines="1">
+                  <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding PreviewCommand}" /></TextBox.KeyBindings>
+                </TextBox>
+                <Button Grid.Column="1" Classes="primary" Content="Preview" Command="{Binding PreviewCommand}" Padding="16,6" />
+                <Button Grid.Column="2" Command="{Binding BrowseFileCommand}" ToolTip.Tip="Open a .rlshare file">
+                  <StackPanel Orientation="Horizontal" Spacing="8"><ui:Glyph Kind="Folder" Width="17" Height="17" /><TextBlock Text="Browse" /></StackPanel>
+                </Button>
+              </Grid>
+              <TextBlock Classes="error" Text="{Binding InputError}" IsVisible="{Binding HasInputError}" TextWrapping="Wrap" />
+            </StackPanel>
+          </HeaderedContentControl>
+          <Grid Margin="4,24,0,0" IsVisible="{Binding ShowReceivedEmpty}" ColumnDefinitions="Auto,*" ColumnSpacing="14">
+            <Border Background="{DynamicResource RespectHoverBrush}" Width="40" Height="40" VerticalAlignment="Top" CornerRadius="12"><ui:Glyph Kind="Refresh" Width="21" Height="21" /></Border>
+            <StackPanel Grid.Column="1" Spacing="5">
+              <TextBlock FontWeight="SemiBold" Text="Want updates from your friend?" />
+              <TextBlock Classes="explanation" MaxWidth="610" HorizontalAlignment="Left" Text="Use a link or a file in a synced folder. You decide whether updates install automatically. A code gives you one version." />
+            </StackPanel>
+          </Grid>
+          <TextBlock Classes="section" Text="Your profiles" Margin="0,26,0,12" IsVisible="{Binding HasReceivedProfiles}" />
+          <ItemsControl ItemsSource="{Binding ReceivedProfiles}" ItemTemplate="{StaticResource Profile}" />
+        </StackPanel>
+        <StackPanel IsVisible="{Binding IsPublished}">
+          <HeaderedContentControl Classes="intake" IsVisible="{Binding ShowPublishedEmpty}">
+            <HeaderedContentControl.Header>
+              <ContentControl Theme="{StaticResource ProfileStack}" Width="146" Height="146" Margin="34,0" />
+            </HeaderedContentControl.Header>
+            <StackPanel Spacing="10">
+              <TextBlock Classes="lead" Text="Share a setup from your library" />
+              <TextBlock Classes="explanation" MaxWidth="650" HorizontalAlignment="Left" Text="Open a game, choose Sharing and select Share via Rook next to a profile. Come back here to copy its code or publish updates." />
+              <Button Classes="primary" HorizontalAlignment="Left" Margin="0,6,0,0" Command="{Binding OpenLibraryCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="8"><ui:Glyph Kind="Library" Width="18" Height="18" /><TextBlock Text="Open Library" /></StackPanel>
+              </Button>
+            </StackPanel>
+          </HeaderedContentControl>
+          <StackPanel Spacing="6" Margin="0,0,0,18" IsVisible="{Binding HasPublishedProfiles}">
+            <TextBlock Classes="section" Text="Profiles you share" />
+            <TextBlock Classes="explanation" MaxWidth="740" HorizontalAlignment="Left" Text="Copy a code for one version, or publish to a shared folder. Updating the same file delivers changes to friends who follow it." />
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding PublishedProfiles}" ItemTemplate="{StaticResource Profile}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+    <ContentControl Grid.Row="2" Content="{Binding Review}" IsVisible="{Binding ShowReview}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="local:ShareReviewViewModel"><local:ShareReviewView /></DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+  </Grid>
+</UserControl>

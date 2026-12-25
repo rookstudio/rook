@@ -15,6 +15,9 @@ public static class GuestPluginExportNames
     /// <summary><see cref="IStorageBoundaryProvider"/>.</summary>
     public const string StorageBoundary = "storageBoundary";
 
+    /// <summary><see cref="IReconcilable"/>. Plans are data, never guest executors.</summary>
+    public const string Reconcilable = "reconcilable";
+
     /// <summary><see cref="ILaunchable"/>.</summary>
     public const string Launchable = "launchable";
 
@@ -28,6 +31,7 @@ public static class GuestPluginExportNames
     public static IReadOnlyList<string> All { get; } =
     [
         StorageBoundary,
+        Reconcilable,
         Launchable,
         Snapshotable,
         Presentable,
@@ -35,7 +39,7 @@ public static class GuestPluginExportNames
 
     /// <summary>True when <paramref name="export"/> is one of the supported export tokens.</summary>
     public static bool IsKnown(string? export) => export is
-        StorageBoundary or Launchable or Snapshotable or Presentable;
+        StorageBoundary or Reconcilable or Launchable or Snapshotable or Presentable;
 }
 
 /// <summary>One subject-kind declaration contributed by a guest plugin.</summary>
@@ -68,6 +72,12 @@ internal sealed record GuestPluginExportInvocation(
     LaunchRequest? Request = null,
     LaunchDescription? Approved = null,
     string? StarterToken = null);
+
+internal sealed record GuestReconciliationPlan(IReadOnlyList<PlannedStep> Steps)
+{
+    internal const int MaxBytes = 16 * 1024 * 1024;
+    internal const int MaxSteps = 32768;
+}
 
 /// <summary>Strict wire shape for a <see cref="SnapshotPlan"/> so computed promise properties never
 /// cross the worker boundary as writable input.</summary>
@@ -299,6 +309,7 @@ internal static class GuestPluginExportValidation
         var expectedMethod = invocation.Capability switch
         {
             GuestPluginExportNames.StorageBoundary => "describe",
+            GuestPluginExportNames.Reconcilable => "plan",
             GuestPluginExportNames.Launchable => invocation.Method is "describe" or "start"
                 ? invocation.Method
                 : null,
@@ -523,7 +534,8 @@ internal static class GuestPluginExportValidation
         return null;
     }
 
-    internal static string? ValidateStorageBoundaryDeclaration(StorageBoundaryDeclaration? declaration)
+    internal static string? ValidateStorageBoundaryDeclaration(
+        StorageBoundaryDeclaration? declaration, bool allowWorld = false)
     {
         if (declaration is null)
             return "storage boundary declaration is missing";
@@ -548,9 +560,9 @@ internal static class GuestPluginExportValidation
                 return "a foreign storage root cannot be declared writable";
             if (string.Equals(root.Kind, "fs", StringComparison.Ordinal)
                 && (!IsSafeTargetPrefix(root.Target)
-                    || !Path.IsPathFullyQualified(root.Target)))
+                    || (!allowWorld && !Path.IsPathFullyQualified(root.Target))))
             {
-                return "storage boundary writable root target is not a safe absolute prefix";
+                return "storage boundary writable root target is not a safe granted prefix";
             }
         }
 
@@ -568,9 +580,9 @@ internal static class GuestPluginExportValidation
                 return "storage boundary sealed subtree custody is invalid";
             if (string.Equals(seal.Kind, "fs", StringComparison.Ordinal)
                 && (!IsSafeTargetPrefix(seal.Prefix)
-                    || !Path.IsPathFullyQualified(seal.Prefix)))
+                    || (!allowWorld && !Path.IsPathFullyQualified(seal.Prefix))))
             {
-                return "storage boundary sealed subtree prefix is not a safe absolute prefix";
+                return "storage boundary sealed subtree prefix is not a safe granted prefix";
             }
         }
 
@@ -745,7 +757,9 @@ internal static class GuestPluginExportValidation
             return $"{label} exceed the bound";
         foreach (var argument in arguments)
         {
-            if (!IsBoundedText(argument, MaxPathLength, allowEmpty: true))
+            // A classpath is one argument containing many paths. The complete process
+            // description remains subject to the 48 KiB wire bound.
+            if (!IsBoundedText(argument, 32 * 1024, allowEmpty: true))
                 return $"{label} contain an invalid entry";
         }
         return null;

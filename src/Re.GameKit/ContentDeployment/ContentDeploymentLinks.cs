@@ -81,9 +81,11 @@ internal static class ContentDeploymentLinks
         using var input = new FileStream(
             source, FileMode.Open, FileAccess.Read, FileShare.Read,
             128 * 1024, FileOptions.SequentialScan);
+        // The destination is private until this method succeeds. Make the whole
+        // copy durable below, not every intermediate 128 KiB write as well.
         using var output = new FileStream(
             target, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-            128 * 1024, FileOptions.WriteThrough);
+            128 * 1024, FileOptions.SequentialScan);
         input.CopyTo(output);
         output.Flush(flushToDisk: true);
         if (!OperatingSystem.IsWindows())

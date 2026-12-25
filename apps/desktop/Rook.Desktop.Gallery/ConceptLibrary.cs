@@ -183,7 +183,7 @@ internal sealed class ConceptLibrary
         }
     }
 
-    public LibraryPreferences Configure(ScriptedApplicationApi api, string mode)
+    public (LibraryPreferences Library, LayoutPreferences Layout) Configure(ScriptedApplicationApi api, string mode)
     {
         var cards = _games;
         var catalogSurface = _catalogSurface;
@@ -252,14 +252,16 @@ internal sealed class ConceptLibrary
         api.QueryContentUpdates = (_, _) => Task.FromResult(WorkspaceTestData.Page<ContentUpdateStatus>([], null, stamp));
         api.GetDeploymentState = (query, _) => Task.FromResult(WorkspaceTestData.Deployment(query.InstanceId));
         api.GetLastInstanceDiagnostics = static (_, _, _) => Task.FromResult<InstanceDiagnosticsReport?>(null);
-        return _preferences with
+        return (_preferences with
         {
             Layout = mode is "below" or "flat" or "discover" or "extensions" ? "grid" : mode,
+            FlatGrid = mode is "flat" or "below",
+            CaptionsBelow = mode == "below",
+        }, new LayoutPreferences
+        {
             VisibilityOverrides = mode == "extensions"
                 ? ["surface:gallery.extensions/quick", "surface:gallery.extensions/shelf"]
                 : [],
-            FlatGrid = mode is "flat" or "below",
-            CaptionsBelow = mode == "below",
-        };
+        });
     }
 }

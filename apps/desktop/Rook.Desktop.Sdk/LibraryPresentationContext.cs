@@ -11,7 +11,8 @@ namespace Rook.Desktop.Sdk;
 public sealed record LibraryPresentationContext(
     ILibraryCatalog Library,
     Func<string, PagedFeed<GameTarget>> LaunchTargets,
-    Action<LaunchCommand> ReviewLaunch);
+    Action<LaunchCommand, GameTarget, Func<bool>> ReviewLaunch,
+    Action<string> AddInstance);
 
 /// <summary>Current unfiltered catalog. Enumerate on the UI thread during refresh.</summary>
 public interface ILibraryCatalog
@@ -28,6 +29,8 @@ public interface ILibraryCatalog
     void ToggleFavorite(string key);
     /// <summary>Open the management screen at the library root with an optional search.</summary>
     void ShowLibrary(string? search = null);
+    /// <summary>Open the shared entry point for adding games to the library.</summary>
+    void AddGames();
 }
 
 /// <summary>Identity and display text for a user collection.</summary>

@@ -7,6 +7,9 @@ namespace Rook.Desktop.App.ViewModels;
 /// <summary>One selectable option of a Select prompt.</summary>
 public sealed record PromptOptionItem(string Value, string Label);
 
+/// <summary>One scope in a host-provided package access prompt.</summary>
+public sealed record ModulePermissionGroup(string Label, string Detail);
+
 /// <summary>Shell-level prompt dialog adapter. It holds only transient UI input state; secret
 /// inputs are never copied into logs, preferences or error text and are cleared after submit. All
 /// prompt validation, queue reconciliation and answer redaction stay in Core.</summary>
@@ -48,6 +51,8 @@ public sealed class PromptDialogViewModel : ObservableObject
         _answerAsync = answerAsync;
         _errorFactory = errorFactory;
         SubmitCommand = new AsyncRelayCommand(SubmitAsync, () => CanSubmit);
+        AcceptCommand = new AsyncRelayCommand(() => ConfirmAsync(true));
+        DeclineCommand = new AsyncRelayCommand(() => ConfirmAsync(false));
     }
 
     /// <summary>Whether a prompt is currently open.</summary>
@@ -132,7 +137,11 @@ public sealed class PromptDialogViewModel : ObservableObject
     }
 
     /// <summary>Whether informational lines are present.</summary>
-    public bool HasLines => Lines.Count > 0;
+    public bool HasLines => !IsModuleAccess && Lines.Count > 0;
+    public bool IsModuleAccess => _currentPrompt?.IsModuleAccess == true && IsConfirm;
+    public string AllowLabel => IsModuleAccess ? "Allow" : "Yes";
+    public string DeclineLabel => IsModuleAccess ? "Not now" : "No";
+    public IReadOnlyList<ModulePermissionGroup> PermissionGroups { get; private set; } = [];
 
     /// <summary>Whether the prompt requires an answer.</summary>
     public bool RequiresAnswer
@@ -229,6 +238,17 @@ public sealed class PromptDialogViewModel : ObservableObject
 
     /// <summary>Submit command.</summary>
     public AsyncRelayCommand SubmitCommand { get; }
+    /// <summary>Submit an explicit positive response to the current confirmation.</summary>
+    public AsyncRelayCommand AcceptCommand { get; }
+    /// <summary>Submit an explicit negative response without cancelling the host operation.</summary>
+    public AsyncRelayCommand DeclineCommand { get; }
+
+    private Task ConfirmAsync(bool value)
+    {
+        if (!IsConfirm || !CanSubmit) return Task.CompletedTask;
+        ConfirmValue = value;
+        return SubmitAsync();
+    }
 
     /// <summary>Updates the dialog projection from the global prompt queue. Must be called on the
     /// UI thread. Informational Show/OpenUrl prompts never enter the dialog.</summary>
@@ -260,6 +280,12 @@ public sealed class PromptDialogViewModel : ObservableObject
         Options = pending.Prompt.Options?.Select(option => new PromptOptionItem(option.Value, option.Label)).ToArray() ?? [];
         RequiresAnswer = pending.Prompt.RequiresAnswer;
         IsConfirm = Kind == PromptKind.Confirm;
+        PermissionGroups = IsModuleAccess ? Lines.Select(line =>
+        {
+            var split = line.IndexOf('\n');
+            return split < 0 ? new ModulePermissionGroup("Access", line)
+                : new ModulePermissionGroup(line[..split], line[(split + 1)..]);
+        }).ToArray() : [];
         IsSelect = Kind == PromptKind.Select;
         IsText = Kind == PromptKind.Text;
         IsSecret = Kind == PromptKind.Secret;
@@ -363,6 +389,7 @@ public sealed class PromptDialogViewModel : ObservableObject
         KindToken = string.Empty;
         Label = string.Empty;
         Lines = [];
+        PermissionGroups = [];
         Options = [];
         RequiresAnswer = false;
         IsConfirm = false;

@@ -385,22 +385,104 @@ internal static class ServerFixtureGeneration
 
 /// <summary>In-process host-trusted catalog provider used to roundtrip overview surfaces and
 /// typed surface edits through the real daemon transport.</summary>
-internal sealed class ServerFixtureSurfaceProvider : ISurfacePackageRemover
+internal sealed class ServerFixtureSurfaceProvider : ISurfacePackageRemover, ISurfaceFormProvider,
+    ISurfaceExchangeProvider
 {
     internal const string SurfaceId = "library.catalog";
     internal const string EntryId = "fixture:game";
     internal const string InstallItemId = "item:game";
+    internal const string FormItemId = "item:form";
     internal const string RelatedItemId = "item:game-tool";
     internal const string PackageProvider = "fixture";
     internal static readonly string PackageRevision = new('a', 128);
+    internal static readonly string FormInitialRevision = new('c', 64);
+    internal static readonly string FormUpdatedRevision = new('d', 64);
+    internal const string ExchangeReadAction = "inspect";
+    internal const string ExchangeSectionsAction = "inspect-sections";
+    internal const string ExchangeMutateAction = "mutate";
+    internal const string ExchangeInitialRevision = "rev-exchange-1";
+    internal const string ExchangeUpdatedRevision = "rev-exchange-2";
+
+    private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> ExchangeDeclarations =
+        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            [ExchangeReadAction] = [],
+            [ExchangeSectionsAction] = [],
+            [ExchangeMutateAction] = [SurfaceFormEffects.Write],
+        };
 
     private ModuleSurface _surface = Create();
     private int _installCount;
     private int _removeCount;
+    private int _formSubmitCount;
+    private int _exchangeCount;
 
     internal int InstallCount => Volatile.Read(ref _installCount);
 
     internal int RemoveCount => Volatile.Read(ref _removeCount);
+
+    internal int FormSubmitCount => Volatile.Read(ref _formSubmitCount);
+
+    internal SurfaceFormRequest? LastFormRequest { get; private set; }
+
+    internal int ExchangeCount => Volatile.Read(ref _exchangeCount);
+
+    internal SurfaceExchangeRequest? LastExchangeRequest { get; private set; }
+
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Exchanges => ExchangeDeclarations;
+
+    public Task<SurfaceExchangeResult> ExchangeAsync(
+        SurfaceExchangeRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        if (!string.Equals(request.SurfaceId, SurfaceId, StringComparison.Ordinal))
+        {
+            throw new SurfaceEditException(
+                SurfaceErrorCodes.SurfaceNotFound,
+                "The exchange does not belong to this surface.");
+        }
+        switch (request.Action)
+        {
+            case ExchangeReadAction:
+                return Task.FromResult(new SurfaceExchangeResult(
+                    Output: $"inspected:{request.Input}:{request.Revision}",
+                    Revision: request.Revision));
+            case ExchangeSectionsAction:
+                return Task.FromResult(new SurfaceExchangeResult(
+                    Sections:
+                    [
+                        new SurfaceSection(
+                            "exchange.section",
+                            "Remote rows",
+                            [
+                                new SurfaceItem(
+                                    "exchange.item",
+                                    "Remote row",
+                                    "Delivered directly",
+                                    ServerFixtureGame.GameIdValue),
+                            ]),
+                    ],
+                    Revision: ExchangeInitialRevision));
+            case ExchangeMutateAction:
+                if (!string.Equals(
+                    request.Revision, ExchangeInitialRevision, StringComparison.Ordinal))
+                {
+                    throw new SurfaceEditException(
+                        "surface.exchange-stale",
+                        "The exchange revision is stale.");
+                }
+                LastExchangeRequest = request;
+                Interlocked.Increment(ref _exchangeCount);
+                return Task.FromResult(new SurfaceExchangeResult(
+                    Output: "mutated",
+                    Revision: ExchangeUpdatedRevision));
+            default:
+                throw new SurfaceEditException(
+                    SurfaceErrorCodes.SurfaceEditUnsupported,
+                    "The fixture surface does not support this action.");
+        }
+    }
 
     public Task<ModuleSurface> ReadAsync(CancellationToken ct)
     {
@@ -523,6 +605,73 @@ internal sealed class ServerFixtureSurfaceProvider : ISurfacePackageRemover
         return Task.CompletedTask;
     }
 
+    public Task SubmitAsync(SurfaceFormRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        var current = Volatile.Read(ref _surface);
+        var item = current.Sections.SelectMany(section => section.Items)
+            .SingleOrDefault(candidate => string.Equals(
+                candidate.Id, request.ItemId, StringComparison.Ordinal));
+        if (item?.Form is not { } form
+            || !string.Equals(form.Revision, request.Revision, StringComparison.Ordinal))
+        {
+            throw new SurfaceEditException(
+                SurfaceErrorCodes.SurfaceEditRejected,
+                "The fixture form revision is stale.");
+        }
+        if (request.Values.Count != 2
+            || !request.Values.TryGetValue("difficulty", out var difficulty)
+            || difficulty is not ("easy" or "normal" or "hard")
+            || !request.Values.TryGetValue("seed", out var seed)
+            || string.IsNullOrWhiteSpace(seed))
+        {
+            throw new SurfaceEditException(
+                SurfaceErrorCodes.SurfaceEditRejected,
+                "The fixture form values are invalid.");
+        }
+        var updatedSections = current.Sections
+            .Select(section => section with
+            {
+                Items = section.Items
+                    .Select(candidate => string.Equals(
+                        candidate.Id, request.ItemId, StringComparison.Ordinal)
+                        ? candidate with
+                        {
+                            Form = CreateForm(FormUpdatedRevision, difficulty, seed),
+                        }
+                        : candidate)
+                    .ToArray(),
+            })
+            .ToArray();
+        Volatile.Write(ref _surface, current with { Sections = updatedSections });
+        LastFormRequest = request;
+        Interlocked.Increment(ref _formSubmitCount);
+        return Task.CompletedTask;
+    }
+
+    private static SurfaceForm CreateForm(string revision, string difficulty, string? seed) =>
+        new(
+            [
+                new Re.Vocab.Core.SettingField(
+                    "difficulty",
+                    "enum",
+                    "Difficulty",
+                    difficulty,
+                    ["easy", "normal", "hard"],
+                    ReadOnly: false),
+                new Re.Vocab.Core.SettingField(
+                    "seed",
+                    "string",
+                    "Seed",
+                    seed,
+                    null,
+                    ReadOnly: false),
+            ],
+            Submit: "Apply",
+            Revision: revision,
+            Effects: [SurfaceFormEffects.Write]);
+
     private static ModuleSurface Create() =>
         new(
             SurfaceId,
@@ -554,6 +703,16 @@ internal sealed class ServerFixtureSurfaceProvider : ISurfacePackageRemover
                                 CanRemove = true,
                             },
                             RelatedItemId = RelatedItemId,
+                        },
+                        new SurfaceItem(
+                            FormItemId,
+                            "Fixture Settings",
+                            "Tune fixture options")
+                        {
+                            Form = CreateForm(
+                                FormInitialRevision,
+                                difficulty: "normal",
+                                seed: null),
                         },
                     ]),
             ])

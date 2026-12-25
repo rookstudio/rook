@@ -180,9 +180,11 @@ type Re.Product.Api.ApiRedaction
   method Re.Product.ContentPackCheck Redact(Re.Product.ContentPackCheck)
   method Re.Product.ModuleSurface Redact(Re.Product.ModuleSurface)
   method Re.Product.SurfaceCatalog Redact(Re.Product.SurfaceCatalog)
+  method Re.Product.SurfaceForm Redact(Re.Product.SurfaceForm)
   method Re.Product.SurfaceGame Redact(Re.Product.SurfaceGame)
   method Re.Product.SurfaceItem Redact(Re.Product.SurfaceItem)
   method Re.Product.SurfaceSection Redact(Re.Product.SurfaceSection)
+  method Re.Vocab.Core.SettingField Redact(Re.Vocab.Core.SettingField)
   method System.Boolean IsSecretKey(System.String)
   method System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Redact(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
   method System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> RedactDiagnostics(System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
@@ -275,8 +277,10 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleInstallOutcome> ModuleInstallOutcome
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleInstallPlanView> ModuleInstallPlanView
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleInstallRequest> ModuleInstallRequest
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleMaintenance> ModuleMaintenance
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleOffer> ModuleOffer
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleOfferDependency> ModuleOfferDependency
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModulePackageAction> ModulePackageAction
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleRegistryPage> ModuleRegistryPage
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleRegistryQuery> ModuleRegistryQuery
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleRegistrySourceInfo> ModuleRegistrySourceInfo
@@ -345,6 +349,10 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.SurfaceInstallRequest> SurfaceInstallRequest
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.TargetSelectCommand> TargetSelectCommand
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.TargetsQuery> TargetsQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentBadge> ContentBadge
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentBadgeTone> ContentBadgeTone
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentCatalog> ContentCatalog
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentCategory> ContentCategory
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentConflict> ContentConflict
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentDeploymentIngestResult> ContentDeploymentIngestResult
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentDeploymentIngestTarget> ContentDeploymentIngestTarget
@@ -369,16 +377,24 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentUpdatePolicy> ContentUpdatePolicy
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentUpdateResult> ContentUpdateResult
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentUpdateStatus> ContentUpdateStatus
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameArchiveImport> GameArchiveImport
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameBranding> GameBranding
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameCapabilities> GameCapabilities
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameCreationField> GameCreationField
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameEmblemStyle> GameEmblemStyle
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameExternalIdentity> GameExternalIdentity
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameShelfStyle> GameShelfStyle
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameSubjectRef> GameSubjectRef
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTarget> GameTarget
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetCheckpoint> GameTargetCheckpoint
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetCheckpointRestore> GameTargetCheckpointRestore
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetGrouping> GameTargetGrouping
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetIsolation> GameTargetIsolation
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetKind> GameTargetKind
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetRules> GameTargetRules
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetSource> GameTargetSource
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameWorkspaceLayout> GameWorkspaceLayout
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameWorkspacePage> GameWorkspacePage
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherAccountProvider> LauncherAccountProvider
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherContentDeploymentVerification> LauncherContentDeploymentVerification
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherGameInstallEvidence> LauncherGameInstallEvidence
@@ -393,6 +409,10 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceCatalog> SurfaceCatalog
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceCollection> SurfaceCollection
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceEdit> SurfaceEdit
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceExchangeRequest> SurfaceExchangeRequest
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceExchangeResult> SurfaceExchangeResult
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceForm> SurfaceForm
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceFormRequest> SurfaceFormRequest
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceGame> SurfaceGame
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceGlyph> SurfaceGlyph
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.SurfaceItem> SurfaceItem
@@ -402,6 +422,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Vocab.Core.ImageCrop> ImageCrop
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Vocab.Core.ImageRef> ImageRef
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Vocab.Core.ImageRole> ImageRole
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Vocab.Core.SettingField> SettingField
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Boolean> Boolean
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>> IReadOnlyDictionaryStringString
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Accounts.AccountBinding>> IReadOnlyListAccountBinding
@@ -426,6 +447,8 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationSummary>> IReadOnlyListOperationSummary
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.PromptOption>> IReadOnlyListPromptOption
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.SettingView>> IReadOnlyListSettingView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentCatalog>> IReadOnlyListContentCatalog
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentCategory>> IReadOnlyListContentCategory
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentConflict>> IReadOnlyListContentConflict
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentIngestTarget>> IReadOnlyListContentDeploymentIngestTarget
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentEntry>> IReadOnlyListContentEntry
@@ -439,8 +462,11 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection>> IReadOnlyListContentSelection
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentSource>> IReadOnlyListContentSource
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateStatus>> IReadOnlyListContentUpdateStatus
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.GameCreationField>> IReadOnlyListGameCreationField
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.GameTarget>> IReadOnlyListGameTarget
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.GameTargetCheckpoint>> IReadOnlyListGameTargetCheckpoint
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.GameTargetGrouping>> IReadOnlyListGameTargetGrouping
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.GameWorkspacePage>> IReadOnlyListGameWorkspacePage
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountProvider>> IReadOnlyListLauncherAccountProvider
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView>> IReadOnlyListLauncherInstanceView
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ModuleSurface>> IReadOnlyListModuleSurface
@@ -450,6 +476,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceItem>> IReadOnlyListSurfaceItem
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceMount>> IReadOnlyListSurfaceMount
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.SurfaceSection>> IReadOnlyListSurfaceSection
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.SettingField>> IReadOnlyListSettingField
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<System.String>> IReadOnlyListString
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.DateTimeOffset> DateTimeOffset
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Double> Double
@@ -465,7 +492,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.UInt16> UInt16
 type Re.Product.Api.ApplicationApiVersion
   field System.Int32 Major = 2
-  field System.Int32 Minor = 8
+  field System.Int32 Minor = 10
   field System.String Contract = re.application
 type Re.Product.Api.ApplicationInstallTriggerSnapshot
   ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.DateTimeOffset, System.Boolean)
@@ -1014,8 +1041,10 @@ type Re.Product.Api.GameTargetCreateCommand
   method System.Void Deconstruct(ref System.String, ref System.String, ref Re.Product.GameTargetKind, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref Re.Product.Api.ConsentGrant)
   property Re.Product.Api.ConsentGrant Consent
   property Re.Product.GameTargetKind Kind
+  property Re.Product.GameTargetSource Source
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Options
   property System.String GameId
+  property System.String ImportPath
   property System.String Name
 type Re.Product.Api.GameTargetDeleteCommand
   ctor(System.String, System.String, Re.Product.Api.ConsentGrant)
@@ -1114,6 +1143,13 @@ type Re.Product.Api.ISettingsApi
   method System.Threading.Tasks.Task<Re.Product.LocalIdentity> RenameLocalIdentityAsync(System.String, Re.Product.Api.ConsentGrant, System.Threading.CancellationToken)
 type Re.Product.Api.ISurfaceApi
   method System.Threading.Tasks.Task<Re.Product.ModuleSurface> EditSurfaceAsync(Re.Product.SurfaceEdit, System.Threading.CancellationToken)
+type Re.Product.Api.ISurfaceExchangeApi
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanSurfaceExchangeAsync(Re.Product.SurfaceExchangeRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.SurfaceExchangeResult> ExchangeSurfaceAsync(Re.Product.SurfaceExchangeRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.SurfaceExchangeResult> SubmitSurfaceExchangeAsync(Re.Product.SurfaceExchangeRequest, Re.Product.Api.ConsentGrant, System.Threading.CancellationToken)
+type Re.Product.Api.ISurfaceFormApi
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanSurfaceFormAsync(Re.Product.SurfaceFormRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<System.Boolean>> SubmitSurfaceFormAsync(Re.Product.SurfaceFormRequest, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
 type Re.Product.Api.ISurfaceInstallApi
   method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanSurfaceInstallAsync(Re.Product.Api.SurfaceInstallRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<System.Boolean>> InstallSurfacePackageAsync(Re.Product.Api.SurfaceInstallRequest, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
@@ -1418,6 +1454,7 @@ type Re.Product.Api.ModuleInfo
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution>, ref Re.Product.Api.ModuleHealthState)
   property Re.Product.Api.DesktopViewOffer DesktopView
   property Re.Product.Api.ModuleHealthState Health
+  property Re.Product.Api.ModuleMaintenance Maintenance
   property System.Boolean Signed
   property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution> Games
   property System.Collections.Generic.IReadOnlyList<System.String> Capabilities
@@ -1444,6 +1481,7 @@ type Re.Product.Api.ModuleInstallOutcome
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property Re.Product.Api.ModulePackageAction Action
   property System.Boolean Activated
   property System.Boolean Changed
   property System.Boolean Installed
@@ -1466,6 +1504,7 @@ type Re.Product.Api.ModuleInstallPlanView
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property Re.Product.Api.ModulePackageAction Action
   property System.Boolean AlreadyInstalled
   property System.Boolean OfficialAddon
   property System.Collections.Generic.IReadOnlyList<System.String> Warnings
@@ -1483,9 +1522,27 @@ type Re.Product.Api.ModuleInstallRequest
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property Re.Product.Api.ModulePackageAction Action
   property System.String ModuleId
   property System.String Range
   property System.String Version
+type Re.Product.Api.ModuleMaintenance
+  ctor(System.Boolean, System.Boolean, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.String)
+  method Re.Product.Api.ModuleMaintenance <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ModuleMaintenance)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ModuleMaintenance, Re.Product.Api.ModuleMaintenance)
+  method System.Boolean op_Inequality(Re.Product.Api.ModuleMaintenance, Re.Product.Api.ModuleMaintenance)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String)
+  property System.Boolean Active
+  property System.Boolean Disabled
+  property System.Collections.Generic.IReadOnlyList<System.String> ActiveDependents
+  property System.Collections.Generic.IReadOnlyList<System.String> RequiredBy
+  property System.Collections.Generic.IReadOnlyList<System.String> Requires
+  property System.Collections.Generic.IReadOnlyList<System.String> UnavailableRequirements
+  property System.String RollbackVersion
 type Re.Product.Api.ModuleOffer
   ctor(System.String, System.String, System.String, System.String, System.String, System.Boolean, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ModuleOfferDependency>, System.String, System.String, System.String, System.String, System.String, System.Boolean, System.String, System.Boolean)
   method Re.Product.Api.ModuleOffer <Clone>$()
@@ -1504,6 +1561,7 @@ type Re.Product.Api.ModuleOffer
   property System.Collections.Generic.IReadOnlyList<System.String> Platforms
   property System.Collections.Generic.IReadOnlyList<System.String> Tags
   property System.Collections.Generic.IReadOnlyList<System.String> Triggers
+  property System.Collections.Generic.IReadOnlyList<System.String> Versions
   property System.String DisplayName
   property System.String Group
   property System.String Homepage
@@ -1528,6 +1586,14 @@ type Re.Product.Api.ModuleOfferDependency
   method System.Void Deconstruct(ref System.String, ref System.String)
   property System.String Id
   property System.String Range
+type Re.Product.Api.ModulePackageAction
+  field Re.Product.Api.ModulePackageAction Disable = 3
+  field Re.Product.Api.ModulePackageAction Enable = 2
+  field Re.Product.Api.ModulePackageAction Install = 0
+  field Re.Product.Api.ModulePackageAction Remove = 4
+  field Re.Product.Api.ModulePackageAction Rollback = 5
+  field Re.Product.Api.ModulePackageAction SwitchVersion = 1
+  field System.Int32 value__
 type Re.Product.Api.ModuleRegistryPage
   ctor(System.Collections.Generic.IReadOnlyList<Re.Product.Api.ModuleOffer>, System.String, System.String, System.Int64, System.String, System.String, System.String, System.DateTimeOffset, System.DateTimeOffset, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ModuleRegistrySourceInfo>, System.Int32)
   method Re.Product.Api.ModuleRegistryPage <Clone>$()
@@ -1769,6 +1835,7 @@ type Re.Product.Api.OperationPrompt
   method System.Void Deconstruct(ref System.String, ref Re.Product.Api.PromptKind, ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.PromptOption>, ref System.Nullable<System.Int32>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Boolean)
   property Re.Product.Api.PromptKind Kind
   property System.Boolean DefaultConfirmed
+  property System.Boolean IsModuleAccess
   property System.Boolean RequiresAnswer
   property System.Collections.Generic.IReadOnlyList<Re.Product.Api.PromptOption> Options
   property System.Collections.Generic.IReadOnlyList<System.String> Lines
@@ -2244,6 +2311,8 @@ type Re.Product.ILibraryMetadataProvider
   method System.Boolean IsConfigured(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
   method System.Threading.Tasks.Task<Re.Product.LibraryMetadataProviderResult> FetchAsync(Re.Product.LibraryMetadataRequest, System.Threading.CancellationToken)
   property System.String Id
+type Re.Product.ILibraryProfileRunnerAuthority
+  method System.Threading.Tasks.Task<Re.Product.LocalGame> SetProfileRunnerAsync(System.String, System.String, System.String, System.String, System.Threading.CancellationToken)
 type Re.Product.ILibraryRecipeAuthority
   method System.Threading.Tasks.Task<Re.Product.LibraryAddResult> AddAsync(Re.Product.LocalGame, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LocalGame> GetAsync(System.String, System.Threading.CancellationToken)
@@ -2259,7 +2328,7 @@ type Re.Product.IModuleCatalogSource
   method System.Threading.Tasks.Task<Re.Product.ModuleCatalogObservation> ReadModulesAsync(System.Boolean, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ModuleRegistryObservation> ReadRegistryAsync(System.Boolean, System.Threading.CancellationToken)
 type Re.Product.IModuleMutationSource
-  method System.Threading.Tasks.Task<Re.Product.ModuleInstallExecution> InstallAsync(Re.Product.Api.ModuleInstallRequest, Re.Product.ModuleInstallObservation, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ModuleInstallExecution> InstallAsync(Re.Product.Api.ModuleInstallRequest, Re.Product.ModuleInstallObservation, System.Func<System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Threading.CancellationToken, System.Threading.Tasks.Task<System.Boolean>>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ModuleInstallObservation> PlanInstallAsync(Re.Product.Api.ModuleInstallRequest, System.Threading.CancellationToken)
 type Re.Product.IModuleUnsandboxedGrantSource
   method System.Threading.Tasks.Task<Re.Product.ModuleUnsandboxedExecution> GrantAsync(System.String, Re.Product.ModuleUnsandboxedObservation, System.Threading.CancellationToken)

@@ -244,6 +244,9 @@ public sealed class ModulePlacementHostTests
                 .Should().Contain("fixture.host-component");
             loaded.AccountProviders.Select(provider => provider.Id)
                 .Should().Contain("fixture.account");
+            var provider = loaded.AccountProviders.Single(p => p.Id == "fixture.account");
+            ModulePlacementMap.FromModules(loaded).ResolveOwner(provider.GetType())
+                .Should().Be(ModuleOwnership.Owned(module.Module.Id));
             dispatcher.DispatchCount.Should().BeGreaterThan(0);
         }
         finally

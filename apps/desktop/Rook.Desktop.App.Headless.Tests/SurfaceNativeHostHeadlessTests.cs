@@ -60,6 +60,7 @@ public sealed class SurfaceNativeHostHeadlessTests
         var host = await UiTestHost.CreateAsync(
             api,
             options: new DesktopCompositionOptions { DesktopSurfaces = [surface] });
+        await host.EnableDetailedReviewAsync();
         await host.AwaitProjectedAsync(
             host.Shell.LastLibraryActivation,
             () => host.ViewModel.Library.HasLoaded && host.ViewModel.SurfaceScreens.Count == 1);

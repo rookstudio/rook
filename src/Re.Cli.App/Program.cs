@@ -6,5 +6,6 @@ using Re.LauncherHost;
 return await LauncherHost.RunAsync(args, LauncherHostOptions.Default with
 {
     ConfigurePlatformPlugins = PlatformComposition.Register,
+    ReadDaemonStatus = PlatformComposition.ReadDaemonStatusAsync,
     RunDaemon = PlatformComposition.RunDaemonAsync,
 });

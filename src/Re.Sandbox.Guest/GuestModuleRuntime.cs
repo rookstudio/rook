@@ -354,6 +354,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         var storeIntegrations = services.Find<StoreIntegrationRegistry>() ?? new StoreIntegrationRegistry();
         if (services.Find<StoreIntegrationRegistry>() is null)
             services.Provide(storeIntegrations);
+        if (config.StoreInstalls.Count != 0)
+            services.Provide<IReadOnlyList<StoreApp>>(config.StoreInstalls);
         var partyInvites = new PartyInviteRegistry();
         var serverBrowsers = services.Find<ServerBrowserRegistry>() ?? new ServerBrowserRegistry();
         if (services.Find<ServerBrowserRegistry>() is null)
@@ -695,6 +697,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             var exports = new List<string>(GuestPluginExportNames.All.Count);
             if (HasExport<IStorageBoundaryProvider>(pluginServices))
                 exports.Add(GuestPluginExportNames.StorageBoundary);
+            if (HasExport<IReconcilable>(pluginServices))
+                exports.Add(GuestPluginExportNames.Reconcilable);
             if (HasExport<ILaunchable>(pluginServices))
                 exports.Add(GuestPluginExportNames.Launchable);
             if (HasExport<ISnapshotable>(pluginServices))
@@ -1600,8 +1604,23 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                 var declaration = await provider.DescribeAsync(invocation.Subject, ct)
                     .ConfigureAwait(false);
                 EnsureValid(
-                    GuestPluginExportValidation.ValidateStorageBoundaryDeclaration(declaration));
+                    GuestPluginExportValidation.ValidateStorageBoundaryDeclaration(
+                        declaration, _configuration.Services.Find<Re.Kernel.KernelWorkspace>() is not null));
                 return declaration!;
+            }
+            case GuestPluginExportNames.Reconcilable:
+            {
+                var planner = services.GetService(typeof(IReconcilable)) as IReconcilable
+                    ?? throw MissingExport(GuestPluginExportNames.Reconcilable);
+                var steps = await planner.PlanAsync(invocation.Subject, ct).ConfigureAwait(false);
+                if (steps.Count > GuestReconciliationPlan.MaxSteps)
+                    throw new GuestPluginExportFailure("result.too-large", "Too many installation steps.");
+                var plan = new GuestReconciliationPlan(steps);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(plan, GuestJson.Options);
+                if (bytes.Length <= MaxResultBytes)
+                    return plan;
+                return await GuestRegistrationTransport.StageAsync(
+                    _caller, bytes, GuestReconciliationPlan.MaxBytes, ct).ConfigureAwait(false);
             }
             case GuestPluginExportNames.Launchable:
             {
@@ -5006,6 +5025,12 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             case "create":
                 RequireArgumentCount(arguments, 1, GuestCapabilityNames.TargetLifecycle, method);
                 var request = ReadRequired<GameTargetCreateRequest>(arguments[0], method, "request");
+                if (request.ImportPath is not null || request.AllowDownload)
+                {
+                    throw new GuestGameCapabilityFailure(
+                        "game.argument-invalid",
+                        "Sandboxed game modules cannot import local archive paths.");
+                }
                 return await lifecycle.CreateTargetAsync(request, ct).ConfigureAwait(false);
             case "delete":
                 RequireArgumentCount(arguments, 1, GuestCapabilityNames.TargetLifecycle, method);

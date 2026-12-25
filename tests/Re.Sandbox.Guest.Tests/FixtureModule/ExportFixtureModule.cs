@@ -9,7 +9,7 @@ using Re.Vocab.Core;
 
 namespace Re.Sandbox.Guest.Fixture;
 
-/// <summary>A module that contributes vocabulary declarations and exports the four host-brokered
+/// <summary>A module that contributes vocabulary declarations and exports host-brokered
 /// plugin capabilities. Its returned shapes vary by subject id so tests can exercise valid and
 /// invalid worker results and path-grant validation deterministically.</summary>
 public sealed class ExportFixtureModule : ILauncherModule
@@ -49,6 +49,7 @@ internal sealed class ExportFixturePlugin(
     IProcessSessions? processSessions) :
     IPlugin,
     IStorageBoundaryProvider,
+    IReconcilable,
     ILaunchable,
     ISnapshotable,
     IPresentable
@@ -59,7 +60,7 @@ internal sealed class ExportFixturePlugin(
             VocabularyPoints.SubjectKinds,
             new SubjectKindDeclaration(
                 "eco:fixture-exports",
-                [Aspects.Launchable, Aspects.Snapshotable, Aspects.Presentable],
+                [Aspects.Reconcilable, Aspects.Launchable, Aspects.Snapshotable, Aspects.Presentable],
                 "Fixture Export Ecosystem"));
         builder.Contribute(
             VocabularyPoints.Sources,
@@ -67,6 +68,7 @@ internal sealed class ExportFixturePlugin(
 
         builder.Export<ModuleOptions>(_ => options);
         builder.Export<IStorageBoundaryProvider>(_ => this);
+        builder.Export<IReconcilable>(_ => this);
         builder.Export<ILaunchable>(_ => this);
         builder.Export<ISnapshotable>(_ => this);
         builder.Export<IPresentable>(_ => this);
@@ -87,6 +89,20 @@ internal sealed class ExportFixturePlugin(
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
 
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+
+    public Task<IReadOnlyList<PlannedStep>> PlanAsync(EntityRef subject, CancellationToken ct)
+    {
+        var source = subject.Id == "ungranted" ? "https://other.example/" : "https://fixture.example/";
+        return Task.FromResult<IReadOnlyList<PlannedStep>>(
+            Enumerable.Range(0, 512).Select(i =>
+            {
+                var path = subject.Id == "escape" ? $"../outside/{i}" : $"instance/assets/{i}";
+                return new PlannedStep(new StepEnvelope(new StepId(path),
+                    [new Effect("net", source + i, false, 1), new Effect("fs", path, true)],
+                    Reversibility.Compensable, true, new Payload("fixture/fetch", default)),
+                    new Dictionary<string, string> { [path] = Promise.Of([(byte)i]) });
+            }).ToArray());
+    }
 
     Task<StorageBoundaryDeclaration> IStorageBoundaryProvider.DescribeAsync(
         EntityRef subject,

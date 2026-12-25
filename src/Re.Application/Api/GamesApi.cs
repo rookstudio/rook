@@ -182,37 +182,195 @@ public sealed partial class ApplicationApi
         var game = RequireText(command.GameId, nameof(command.GameId));
         var name = RequireText(command.Name, nameof(command.Name));
         EffectPlanner.RequireSingleStep(command.Consent, EffectKind.Write);
-        await EnsureModulePlacementAsync("target.create", game, ct).ConfigureAwait(false);
-        var options = command.Options is null
+        var requestedImportPath = command.ImportPath;
+        if (command.Source is { } source && (string.IsNullOrWhiteSpace(source.TargetId)
+            || source.Action is not (GameTargetCapabilities.Rename or GameTargetCapabilities.Duplicate)
+            || requestedImportPath is not null || command.Options is { Count: > 0 }))
+            throw Invalid("Rename and duplicate require one source target and no creation options.");
+        if (requestedImportPath is not null && command.Options is { Count: > 0 })
+            throw Invalid("Archive import does not accept custom creation options.");
+        var games = await ListGamesForModuleOperationAsync("target.create", game, ct)
+            .ConfigureAwait(false);
+        string? normalizedImportPath = null;
+        var allowDownload = false;
+        if (requestedImportPath is not null)
+        {
+            var declared = await RequireArchiveImportAsync(games, game, ct).ConfigureAwait(false);
+            normalizedImportPath = ValidateArchivePath(requestedImportPath, declared);
+            allowDownload = declared.Downloads
+                && command.Consent?.Granted?.Contains(EffectKind.Network) == true;
+        }
+        var options = normalizedImportPath is not null || command.Options is null
             ? string.Empty
             : string.Join(";", command.Options
                 .OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => $"{pair.Key}={pair.Value}"));
         var state = Snapshot();
-        var input = EffectPlanner.Fingerprint(
-            "target.create", game, name, command.Kind.ToString(), options);
+        var input = normalizedImportPath is null
+            ? EffectPlanner.Fingerprint(
+                "target.create", game, name, command.Kind.ToString(), options)
+            : EffectPlanner.Fingerprint(
+                "target.create",
+                game,
+                name,
+                command.Kind.ToString(),
+                options,
+                normalizedImportPath,
+                allowDownload ? "download" : "local");
+        if (command.Source is { } origin)
+            input = EffectPlanner.Fingerprint(input, origin.Action, origin.TargetId);
+        var verb = command.Source?.Action switch
+        {
+            GameTargetCapabilities.Rename => "Rename",
+            GameTargetCapabilities.Duplicate => "Duplicate",
+            _ => normalizedImportPath is null ? "Create" : "Import",
+        };
         var fingerprint = EffectPlanner.RequestFingerprint(
             "target.create", input, state, null, command.Consent?.Granted);
         return await _operations.StartAsync(
             OperationIds.ResolveIdempotencyKey(idempotencyKey),
             fingerprint,
-            $"Create target {name}",
+            $"{verb} {GameTargetTokens.Kind(command.Kind)} · {name}",
             "target.create",
             async (context, token) => await RunOperationAsync(async inner =>
             {
                 var targets = Require(_deps.Targets, "targets");
-                var created = await targets.CreateAsync(
-                    game,
-                    new GameTargetCreateRequest(name, command.Kind, command.Options),
-                    inner).ConfigureAwait(false);
-                _state.PublishDomain(
-                    "targets",
-                    gameId: game,
-                    targetId: created.Id,
-                    operationId: context.OperationId);
+                GameTargetCreateRequest request;
+                string? importPath = null;
+                if (normalizedImportPath is not null)
+                {
+                    var currentGames = await ListGamesForModuleOperationAsync(
+                        "target.create", game, inner).ConfigureAwait(false);
+                    var currentImport = await RequireArchiveImportAsync(
+                        currentGames, game, inner).ConfigureAwait(false);
+                    importPath = ValidateArchivePath(normalizedImportPath, currentImport);
+                    request = new GameTargetCreateRequest(name, command.Kind)
+                    {
+                        ImportPath = importPath,
+                        AllowDownload = allowDownload && currentImport.Downloads,
+                    };
+                }
+                else
+                {
+                    request = new GameTargetCreateRequest(name, command.Kind, command.Options) { Source = command.Source };
+                }
+                var created = await targets.CreateAsync(game, request, inner).ConfigureAwait(false);
+                _state.PublishDomain("targets", gameId: game, targetId: created.Id, operationId: context.OperationId);
+                if (importPath is not null || command.Source is not null)
+                {
+                    _state.PublishDomain("games", gameId: game, targetId: created.Id, operationId: context.OperationId);
+                    _state.PublishDomain(
+                        "content",
+                        gameId: game,
+                        instanceId: created.Id,
+                        operationId: context.OperationId);
+                }
                 return OperationRunResult<GameTarget>.Success(created);
             }, token).ConfigureAwait(false),
             gameId: game);
+    }
+
+    private static async Task<GameArchiveImport> RequireArchiveImportAsync(
+        IReadOnlyList<IGameStatus> games,
+        string gameId,
+        CancellationToken ct)
+    {
+        var game = games.FirstOrDefault(candidate =>
+            candidate is not null && string.Equals(candidate.Id, gameId, StringComparison.Ordinal))
+            ?? throw new ApiException(new ApiError(
+                GameTargetErrorCodes.NoGame,
+                $"No installed game contribution owns '{gameId}'."));
+        GameStatus status;
+        try
+        {
+            status = await game.InspectAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw ApiErrorMapper.Exception(exception);
+        }
+        var import = status.Capabilities?.Workspace?.Import;
+        if (import is null)
+        {
+            throw new ApiException(new ApiError(
+                GameTargetErrorCodes.NoCreate,
+                $"Game '{gameId}' does not declare archive import support."));
+        }
+        ValidateArchiveImportDeclaration(gameId, import);
+        return import;
+    }
+
+    private static void ValidateArchiveImportDeclaration(string gameId, GameArchiveImport import)
+    {
+        if (import.Extensions is not { Count: > 0 })
+        {
+            throw new ApiException(new ApiError(
+                GameTargetErrorCodes.NoCreate,
+                $"Game '{gameId}' declares an archive import without any supported extension."));
+        }
+        foreach (var extension in import.Extensions)
+        {
+            if (extension is null
+                || extension.Length is < 2 or > 64
+                || extension[0] != '.'
+                || extension.Any(character =>
+                    char.IsControl(character)
+                    || char.IsWhiteSpace(character)
+                    || character is '/' or '\\' or ':' or '*' or '?' or '|'))
+            {
+                throw new ApiException(new ApiError(
+                    GameTargetErrorCodes.NoCreate,
+                    $"Game '{gameId}' declares an invalid archive import extension."));
+            }
+        }
+    }
+
+    private static string ValidateArchivePath(string importPath, GameArchiveImport import)
+    {
+        if (string.IsNullOrWhiteSpace(importPath)
+            || importPath.Length > 4096
+            || importPath.Any(char.IsControl)
+            || !Path.IsPathFullyQualified(importPath)
+            || OperatingSystem.IsWindows() && Path.GetPathRoot(importPath)?.Length != 3)
+        {
+            throw Invalid(
+                "The selected archive path must be an exact absolute local file path.");
+        }
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(importPath);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw Invalid("The selected archive path is invalid.");
+        }
+        if (!import.Extensions.Contains(Path.GetExtension(fullPath), StringComparer.OrdinalIgnoreCase))
+        {
+            throw Invalid(
+                "The selected archive does not match a format this game declares it can import.");
+        }
+        FileAttributes attributes;
+        try
+        {
+            attributes = File.GetAttributes(fullPath);
+        }
+        catch (Exception exception) when (
+            exception is IOException
+                or UnauthorizedAccessException
+                or NotSupportedException
+                or ArgumentException)
+        {
+            throw Invalid("The selected archive could not be inspected as a local regular file.");
+        }
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device))
+            != 0)
+        {
+            throw Invalid(
+                "The selected archive must be a local regular file without links or directories.");
+        }
+        return fullPath;
     }
 
     /// <inheritdoc />
@@ -353,7 +511,8 @@ public sealed partial class ApplicationApi
     private async Task<LaunchPlanView> PlanLaunchCoreAsync(
         LaunchCommand command,
         StateSnapshot state,
-        CancellationToken ct)
+        CancellationToken ct,
+        Action<GameLaunchSession?>? captureSession = null)
     {
         var gameId = RequireText(command.GameId, nameof(command.GameId));
         var targetId = RequireText(command.TargetId, nameof(command.TargetId));
@@ -365,21 +524,39 @@ public sealed partial class ApplicationApi
             ?? throw new ApiException(new ApiError(
                 ApiErrorCodes.TargetNotFound,
                 $"Game '{gameId}' has no target '{targetId}'."));
+        // A build id is local to its game. Never infer its runner from whichever
+        // launch providers happen to be loaded in this session.
+        var kind = command.SubjectKind ?? target.Facts.GetValueOrDefault("launch.kind");
+        var subject = command.SubjectKind is null
+            ? target.Facts.GetValueOrDefault("launch.subject") ?? target.Id
+            : target.Id;
+        var session = await LaunchSessionAsync(target, command, ct).ConfigureAwait(false);
+        captureSession?.Invoke(session);
         var request = new ApplicationLaunchRequest(
-            new LaunchTarget(target.Id, command.SubjectKind),
-            command.IdentityId is { Length: > 0 } identity ? LaunchIdentity.Named(identity) : null,
+            new LaunchTarget(subject, kind),
+            (session?.Preview ?? command.IdentityId) is { Length: > 0 } identity ? LaunchIdentity.Named(identity) : null,
             command.Executable,
             AllowLaunch: false,
             command.Offline,
             command.ServerAddress,
             command.ServerPort,
             command.Detach);
-        var result = await workflow.LaunchAsync(request, ct).ConfigureAwait(false);
-        var preview = result.Preview;
+        var result = string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(subject)
+            ? null
+            : await workflow.LaunchAsync(request, ct).ConfigureAwait(false);
+        var preview = result?.Preview;
         var diagnostics = new List<ApiDiagnostic>();
-        if (result.Refusal is { } refusal)
+        if (result is null)
         {
-            diagnostics.Add(new ApiDiagnostic(refusal.Code, ApiSeverity.Error, refusal.Message));
+            diagnostics.Add(new ApiDiagnostic(
+                "launch.no-provider", ApiSeverity.Error,
+                $"Direct launch is not available for {target.GameName}."));
+        }
+        else if (result.Refusal is { } refusal)
+        {
+            var message = refusal is { Code: "launch.undescribable", Next.Length: > 0 }
+                ? refusal.Next : refusal.Message;
+            diagnostics.Add(new ApiDiagnostic(refusal.Code, ApiSeverity.Error, ApiRedaction.RedactText(message)));
         }
         else if (preview is null)
         {
@@ -391,14 +568,19 @@ public sealed partial class ApplicationApi
 
         var effects = preview is null
             ? Array.Empty<ApiEffect>()
-            : preview.Effects.Select(MapLaunchEffect).Distinct().ToArray();
+            // Two steps can run the same executable. Preserve the invocation count for clients
+            // that distinguish a plain launch from one with additional hooks.
+            : preview.Effects.Select(MapLaunchEffect).ToArray();
+        if (session is not null && preview is not null)
+            effects = [.. effects, new ApiEffect(EffectKind.Secret, session.Capability, "Use the selected game account"),
+                new ApiEffect(EffectKind.Network, session.Capability, "Refresh the game session if necessary")];
         var required = effects
             .Select(effect => effect.Kind)
             .Where(kind => kind != EffectKind.Read)
             .Distinct()
             .OrderBy(kind => kind)
             .ToArray();
-        var canApply = result.Refusal is null && preview is not null;
+        var canApply = preview is not null && result?.Refusal is null;
         var input = EffectPlanner.Fingerprint(
             "launch",
             gameId,
@@ -411,7 +593,8 @@ public sealed partial class ApplicationApi
             command.ServerAddress,
             command.ServerPort?.ToString(System.Globalization.CultureInfo.InvariantCulture),
             command.SubjectKind,
-            command.Detach.ToString());
+            command.Detach.ToString(),
+            session?.Capability, session?.Preview, session?.Fields, session?.Placeholder);
         var payload = preview is null
             ? null
             : EffectPlanner.Fingerprint(
@@ -438,9 +621,9 @@ public sealed partial class ApplicationApi
             plan.Effects,
             plan.RequiredGrants,
             plan.Diagnostics,
-            preview?.Source.Value ?? result.Source.Value,
-            preview?.Subject.Kind ?? result.Subject.Kind,
-            preview?.Subject.Id ?? result.Subject.Id,
+            preview?.Source.Value ?? result?.Source.Value ?? string.Empty,
+            preview?.Subject.Kind ?? result?.Subject.Kind ?? kind ?? string.Empty,
+            preview?.Subject.Id ?? result?.Subject.Id ?? subject,
             preview?.Consent,
             preview?.Caveat);
     }
@@ -487,9 +670,10 @@ public sealed partial class ApplicationApi
             "launch",
             async (context, token) =>
             {
+                GameLaunchSession? session = null;
                 await _planner.ExclusiveAsync(async locked =>
                 {
-                    var plan = await PlanLaunchCoreAsync(command, Snapshot(), locked)
+                    var plan = await PlanLaunchCoreAsync(command, Snapshot(), locked, value => session = value)
                         .ConfigureAwait(false);
                     EffectPlanner.RequirePlan(plan, consent);
                     return true;
@@ -498,7 +682,7 @@ public sealed partial class ApplicationApi
                 {
                     var workflow = Require(_deps.Launch, "launch");
                     var request = new ApplicationLaunchRequest(
-                        new LaunchTarget(targetId, command.SubjectKind),
+                        new LaunchTarget(preflight.SubjectId, preflight.SubjectKind),
                         command.IdentityId is { Length: > 0 } identity
                             ? LaunchIdentity.Named(identity)
                             : null,
@@ -508,7 +692,9 @@ public sealed partial class ApplicationApi
                         command.ServerAddress,
                         command.ServerPort,
                         command.Detach);
-                    var result = await workflow.LaunchAsync(request, inner).ConfigureAwait(false);
+                    var result = session is null
+                        ? await workflow.LaunchAsync(request, inner).ConfigureAwait(false)
+                        : await session.StartAsync(workflow, request, inner).ConfigureAwait(false);
                     var outcome = MapLaunchOutcome(result);
                     _state.PublishDomain(
                         "games",

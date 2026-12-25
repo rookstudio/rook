@@ -138,7 +138,7 @@ internal static class DesktopModuleLoader
         || name.StartsWith("Microsoft.Win32.", StringComparison.Ordinal);
 
     private static bool IsShared(string name) =>
-        name is "Rook.Desktop.Sdk" or "Re.Product" or "Re.Module.Contracts" or "Re.Vocab.Core" or "Respect.Avalonia.UI"
+        name is "Rook.Desktop.Sdk" or "Rook.Desktop.Core" or "Re.Product" or "Re.Module.Contracts" or "Re.Vocab.Core" or "Respect.Avalonia.UI"
             or "Avalonia" or "SkiaSharp" or "HarfBuzzSharp"
         || name.StartsWith("Avalonia.", StringComparison.Ordinal)
         || name.StartsWith("Microsoft.Extensions.", StringComparison.Ordinal);

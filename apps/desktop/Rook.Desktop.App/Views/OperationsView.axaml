@@ -1,43 +1,52 @@
-<UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:Rook.Desktop.App.ViewModels"
-             xmlns:views="using:Rook.Desktop.App.Views"
-             x:Class="Rook.Desktop.App.Views.OperationsView"
-             x:DataType="vm:OperationsScreenViewModel"
-             x:CompileBindings="True">
-  <ScrollViewer>
-    <StackPanel Spacing="10">
-      <DockPanel>
-        <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
-        <TextBlock Text="Operations" Classes="page-title" />
-      </DockPanel>
-      <TextBlock Text="Live operations and pending prompts are shown in the dock below." Classes="muted" />
-      <Border Classes="subtle" IsVisible="{Binding HasError}">
-        <views:ErrorDetailView DataContext="{Binding Error}" />
-      </Border>
-      <TextBlock Text="Loading operations..." IsVisible="{Binding IsLoading}" />
-      <TextBlock Text="No retained operations." IsVisible="{Binding IsEmpty}" />
-      <ItemsControl ItemsSource="{Binding Operations}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:OperationSummaryViewModel">
-            <Border Classes="card" Margin="0,4">
-              <StackPanel Spacing="4">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding Kind}" Classes="muted" />
-                  <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding FractionText}" Classes="muted" />
-                </StackPanel>
-                <TextBlock Text="{Binding Stage}" Classes="muted" />
-                <TextBlock Text="{Binding OperationId}" Classes="muted" />
-                <TextBlock Text="{Binding ErrorCode}" />
-                <TextBlock Text="{Binding StartedAt}" Classes="muted" />
-              </StackPanel>
-            </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <Button Content="Load more" Command="{Binding LoadMoreCommand}" IsVisible="{Binding HasMore}" />
-    </StackPanel>
-  </ScrollViewer>
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:Respect.Avalonia.UI" xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:sdk="using:Rook.Desktop.Sdk"
+             xmlns:views="using:Rook.Desktop.App.Views" x:Class="Rook.Desktop.App.Views.OperationsView"
+             x:DataType="vm:OperationsScreenViewModel" x:CompileBindings="True">
+  <Grid RowDefinitions="Auto,*" RowSpacing="18">
+    <ui:PageHeader>
+      <TextBlock Text="Operations" Classes="page-title" />
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBox Classes="search" Width="306" PlaceholderText="Find a game, instance or task" Text="{Binding Search, Mode=TwoWay}" />
+        <Button Grid.Column="1" Classes="icon quiet" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh history">
+          <ui:Glyph Kind="Refresh" />
+        </Button>
+      </Grid>
+    </ui:PageHeader>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="10" Margin="0,0,8,12">
+        <Border Classes="subtle" IsVisible="{Binding HasError}"><views:ErrorDetailView DataContext="{Binding Error}" /></Border>
+        <TextBlock Text="Loading operations…" IsVisible="{Binding IsLoading}" Classes="muted" />
+        <TextBlock Text="No recent operations" IsVisible="{Binding IsEmpty}" Classes="muted" />
+        <TextBlock Text="No matches in loaded history" IsVisible="{Binding NoMatches}" Classes="muted" />
+        <ItemsControl ItemsSource="{Binding Results}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:OperationSummaryViewModel">
+              <Border BorderBrush="{DynamicResource RespectBorderBrush}" BorderThickness="0,0,0,1" Padding="4,14">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                  <Panel Width="42" Height="42" VerticalAlignment="Center">
+                    <ui:Glyph Kind="Activity" Width="22" Height="22" Foreground="{DynamicResource RespectMutedTextBrush}"
+                              IsVisible="{Binding Game, Converter={x:Static ObjectConverters.IsNull}}" />
+                    <sdk:GameArtwork DataContext="{Binding Game}" Slot="Tile" DecodeWidth="96" CornerRadius="10" />
+                  </Panel>
+                  <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" ToolTip.Tip="{Binding Details}" />
+                    <TextBlock Text="{Binding Scope}" Classes="muted" FontSize="13" TextWrapping="Wrap" IsVisible="{Binding Scope, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <TextBlock Text="{Binding Stage}" Classes="muted" FontSize="13" TextWrapping="Wrap" IsVisible="{Binding Stage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <ProgressBar Height="4" Margin="0,5,0,0" Maximum="1" Value="{Binding Fraction}" IsVisible="{Binding Running}" IsIndeterminate="{Binding Indeterminate}" />
+                    <TextBlock Text="{Binding ErrorCode}" IsVisible="{Binding HasError}" Foreground="{DynamicResource RespectWarningBrush}" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding StatusText}" HorizontalAlignment="Right" FontWeight="Medium" />
+                    <TextBlock Text="{Binding StartedAt}" Classes="muted" HorizontalAlignment="Right" FontSize="12" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Content="Load more" HorizontalAlignment="Center" Command="{Binding LoadMoreCommand}" IsVisible="{Binding HasMore}" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

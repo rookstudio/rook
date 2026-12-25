@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Rook.Desktop.Core.Preferences;
 using Rook.Desktop.Core.Tests.Support;
@@ -17,7 +18,6 @@ public sealed class JsonDesktopPreferencesStoreTests
         var defaults = await store.LoadAsync();
         defaults.WindowWidth.Should().Be(1280);
         defaults.ThemeId.Should().Be("system");
-        defaults.OperationDockOpen.Should().BeTrue();
 
         var preferences = new DesktopPreferences
         {
@@ -27,14 +27,22 @@ public sealed class JsonDesktopPreferencesStoreTests
             LastRoute = "game:eco%3Atest",
             SidebarWidth = 321.5,
             SidebarCollapsed = true,
-            OperationDockOpen = false,
             ThemeId = "dark",
             Locale = "en",
         };
         await store.SaveAsync(preferences);
         File.Exists(path).Should().BeTrue();
         var loaded = await store.LoadAsync();
+        loaded.DetailedReview.Should().BeFalse("ordinary simple review is the default");
         loaded.Should().Be(preferences);
+
+        var detailed = preferences with { DetailedReview = true };
+        await store.SaveAsync(detailed);
+        var detailedLoaded = await store.LoadAsync();
+        detailedLoaded.DetailedReview.Should().BeTrue();
+        detailedLoaded.Should().Be(detailed);
+        var json = await File.ReadAllTextAsync(path);
+        json.Should().Contain("\"detailedReview\": true");
 
         Directory.GetFiles(Path.GetDirectoryName(path)!)
             .Select(Path.GetFileName)
@@ -72,6 +80,30 @@ public sealed class JsonDesktopPreferencesStoreTests
         sanitized.ThemeId.Should().Be("system");
         sanitized.Locale.Should().Be("system");
         sanitized.LastRoute.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Legacy_operation_dock_preference_is_ignored_on_load_and_save()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.File("prefs.json");
+        var store = new JsonDesktopPreferencesStore(path);
+        await File.WriteAllTextAsync(
+            path,
+            """
+            {
+              "operationDockOpen": false,
+              "themeId": "dark",
+              "windowWidth": 1440
+            }
+            """);
+
+        var loaded = await store.LoadAsync();
+        loaded.Should().Be(new DesktopPreferences { ThemeId = "dark", WindowWidth = 1440 });
+
+        await store.SaveAsync(loaded);
+        var json = await File.ReadAllTextAsync(path);
+        json.Should().NotContain("operationDockOpen");
     }
 
     [Fact]
@@ -208,6 +240,142 @@ public sealed class JsonDesktopPreferencesStoreTests
         loaded.Library.Pins.Should().Equal("game:c");
         var json = await File.ReadAllTextAsync(path);
         json.Should().NotContain("\"favorites\"").And.NotContain("\"collections\"");
+    }
+
+    [Fact]
+    public async Task Legacy_library_layout_preferences_migrate_to_shell_layout_without_reserialization()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.File("prefs.json");
+        var store = new JsonDesktopPreferencesStore(path);
+        await File.WriteAllTextAsync(
+            path,
+            """
+            {
+              "library": {
+                "layout": "table",
+                "sort": "time",
+                "dense": true,
+                "pins": ["game:c"],
+                "visibilityOverrides": ["surface:b", "surface:a", "surface:b", " "],
+                "placementOrder": ["surface:b", "surface:a"],
+                "foldedGroups": ["group:one", "group:one", ""]
+              }
+            }
+            """);
+
+        var loaded = await store.LoadAsync();
+        loaded.Library.Layout.Should().Be("table");
+        loaded.Library.Sort.Should().Be("time");
+        loaded.Library.Dense.Should().BeTrue();
+        loaded.Library.Pins.Should().Equal("game:c");
+        loaded.Layout.VisibilityOverrides.Should().Equal("surface:b", "surface:a");
+        loaded.Layout.PlacementOrder.Should().Equal("surface:b", "surface:a");
+        loaded.Layout.FoldedGroups.Should().Equal("group:one");
+
+        await store.SaveAsync(loaded);
+        var json = await File.ReadAllTextAsync(path);
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        var layout = root.GetProperty("layout");
+        layout.GetProperty("visibilityOverrides").EnumerateArray()
+            .Select(item => item.GetString()).Should().Equal("surface:b", "surface:a");
+        layout.GetProperty("placementOrder").EnumerateArray()
+            .Select(item => item.GetString()).Should().Equal("surface:b", "surface:a");
+        layout.GetProperty("foldedGroups").EnumerateArray()
+            .Select(item => item.GetString()).Should().Equal("group:one");
+        var library = root.GetProperty("library");
+        library.TryGetProperty("visibilityOverrides", out _).Should().BeFalse();
+        library.TryGetProperty("placementOrder", out _).Should().BeFalse();
+        library.TryGetProperty("foldedGroups", out _).Should().BeFalse();
+        library.GetProperty("layout").GetString().Should().Be("table");
+
+        var roundTrip = await store.LoadAsync();
+        roundTrip.Should().Be(loaded);
+    }
+
+    [Fact]
+    public async Task Existing_shell_layout_and_legacy_library_layout_merge_without_losing_keys()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.File("prefs.json");
+        var store = new JsonDesktopPreferencesStore(path);
+        await File.WriteAllTextAsync(
+            path,
+            """
+            {
+              "layout": {
+                "visibilityOverrides": ["surface:new"],
+                "placementOrder": ["surface:new"],
+                "foldedGroups": ["group:new"]
+              },
+              "library": {
+                "visibilityOverrides": ["surface:legacy", "surface:new"],
+                "placementOrder": ["surface:legacy"],
+                "foldedGroups": ["group:legacy"]
+              }
+            }
+            """);
+
+        var loaded = await store.LoadAsync();
+        loaded.Layout.VisibilityOverrides.Should().Equal("surface:new", "surface:legacy");
+        loaded.Layout.PlacementOrder.Should().Equal("surface:new", "surface:legacy");
+        loaded.Layout.FoldedGroups.Should().Equal("group:new", "group:legacy");
+
+        await store.SaveAsync(loaded);
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+        var library = document.RootElement.GetProperty("library");
+        library.TryGetProperty("visibilityOverrides", out _).Should().BeFalse();
+        library.TryGetProperty("placementOrder", out _).Should().BeFalse();
+        library.TryGetProperty("foldedGroups", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Appearance_preferences_default_normalize_and_round_trip_outside_library()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.File("prefs.json");
+        var store = new JsonDesktopPreferencesStore(path);
+
+        var defaults = await store.LoadAsync();
+        defaults.SelectedGlyphStyle.Should().Be("regular");
+        defaults.AnimateGlyphs.Should().BeTrue();
+        defaults.SelectedAccent.Should().Be("ember");
+        defaults.Layout.Should().Be(new LayoutPreferences());
+
+        var preferences = defaults with
+        {
+            SelectedGlyphStyle = "duo",
+            AnimateGlyphs = false,
+            SelectedAccent = "iris",
+        };
+        await store.SaveAsync(preferences);
+        (await store.LoadAsync()).Should().Be(preferences);
+        using (var saved = JsonDocument.Parse(await File.ReadAllTextAsync(path)))
+        {
+            var library = saved.RootElement.GetProperty("library");
+            library.TryGetProperty("selectedGlyphStyle", out _).Should().BeFalse();
+            library.TryGetProperty("animateGlyphs", out _).Should().BeFalse();
+            library.TryGetProperty("selectedAccent", out _).Should().BeFalse();
+        }
+
+        await File.WriteAllTextAsync(
+            path,
+            """{ "selectedGlyphStyle": " Duo ", "selectedAccent": "Lagoon", "animateGlyphs": false }""");
+        var normalized = await store.LoadAsync();
+        normalized.SelectedGlyphStyle.Should().Be("duo");
+        normalized.SelectedAccent.Should().Be("lagoon");
+        normalized.AnimateGlyphs.Should().BeFalse();
+
+        await File.WriteAllTextAsync(
+            path,
+            """{ "selectedGlyphStyle": "bogus", "selectedAccent": "neon", "layout": null, "library": null }""");
+        var fallback = await store.LoadAsync();
+        fallback.SelectedGlyphStyle.Should().Be("regular");
+        fallback.SelectedAccent.Should().Be("ember");
+        fallback.AnimateGlyphs.Should().BeTrue();
+        fallback.Layout.Should().Be(new LayoutPreferences());
+        fallback.Library.Should().Be(new LibraryPreferences());
     }
 
     [Fact]

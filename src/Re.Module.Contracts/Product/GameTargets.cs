@@ -53,7 +53,17 @@ public static class GameTargetCapabilities
 
     /// <summary>The target participates in the platform backup workflow.</summary>
     public const string Backup = "backup";
+
+    /// <summary>Change the display name while preserving target identity.</summary>
+    public const string Rename = "rename";
+
+    /// <summary>Make an independent copy under a new identity.</summary>
+    public const string Duplicate = "duplicate";
 }
+
+/// <summary>Exact source of a named lifecycle operation. Action is the advertised
+/// <see cref="GameTargetCapabilities.Rename"/> or <see cref="GameTargetCapabilities.Duplicate"/>.</summary>
+public sealed record GameTargetSource(string TargetId, string Action);
 
 /// <summary>The mutation rules a compiled game module declares for one target. These are policy,
 /// not prose: the platform can refuse an operation the target does not support.</summary>
@@ -65,11 +75,25 @@ public sealed record GameTargetRules(
     bool AllowsAutoApply = false);
 
 /// <summary>One target creation request. The platform owns the name and confirmation rules; the
-/// game owns what the options mean and refuses an option it cannot honor.</summary>
+/// game owns what the options mean and refuses an option it cannot honor. For an archive import
+/// the platform sets <see cref="ImportPath"/> to the exact validated local file and grants
+/// <see cref="AllowDownload"/> only when the layout declared downloads and the caller consented
+/// to the network effect; import requests carry no custom options.</summary>
 public sealed record GameTargetCreateRequest(
     string Name,
     GameTargetKind Kind = GameTargetKind.Profile,
-    IReadOnlyDictionary<string, string>? Options = null);
+    IReadOnlyDictionary<string, string>? Options = null)
+{
+    /// <summary>Absolute local path of the user-selected archive when importing, or null.</summary>
+    public string? ImportPath { get; init; }
+
+    /// <summary>Whether the game may download missing files for this import. False unless the
+    /// game declared downloads and the caller explicitly granted the network effect.</summary>
+    public bool AllowDownload { get; init; }
+
+    /// <summary>Rename or duplicate an existing target instead of creating an empty one.</summary>
+    public GameTargetSource? Source { get; init; }
+}
 
 /// <summary>A game contribution that can create or delete its own targets. A game without this
 /// interface publishes targets read-only; the platform never writes a game's state itself.</summary>

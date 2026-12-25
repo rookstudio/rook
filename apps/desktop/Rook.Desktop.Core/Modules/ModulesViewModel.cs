@@ -1037,10 +1037,10 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
     private void OnDetailDomainInvalidated(DomainChangedEvent change)
     {
         if (string.Equals(change.Domain, "modules", StringComparison.Ordinal))
-            InvalidateSelectedModule(dedupeReset: false);
+            InvalidateSelectedModule(dedupeReset: false, sameScope: true);
     }
 
-    private void InvalidateSelectedModule(bool dedupeReset)
+    private void InvalidateSelectedModule(bool dedupeReset, bool sameScope = false)
     {
         string? moduleId;
         long generation;
@@ -1056,13 +1056,16 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
                 _lastDetailResetVersion = resetVersion;
             }
             moduleId = _selectedModuleId;
-            _detail = null;
-            _detailStamp = null;
+            if (!sameScope)
+            {
+                _detail = null;
+                _detailStamp = null;
+            }
             _detailError = null;
             _detailGeneration++;
             generation = _detailGeneration;
             CancelDetailLocked();
-            _isLoadingDetail = false;
+            _isLoadingDetail = sameScope;
         }
         RaiseChanged();
         _ = ReloadSelectedModuleAsync(moduleId, generation);

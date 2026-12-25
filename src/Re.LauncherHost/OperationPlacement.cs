@@ -98,20 +98,20 @@ internal sealed class ModulePlacementMap
             placements[id] = ModuleOperationPlacement.TrustedInProcess;
             if (!moduleIds.Contains(id, StringComparer.Ordinal))
                 moduleIds.Add(id);
-            var entryAssembly = module.Module.GetType().Assembly;
-            if (seenAssemblies.Add(entryAssembly))
-                assemblyOwners.Add((new WeakReference<Assembly>(entryAssembly), id));
-            var context = AssemblyLoadContext.GetLoadContext(entryAssembly);
-            if (context is not null && !ReferenceEquals(context, AssemblyLoadContext.Default))
-                moduleContext ??= context;
-            RememberDirectory(directoryOwners, entryAssembly, id);
-            foreach (var (_, plugin) in module.Plugins)
+            void Register(Assembly assembly)
             {
-                var assembly = plugin.GetType().Assembly;
-                if (seenAssemblies.Add(assembly))
-                    assemblyOwners.Add((new WeakReference<Assembly>(assembly), id));
+                if (!seenAssemblies.Add(assembly)) return;
+                assemblyOwners.Add((new WeakReference<Assembly>(assembly), id));
+                var context = AssemblyLoadContext.GetLoadContext(assembly);
+                if (context is not null && !ReferenceEquals(context, AssemblyLoadContext.Default))
+                    moduleContext ??= context;
                 RememberDirectory(directoryOwners, assembly, id);
             }
+            Register(module.Module.GetType().Assembly);
+            foreach (var component in module.HostComponents)
+                Register(component);
+            foreach (var (_, plugin) in module.Plugins)
+                Register(plugin.GetType().Assembly);
         }
         return new ModulePlacementMap(
             placements,

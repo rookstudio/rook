@@ -121,12 +121,28 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
                 + failureDetail));
         }
 
-        var profileRefusals = SandboxProfileValidator.Validate(_profile);
+        var profile = _profile;
+        if (guest is not null && (request.WaitForSession || request.StagedResponseBytes > 0)
+            && ReferenceEquals(profile, SandboxProfiles.LinuxX64ManagedV1))
+        {
+            // Staged frames carry base64 plus JSON framing. The executor still enforces
+            // the ordinary worker time budget outside host calls (downloads, game exit).
+            profile = profile with
+            {
+                Limits = profile.Limits with
+                {
+                    OutputBytes = profile.Limits.OutputBytes + 2L * request.StagedResponseBytes,
+                    WallTime = request.WaitForSession
+                        ? TimeSpan.FromHours(24) : TimeSpan.FromMinutes(10),
+                },
+            };
+        }
+        var profileRefusals = SandboxProfileValidator.Validate(profile);
         if (!profileRefusals.IsEmpty)
             return new SandboxWorkerAdmissionResult(null, profileRefusals);
 
         var snapshot = _captureSnapshot();
-        var probe = LinuxSandboxProbe.Evaluate(snapshot, _profile);
+        var probe = LinuxSandboxProbe.Evaluate(snapshot, profile);
         if (!probe.IsAvailable)
         {
             return new SandboxWorkerAdmissionResult(
@@ -156,7 +172,7 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
         var planned = guest is null
             ? LinuxSandboxPlanner.Plan(_profile, launchRequest, snapshot)
             : SandboxGrantPlanner.Plan(
-                _profile,
+                profile,
                 launchRequest,
                 guest.Grants,
                 guest.ResolvedRoots,

@@ -578,14 +578,23 @@ internal sealed class ShareOperations(
                 ct: ct)
             .ConfigureAwait(false);
         var item = sync.Items.Single();
-        if (item.Status is ShareStatuses.Failed or ShareStatuses.ConsentRequired)
+        if (item.Status is ShareStatuses.Failed
+            or ShareStatuses.ConsentRequired
+            or ShareStatuses.PreserveConflict)
         {
-            var code = item.Status == ShareStatuses.Failed
-                ? item.Code ?? ShareCodes.ApplyFailed
-                : ShareCodes.SourcesNotAllowed;
-            var message = item.Detail ?? (item.Status == ShareStatuses.Failed
-                ? "The update failed."
-                : "The update needs a new source consent.");
+            var code = item.Status switch
+            {
+                ShareStatuses.Failed => item.Code ?? ShareCodes.ApplyFailed,
+                ShareStatuses.PreserveConflict => item.Code ?? ShareCodes.PreserveConflict,
+                _ => ShareCodes.SourcesNotAllowed,
+            };
+            var message = item.Detail ?? (item.Status switch
+            {
+                ShareStatuses.Failed => "The update failed.",
+                ShareStatuses.PreserveConflict =>
+                    "The update conflicts with local additions and was not applied.",
+                _ => "The update needs a new source consent.",
+            });
             return ProductCommandResult.Refusal(code, message);
         }
         var updated = await manager.RequireAsync(item.ProfileId, ct).ConfigureAwait(false);

@@ -54,7 +54,7 @@ public sealed class DaemonSessionCoordinatorTests
         feed.Emit(Stamps.Domain(4, "games", epoch: "epoch-9"));
         await AsyncWait.UntilAsync(() => state.Status == StateWatchStatus.Connected);
         state.CurrentStamp.Should().Be(new StateStamp("gen-9", 4, "epoch-9"));
-        control.StatusCalls.Should().BeGreaterThanOrEqualTo(2);
+        control.StatusCalls.Should().Be(1);
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public sealed class DaemonSessionCoordinatorTests
     }
 
     [Fact]
-    public async Task State_initialization_failure_reports_unavailable_without_publishing_ready()
+    public async Task Initial_watch_uses_the_accepted_epoch_even_if_the_next_probe_would_fail()
     {
         var api = new ScriptedApplicationApi();
         var feed = new StateFeed();
@@ -301,13 +301,9 @@ public sealed class DaemonSessionCoordinatorTests
 
         var result = await session.ProbeAsync();
 
-        result.Should().Be(DaemonConnectionState.Unavailable);
-        transitions.Should().Equal(
-            DaemonConnectionState.Connecting,
-            DaemonConnectionState.Unavailable);
-        transitions.Should().NotContain(DaemonConnectionState.Ready);
-        session.Error.Should().NotBeNull();
-        state.CurrentStamp.Should().BeNull();
+        result.Should().Be(DaemonConnectionState.Ready);
+        transitions.Should().Equal(DaemonConnectionState.Connecting, DaemonConnectionState.Ready);
+        state.CurrentStamp.Should().Be(new StateStamp("gen-1", 0, "epoch-1"));
     }
 
     [Fact]

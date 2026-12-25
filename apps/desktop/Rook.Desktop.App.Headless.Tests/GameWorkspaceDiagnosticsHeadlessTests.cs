@@ -73,6 +73,8 @@ public sealed class GameWorkspaceDiagnosticsHeadlessTests
             host.Shell.LastGameActivation,
             () => host.ViewModel.IsGameActive
                 && host.ViewModel.Workspace.HasLoadedWorkspace);
+        host.Window!.LayoutEditor.SelectPage("tools");
+        await host.PumpAsync();
         return host;
     }
 

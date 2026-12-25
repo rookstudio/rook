@@ -17,7 +17,7 @@ namespace Re.LauncherHost;
 internal sealed class GenerationManager : IAsyncDisposable
 {
     private readonly LauncherRuntime _launcher;
-    private readonly Func<ModuleTrustPolicy, CancellationToken, Task<PendingGeneration>> _prepare;
+    private readonly Func<ModuleTrustPolicy, IGuestGrantConsent?, CancellationToken, Task<PendingGeneration>> _prepare;
     private readonly SemaphoreSlim _switchGate = new(1, 1);
     private readonly object _gate = new();
     private readonly List<HostGeneration> _retired = [];
@@ -35,7 +35,7 @@ internal sealed class GenerationManager : IAsyncDisposable
 
     internal GenerationManager(
         LauncherRuntime launcher,
-        Func<ModuleTrustPolicy, CancellationToken, Task<PendingGeneration>> prepare,
+        Func<ModuleTrustPolicy, IGuestGrantConsent?, CancellationToken, Task<PendingGeneration>> prepare,
         ModuleTrustPolicy initialTrust)
     {
         _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
@@ -197,6 +197,7 @@ internal sealed class GenerationManager : IAsyncDisposable
     internal async Task<ModuleInstallReloadObservation> ReloadForModuleInstallAsync(
         string moduleId,
         string expectedVersion,
+        IGuestGrantConsent? grantConsent,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
@@ -210,7 +211,7 @@ internal sealed class GenerationManager : IAsyncDisposable
                 publishCatalogEvent: true,
                 updateTrust: false,
                 restoreSnapshot: null,
-                ct).ConfigureAwait(false);
+                ct, grantConsent).ConfigureAwait(false);
             generation = RejectIfShutdownAbandoned(generation);
             var healthSnapshot = generation.Services.Find<ModuleHealthRegistry>()?.Snapshot() ?? [];
             var observed = generation.Modules.Modules
@@ -351,7 +352,8 @@ internal sealed class GenerationManager : IAsyncDisposable
         bool publishCatalogEvent,
         bool updateTrust,
         ModuleCatalogSnapshot? restoreSnapshot,
-        CancellationToken ct)
+        CancellationToken ct,
+        IGuestGrantConsent? grantConsent = null)
     {
         var core = RequireCore();
         var previous = Volatile.Read(ref _current)
@@ -365,7 +367,7 @@ internal sealed class GenerationManager : IAsyncDisposable
         var priorTrust = _trust;
         try
         {
-            pending = await _prepare(trust, ct).ConfigureAwait(false);
+            pending = await _prepare(trust, grantConsent, ct).ConfigureAwait(false);
             if (Volatile.Read(ref _shutdownAbandoned) != 0)
                 throw new ObjectDisposedException(nameof(GenerationManager));
             if (restoreSnapshot is not null)
@@ -490,8 +492,7 @@ internal sealed class GenerationManager : IAsyncDisposable
             pending,
             ReloadForTrustAsync,
             dispatcher,
-            (moduleId, expectedVersion, ct) =>
-                ReloadForModuleInstallAsync(moduleId, expectedVersion, ct),
+            ReloadForModuleInstallAsync,
             IsModuleLoadedInCurrentGeneration);
         if (dependencies.Games is GameStatusRegistry registry)
         {

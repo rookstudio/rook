@@ -135,11 +135,12 @@ internal static class Program
         var api = new ScriptedApplicationApi();
         story.Configure?.Invoke(api);
         using var temp = new TempDirectory();
-        var preferences = new DesktopPreferences
+        var preferences = new DesktopPreferences { ThemeId = theme };
+        if (story.Mode is { } mode)
         {
-            ThemeId = theme,
-            Library = story.Mode is { } mode ? concept.Value.Configure(api, mode) : new(),
-        };
+            var configured = concept.Value.Configure(api, mode);
+            preferences = preferences with { Library = configured.Library, Layout = configured.Layout };
+        }
         if (options.Size is { } size)
             preferences = preferences with { WindowWidth = size.Width, WindowHeight = size.Height };
         var store = new JsonDesktopPreferencesStore(temp.File("desktop.json"));

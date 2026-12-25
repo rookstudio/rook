@@ -12,6 +12,21 @@ namespace Re.Modules.Tests;
 public sealed class ModuleRegistryCheckerTests
 {
     [Fact]
+    public void Catalog_selects_newest_usable_release_before_paging()
+    {
+        var entry = new ModuleRegistryEntry("sample", "1.9.0", "game", "A", "Sample",
+            new ModuleRegistryPackage("sample.tar.gz", new string('a', 64)));
+        var latest = entry with { Version = "1.10.0", DisplayName = "Z" };
+        var offers = ModuleRegistry.CatalogReleases([
+            entry, latest, entry with { Version = "1.10.0-pre" },
+            entry with { Version = "2.0.0", MinHostApi = ModuleContract.Version + 1 },
+            entry with { Version = "3.0.0", Platforms = [OperatingSystem.IsWindows() ? "linux" : "windows"] },
+        ], out var hidden);
+        offers.Single().Should().Equal(latest, entry with { Version = "1.10.0-pre" }, entry);
+        hidden.Should().Be(1);
+    }
+
+    [Fact]
     public void AcceptsAMatchingUnsignedDraft()
     {
         using var tree = new TempTree();

@@ -1,6 +1,6 @@
-# Releasing Rook
-
 Status: current · Owner: rook · Read next: [key-custody.md](key-custody.md)
+
+# Releasing Rook
 
 ## NuGet publication policy
 
@@ -88,7 +88,7 @@ BUILD-STAMP
 ```
 
 `SHA256SUMS` is signed before `update.json` is built. `update.json` names the CLI archive and its
-SHA-256; the format permits an optional `desktop` object but no desktop bundle is packaged yet. The
+SHA-256; the optional `desktop` object is not used for local [Nightly](install.md#rook-nightly). The
 update service verifies manifest digest, signed sums and archive before extracting, then runs the
 staged `rl --version` before atomic swap. Stable source:
 `https://github.com/rookstudio/rook/releases/latest/download/update.json`. Before the first release

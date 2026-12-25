@@ -81,6 +81,12 @@ public sealed record ShareRecord
     /// an update. Off by default, so following a feed only checks until the user opts in.</summary>
     public bool AutoApply { get; init; }
 
+    /// <summary>Whether updates preserve genuine local additions (extra packages) while keeping
+    /// publisher-managed content exact. Explicit per-received-profile opt-in; off by default.
+    /// Conflicts with managed edits, collisions or an unknown target stop and force never
+    /// bypasses them.</summary>
+    public bool PreserveLocalAdditions { get; init; }
+
     /// <summary>The adapter fingerprint of managed state at the last apply, used to detect local
     /// edits before an automatic update.</summary>
     public string? Fingerprint { get; init; }

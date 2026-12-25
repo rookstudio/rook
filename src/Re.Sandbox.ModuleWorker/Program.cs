@@ -14,7 +14,10 @@ internal static class Program
                 input,
                 output,
                 ModuleWorkerHandler.HandleAsync,
-                CancellationToken.None)
+                CancellationToken.None,
+                // The supervisor times worker execution separately from host calls.
+                // A local 30 s timer would close the pipe mid-download or mid-game.
+                operationTimeout: Timeout.InfiniteTimeSpan)
             .ConfigureAwait(false);
     }
 }

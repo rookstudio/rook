@@ -127,13 +127,25 @@ internal sealed class DaemonProcess
         | DaemonCapabilities.Diagnostics
         | DaemonCapabilities.Surfaces
         | DaemonCapabilities.SurfaceInstall
-        | DaemonCapabilities.SurfaceRemove;
+        | DaemonCapabilities.SurfaceRemove
+        | DaemonCapabilities.SurfaceForm
+        | DaemonCapabilities.SurfaceExchange;
 
-    internal DaemonCapabilities AdvertisedCapabilities =>
-        SupportsSurfaceInstall()
-            ? Capabilities
-            : Capabilities & ~(DaemonCapabilities.SurfaceInstall
-                | DaemonCapabilities.SurfaceRemove);
+    internal DaemonCapabilities AdvertisedCapabilities
+    {
+        get
+        {
+            var capabilities = Capabilities;
+            if (!SupportsSurfaceInstall())
+                capabilities &= ~(DaemonCapabilities.SurfaceInstall
+                    | DaemonCapabilities.SurfaceRemove);
+            if (!SupportsSurfaceForm())
+                capabilities &= ~DaemonCapabilities.SurfaceForm;
+            if (!SupportsSurfaceExchange())
+                capabilities &= ~DaemonCapabilities.SurfaceExchange;
+            return capabilities;
+        }
+    }
 
     private bool SupportsSurfaceInstall()
     {
@@ -142,6 +154,36 @@ internal sealed class DaemonProcess
         try
         {
             return _launcher.Generations.Current.SupportsSurfaceInstall;
+        }
+        catch (Exception exception) when (
+            exception is InvalidOperationException or ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    private bool SupportsSurfaceForm()
+    {
+        if (_launcher is null)
+            return false;
+        try
+        {
+            return _launcher.Generations.Current.SupportsSurfaceForm;
+        }
+        catch (Exception exception) when (
+            exception is InvalidOperationException or ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    private bool SupportsSurfaceExchange()
+    {
+        if (_launcher is null)
+            return false;
+        try
+        {
+            return _launcher.Generations.Current.SupportsSurfaceExchange;
         }
         catch (Exception exception) when (
             exception is InvalidOperationException or ObjectDisposedException)
@@ -207,6 +249,13 @@ internal sealed class DaemonProcess
                 return 1;
             }
             CleanupStale(paths);
+            // The first status call uses both large polymorphic JSON roots. Resolve
+            // them while building the generation, not on the first client's clock.
+            var protocol = Task.Run(() =>
+            {
+                _ = DaemonProtocolJsonContext.Default.DaemonCall;
+                _ = DaemonProtocolJsonContext.Default.DaemonReply;
+            }, ct);
 
             _launcher = await LauncherRuntime.CreateAsync(
                     _runtime,
@@ -216,6 +265,7 @@ internal sealed class DaemonProcess
                     Math.Max(1, _options.EventHistoryLimit),
                     Math.Max(1, _options.RetainedOperationLimit),
                     ct).ConfigureAwait(false);
+            await protocol.ConfigureAwait(false);
             _launcher.Generations.ShutdownGrace = CapShutdownGrace(_options.ShutdownGrace);
             if (_options.SchedulerInitialDelay is { } schedulerInitialDelay)
                 _launcher.Generations.SchedulerInitialDelay = schedulerInitialDelay;

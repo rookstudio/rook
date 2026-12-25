@@ -6,6 +6,17 @@ namespace Re.Module.Sdk.Tests;
 
 public sealed class SandboxGrantsTests
 {
+    [Theory]
+    [InlineData("\"store\":\"shop\"")]
+    [InlineData("\"appId\":\"123\"")]
+    [InlineData("\"store\":\"shop\",\"appId\":\"../bin\"")]
+    [InlineData("\"store\":\"shop\",\"appId\":\"123\",\"gameRoot\":\"unbound\"")]
+    [InlineData("\"store\":\"shop\",\"appId\":\"123\",\"arguments\":[\"*\"]")]
+    public void RejectsIncompleteOrUnboundedStoreCommands(string fields)
+    {
+        Reject(Doc("\"launchables\":[{\"name\":\"play\",\"target\":\"store-app\"," + fields + "}]"));
+    }
+
     private static string Doc(string properties = "") =>
         properties.Length == 0
             ? "{\"schemaVersion\":1}"

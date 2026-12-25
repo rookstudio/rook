@@ -3,6 +3,7 @@ using System.Reflection;
 using Re.Abi;
 using Re.Cli;
 using Re.Cli.Commands;
+using Re.Cli.Commands.Product;
 using Re.Contracts.Commands;
 using Re.Host;
 using Re.Modules;
@@ -172,7 +173,8 @@ internal static class PassiveHost
         string version,
         bool refreshStatus = false,
         string? bundleRoot = null,
-        DateTimeOffset? now = null)
+        DateTimeOffset? now = null,
+        Func<ProductPaths, IExecutionContext, CancellationToken, Task<ProductCommandResult>>? readDaemonStatus = null)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(paths);
@@ -187,9 +189,25 @@ internal static class PassiveHost
             return await TryRunHelpAsync(args, remaining, paths, version, bundleRoot)
                 .ConfigureAwait(false);
 
+        // A live probe must not load modules or republish the inventory it is checking.
+        if (readDaemonStatus is not null && !PassiveArguments.HasEarlyHelpOrVersion(remaining)
+            && PassiveArguments.Positionals(remaining) is ["daemon", "status"])
+        {
+            return await RunAppAsync(args, version, new PassiveCommand(
+                Declaration<DaemonStatusCommand, DaemonStatusInput>(),
+                "daemon",
+                async (_, ct) => await readDaemonStatus(paths, PassiveExecutionContext.Instance, ct)
+                    .ConfigureAwait(false))).ConfigureAwait(false);
+        }
+
         if (!refreshStatus && PassiveLibraryRead.Matches(remaining))
             return await RunPassiveCommandAsync(args, paths, version, remaining, bundleRoot, now)
                 .ConfigureAwait(false);
+
+        if (!refreshStatus
+            && IsModuleInventoryRead(remaining)
+            && !HasFreshModuleInventory(paths))
+            return null;
 
         if (!refreshStatus
             && Matches(remaining)
@@ -421,6 +439,29 @@ internal static class PassiveHost
         }
     }
 
+    private static bool IsModuleInventoryRead(IReadOnlyList<string> remaining)
+    {
+        if (PassiveArguments.HasEarlyHelpOrVersion(remaining)
+            || remaining.Contains("--refresh", StringComparer.Ordinal))
+            return false;
+        var positional = PassiveArguments.Positionals(remaining);
+        return positional.Count switch
+        {
+            2 => positional[0] == "module" && positional[1] is "list" or "audit",
+            3 => positional[0] == "module" && positional[1] == "show",
+            _ => false,
+        };
+    }
+
+    private static bool HasFreshModuleInventory(ProductPaths paths)
+    {
+        var store = ModuleInventoryReadModelStore.ForPaths(paths);
+        if (!store.HasCatalogState)
+            return ReadModelCompatibilityContext.CurrentCatalogRevision(paths) is null;
+        return store.TryRead(
+            ReadModelCompatibilityContext.ForModuleInventory(paths), out _, out _);
+    }
+
     private static PlatformStatusOutput UnknownStatus(PlatformStatusSnapshotState state)
     {
         var reason = string.IsNullOrWhiteSpace(state.Reason)
@@ -458,10 +499,7 @@ internal static class PassiveHost
         out string? error)
     {
         var store = ModuleInventoryReadModelStore.ForPaths(paths);
-        var expected = ReadModelCompatibilityContext.ForProfile(
-            paths,
-            catalogGeneration: null,
-            requireCatalogGeneration: false);
+        var expected = ReadModelCompatibilityContext.ForModuleInventory(paths);
         if (store.TryRead(expected, out snapshot, out error))
             return true;
         if (store.HasCatalogState)

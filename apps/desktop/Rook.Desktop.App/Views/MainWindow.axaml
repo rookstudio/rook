@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Rook.Desktop.App.ViewModels"
+        xmlns:product="using:Re.Product"
         xmlns:views="using:Rook.Desktop.App.Views"
         xmlns:lib="using:Rook.Desktop.Library"
         xmlns:sdk="using:Rook.Desktop.Sdk"
@@ -12,8 +13,8 @@
         Title="Rook"
         WindowDecorations="{OnPlatform BorderOnly, Linux=None}" ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaTitleBarHeightHint="52"
-        Width="{Binding WindowWidth, Mode=OneTime}"
-        Height="{Binding WindowHeight, Mode=OneTime}"
+        Width="{Binding WindowWidth, Mode=OneTime, FallbackValue=1280}"
+        Height="{Binding WindowHeight, Mode=OneTime, FallbackValue=800}"
         MinWidth="900"
         MinHeight="600">
   <Window.Resources>
@@ -192,7 +193,7 @@
       </Setter>
     </Style>
     <Style Selector="Button.pin.current /template/ ContentPresenter">
-      <Setter Property="Background" Value="#19FF793D" />
+      <Setter Property="Background" Value="{DynamicResource RespectAccentSoftBrush}" />
     </Style>
     <Style Selector="Button.pin.current Border.artRing">
       <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
@@ -285,10 +286,37 @@
     <Style Selector="ui|NavigationItem.drop /template/ Border#Row">
       <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Background" Value="#29FF793D" />
+      <Setter Property="Background" Value="{DynamicResource RespectAccentTintBrush}" />
     </Style>
-    <Style Selector="DockPanel.drop">
-      <Setter Property="Background" Value="#29FF793D" />
+    <Style Selector="Border.pinSlot, Border.unpinZone">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Grid#ShellGrid.offerPin Border.pinSlot">
+      <Setter Property="IsVisible" Value="True" />
+      <Setter Property="Background" Value="{DynamicResource RespectAccentSoftBrush}" />
+    </Style>
+    <Style Selector="Grid#ShellGrid.fromPin Border.unpinZone">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Grid#ShellGrid.overLibrary Border.unpinZone">
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource RespectAccentSoftBrush}" />
+    </Style>
+    <Style Selector="Button.pin.dragSource">
+      <Setter Property="Opacity" Value="0.4" />
+    </Style>
+    <Style Selector="Grid#ShellGrid.fromPin Border#Notice">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <Style Selector="DockPanel.drop TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+    <Style Selector="DockPanel.drop ui|Glyph">
+      <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+    <Style Selector="Grid#ShellGrid.offerPin Border.pinSlot.drop, StackPanel.pinGroup.drop Border.pinSlot">
+      <Setter Property="Background" Value="{DynamicResource RespectAccentTintBrush}" />
     </Style>
     <Style Selector="CheckBox.appearance">
       <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
@@ -318,23 +346,17 @@
       <Setter Property="HorizontalAlignment" Value="Right" />
       <Setter Property="Fill" Value="{DynamicResource RespectOnAccentBrush}" />
     </Style>
-    <Style Selector="Border.tally">
-      <Setter Property="IsHitTestVisible" Value="False" />
-      <Setter Property="HorizontalAlignment" Value="Right" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Margin" Value="0,0,12,0" />
-      <Setter Property="Padding" Value="7,2" />
-    </Style>
   </Window.Styles>
   <Panel>
-    <Grid x:Name="ShellGrid" ColumnDefinitions="Auto,*" RowDefinitions="52,Auto,*,Auto">
+    <Grid x:Name="ShellGrid" ColumnDefinitions="Auto,*" RowDefinitions="52,Auto,*">
       <Grid.IsEnabled>
         <MultiBinding Converter="{x:Static BoolConverters.And}">
-          <Binding Path="!HasConsentDialog" />
+          <Binding Path="!ConsentDialog.IsModal" FallbackValue="True" />
           <Binding Path="!HasPromptDialog" />
+          <Binding Path="!HasReview" />
         </MultiBinding>
       </Grid.IsEnabled>
-      <Border x:Name="Rail" Grid.RowSpan="4" ClipToBounds="True" Background="{DynamicResource RespectSurfaceBrush}"
+      <Border x:Name="Rail" Grid.RowSpan="3" ClipToBounds="True" Background="{DynamicResource RespectSurfaceBrush}"
               BorderBrush="{DynamicResource RespectBorderBrush}" BorderThickness="0,0,1,0">
         <Grid x:Name="RailContent" RowDefinitions="52,*,Auto">
           <Panel Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar">
@@ -446,13 +468,18 @@
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
             <StackPanel x:Name="AppTools" Orientation="Horizontal" Spacing="6">
               <StackPanel.Resources>
-              <DataTemplate x:Key="PresentationSwitch" x:DataType="vm:ShellWindowViewModel">
-            <Button IsVisible="{Binding IsCatalogModeAvailable}" Command="{Binding ToggleCatalogModeCommand}"
-                    ToolTip.Tip="Switch between Library management and Play presentation" CornerRadius="10">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <ui:Glyph Kind="Library" Width="18" Height="18" /><TextBlock Text="{Binding CatalogModeLabel}" FontSize="13" />
-              </StackPanel>
-            </Button>
+              <DataTemplate x:Key="ModuleStatus" x:DataType="product:SurfaceItem">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="13" Margin="5,4" MaxWidth="310">
+                  <Border Background="{DynamicResource RespectHoverBrush}" CornerRadius="11"
+                          Width="40" Height="40" VerticalAlignment="Top">
+                    <ui:Glyph Kind="Activity" Width="22" Height="22" Foreground="{DynamicResource RespectAccentBrush}" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Classes="muted" FontSize="13" LineHeight="18" TextWrapping="Wrap"
+                               Text="{Binding Subtitle}" IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  </StackPanel>
+                </Grid>
               </DataTemplate>
               <DataTemplate x:Key="CouchSwitch" x:DataType="vm:ShellWindowViewModel">
             <Button IsVisible="{Binding IsPlayActive}" Click="ToggleCouch" ToolTip.Tip="Couch mode" CornerRadius="10">
@@ -462,34 +489,63 @@
             </Button>
               </DataTemplate>
               <DataTemplate x:Key="Appearance" x:DataType="vm:ShellWindowViewModel">
-            <Button Classes="icon" ToolTip.Tip="Appearance">
+            <Button Classes="icon palette" ToolTip.Tip="Appearance">
               <ui:Glyph Kind="Palette" />
               <Button.Flyout>
                 <Flyout Placement="BottomEdgeAlignedRight" VerticalOffset="8">
-                  <StackPanel Spacing="3" Width="254">
-                    <TextBlock Text="APPEARANCE" Classes="kicker" Margin="10,4" />
-                    <ListBox Classes="choices" AutomationProperties.Name="Theme" SelectionMode="AlwaysSelected"
-                             SelectedValueBinding="{CompiledBinding Tag, DataType={x:Type ListBoxItem}}"
-                             SelectedValue="{Binding SelectedTheme, Mode=TwoWay}">
-                      <ListBoxItem Tag="system" Content="Use system theme" />
-                      <ListBoxItem Tag="light" Content="Light" />
-                      <ListBoxItem Tag="dark" Content="Dark" />
-                    </ListBox>
-                    <Separator Margin="7,5" />
-                    <TextBlock Text="LIBRARY" Classes="kicker" Margin="10,4" />
-                    <CheckBox Classes="appearance" Content="Highlight recent games" IsChecked="{Binding Library.HighlightRecent, Mode=OneWay}"
-                              ToolTip.Tip="Groups the grid when sorted by most recent, without filters." Click="ToggleHighlight" />
-                    <CheckBox Classes="appearance" Content="Captions below covers" IsChecked="{Binding Library.CaptionsBelow, Mode=OneWay}"
-                              ToolTip.Tip="Applies to grid and poster views." Click="ToggleCaptions" />
-                    <CheckBox Classes="appearance" Content="Compact spacing" IsChecked="{Binding Library.Dense, Mode=OneWay}" Click="ToggleDensity" />
+                  <StackPanel Width="342" Spacing="5">
+                    <views:AppearanceView />
+                    <Separator Margin="9,2" />
+                    <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            Padding="10,8" Click="CustomizeFromAppearance">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9">
+                        <ui:Glyph Kind="Panel" Width="18" Height="18" />
+                        <TextBlock Grid.Column="1" Text="Customize layout…" VerticalAlignment="Center" FontSize="13" />
+                        <ui:Glyph Grid.Column="2" Kind="ChevronRight" Width="15" Height="15"
+                                  Foreground="{DynamicResource RespectMutedTextBrush}" />
+                      </Grid>
+                    </Button>
                   </StackPanel>
                 </Flyout>
               </Button.Flyout>
             </Button>
               </DataTemplate>
               <DataTemplate x:Key="Operations" x:DataType="vm:ShellWindowViewModel">
-            <Button Classes="icon" ToolTip.Tip="Operations" Command="{Binding ToggleOperationDockCommand}">
-              <ui:Glyph Kind="Download" />
+            <Button Classes="icon activity" ToolTip.Tip="Operations" AutomationProperties.Name="Activity">
+              <Panel Width="20" Height="20">
+                <ui:Glyph Kind="Download" />
+                <Border IsVisible="{Binding OperationDock.HasLive}" CornerRadius="10" Background="{DynamicResource RespectAccentBrush}"
+                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-7,-8,0" MinWidth="16" Height="16" Padding="4,0">
+                  <TextBlock Text="{Binding OperationDock.LiveCount}" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center"
+                             HorizontalAlignment="Center" Foreground="{DynamicResource RespectOnAccentBrush}" />
+                </Border>
+              </Panel>
+              <Button.Flyout>
+                <Flyout Placement="BottomEdgeAlignedRight" VerticalOffset="8" Opened="ActivityOpened" Closed="ActivityClosed">
+                  <StackPanel Width="412" Spacing="6">
+                    <views:OperationDockView DataContext="{Binding OperationDock}" />
+                    <TextBlock Text="Loading activity…" Classes="muted" Margin="10,4" IsVisible="{Binding Operations.IsLoading}" />
+                    <TextBlock Text="Couldn’t load history" Foreground="{DynamicResource RespectWarningBrush}"
+                               Margin="10,4" IsVisible="{Binding Operations.HasError}" />
+                    <Button Classes="quiet" Padding="10,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            IsVisible="{Binding OperationDock.Selected.Game, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}" Click="OpenActivityGame">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <ui:Glyph Kind="Gamepad" Width="17" Height="17" />
+                        <TextBlock Grid.Column="1" Text="Open game page" FontSize="13" VerticalAlignment="Center" />
+                        <ui:Glyph Grid.Column="2" Kind="ChevronRight" Width="15" Height="15" Foreground="{DynamicResource RespectMutedTextBrush}" />
+                      </Grid>
+                    </Button>
+                    <Separator Margin="8,0" />
+                    <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,9" Click="OpenHistory">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <ui:Glyph Kind="Clock" Width="17" Height="17" />
+                        <TextBlock Grid.Column="1" Text="View all operations" FontSize="13" VerticalAlignment="Center" />
+                        <ui:Glyph Grid.Column="2" Kind="ChevronRight" Width="15" Height="15" Foreground="{DynamicResource RespectMutedTextBrush}" />
+                      </Grid>
+                    </Button>
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
             </Button>
               </DataTemplate>
               </StackPanel.Resources>
@@ -547,7 +603,7 @@
                               Content="{Binding NativeSurfaceView}"
                               HorizontalContentAlignment="Stretch"
                               VerticalContentAlignment="Stretch"
-                              Focusable="True" />
+                              Focusable="True" FocusAdorner="{x:Null}" />
             </Panel>
             <DockPanel x:Name="GamePage" IsVisible="{Binding IsGameActive}">
               <Button x:Name="CouchReturn" DockPanel.Dock="Top" IsVisible="False" HorizontalAlignment="Left"
@@ -556,10 +612,22 @@
                   <ui:Glyph Kind="Back" Width="20" Height="20" /><TextBlock Text="Play" />
                 </StackPanel>
               </Button>
+              <views:GameMasthead DataContext="{Binding Workspace}" DockPanel.Dock="Top" />
+              <ui:PageToolbar x:Name="GameTabBar" DockPanel.Dock="Top" IsVisible="False">
+                <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                  <StackPanel x:Name="GameTabs" Orientation="Horizontal" Spacing="24" />
+                </ScrollViewer>
+                <Button x:Name="GameFind" Classes="quiet icon" Click="FindGamePage" ToolTip.Tip="Find a game tool  ·  /">
+                  <ui:Glyph Kind="Search" />
+                </Button>
+              </ui:PageToolbar>
               <ScrollViewer DockPanel.Dock="Top" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="GameTools" Orientation="Horizontal" Spacing="6" />
               </ScrollViewer>
-              <views:GameWorkspaceView DataContext="{Binding Workspace}" />
+              <Panel>
+                <views:GameWorkspaceView x:Name="GameWorkspacePage" DataContext="{Binding Workspace}" />
+                <Panel x:Name="GameTabHost" IsVisible="False" />
+              </Panel>
             </DockPanel>
             <Panel IsVisible="{Binding IsLibraryActive}">
               <Grid RowDefinitions="Auto,*">
@@ -569,6 +637,18 @@
                   </ScrollViewer>
                 </Border>
                 <lib:LibraryView Grid.Row="1" x:Name="LibraryPage" DataContext="{Binding Library}" />
+                <Border Grid.Row="1" Classes="unpinZone" Margin="-6" CornerRadius="18"
+                        BorderThickness="2" IsHitTestVisible="False">
+                  <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="16,24"
+                          CornerRadius="24" Padding="17,11" BoxShadow="0 4 18 0 #44000000"
+                          Background="{DynamicResource RespectSurfaceAltBrush}"
+                          BorderBrush="{DynamicResource RespectAccentBrush}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal" Spacing="9">
+                      <ui:Glyph Kind="Unpin" Width="19" Height="19" Foreground="{DynamicResource RespectAccentBrush}" />
+                      <TextBlock Text="Drop in Library to unpin" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Border>
+                </Border>
               </Grid>
             </Panel>
           </Panel>
@@ -606,19 +686,14 @@
                      TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
         </DockPanel>
       </Border>
-      <Border Grid.Column="1" Grid.Row="3" Background="{DynamicResource RespectSurfaceBrush}"
-            BorderBrush="{DynamicResource RespectBorderBrush}" BorderThickness="0,1,0,0"
-            MaxHeight="260">
-        <Border.IsVisible>
-          <MultiBinding Converter="{x:Static BoolConverters.And}">
-            <Binding Path="IsOperationDockOpen" /><Binding Path="OperationDock.HasOperations" />
-            <Binding Path="!IsOperationsActive" /><Binding Path="!IsDaemonUnavailable" />
-          </MultiBinding>
-        </Border.IsVisible>
-        <views:OperationDockView DataContext="{Binding OperationDock}" />
-      </Border>
     </Grid>
     <Canvas IsHitTestVisible="False">
+      <Border x:Name="PinMarker" Height="8" IsVisible="False">
+        <Panel>
+          <Border Height="3" Margin="4,0" CornerRadius="2" Background="{DynamicResource RespectAccentBrush}" />
+          <Ellipse Width="8" HorizontalAlignment="Left" Fill="{DynamicResource RespectAccentBrush}" />
+        </Panel>
+      </Border>
       <Border x:Name="DragBadge" IsVisible="False" CornerRadius="11" Padding="7" MaxWidth="240"
               Background="{DynamicResource RespectSurfaceAltBrush}" BorderThickness="1"
               BorderBrush="{DynamicResource RespectAccentBrush}" BoxShadow="0 6 20 0 #60000000">
@@ -631,13 +706,28 @@
         </DockPanel>
       </Border>
     </Canvas>
+    <Panel Background="{DynamicResource RespectScrimBrush}" IsVisible="{Binding HasReview}" ZIndex="8">
+      <Panel.IsEnabled>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="!HasSurfaceForm" />
+          <Binding Path="!HasPromptDialog" />
+          <Binding Path="!ConsentDialog.IsModal" FallbackValue="True" />
+        </MultiBinding>
+      </Panel.IsEnabled>
+      <ContentControl x:Name="ReviewHost" Content="{Binding ReviewContent}" Margin="28"
+                      MaxWidth="720" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
+                      KeyboardNavigation.TabNavigation="Cycle" Focusable="True" />
+    </Panel>
     <Panel Background="{DynamicResource RespectScrimBrush}" IsVisible="{Binding HasPromptDialog}" ZIndex="10">
       <dialogs:PromptDialog x:Name="PromptPanel" DataContext="{Binding PromptDialog}"
                             HorizontalAlignment="Center" VerticalAlignment="Center" />
     </Panel>
-    <Panel Background="{DynamicResource RespectScrimBrush}" IsVisible="{Binding HasConsentDialog}" ZIndex="11">
-      <dialogs:ConsentDialog x:Name="ConsentPanel" DataContext="{Binding ConsentDialog}"
+    <Panel Background="{DynamicResource RespectScrimBrush}" IsVisible="{Binding HasSurfaceForm}" ZIndex="9">
+      <views:SurfaceFormView x:Name="SurfaceFormPage" DataContext="{Binding SurfaceForm}"
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Panel>
+    <Panel Background="Transparent" IsVisible="{Binding HasConsentDialog}" ZIndex="11">
+      <dialogs:ConsentDialog x:Name="ConsentPanel" DataContext="{Binding ConsentDialog}" />
     </Panel>
     <Popup x:Name="HintPopup" IsHitTestVisible="False" ShouldUseOverlayLayer="True">
       <Border x:Name="Hint" Classes="hint" IsHitTestVisible="False" MinHeight="32" MaxWidth="300"

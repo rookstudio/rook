@@ -365,7 +365,9 @@ internal sealed partial class ModuleManagementOperations
                             entry.PackageDigest,
                             selection.Entry.Origin ?? load.Source,
                             now,
-                            BuildOfficialReceiptDependencies(manifest, entry))
+                            BuildOfficialReceiptDependencies(manifest, entry)
+                                .Concat(BuildRegistryReceiptDependencies(selection.Entry, resolvedVersions))
+                                .DistinctBy(dep => (dep.Id, dep.Range)).ToArray())
                         {
                             Archive = registry.ResolvePackageUrl(selection.Entry),
                             ArchiveSha256 = selection.Entry.Package.Sha256,
@@ -539,7 +541,7 @@ internal sealed partial class ModuleManagementOperations
     private async Task<ProductCommandResult> RollbackOfficialAddonAsync(
         ModuleRollbackInput input,
         OfficialAddonInstallRecord? active,
-        CancellationToken ct)
+        CancellationToken ct, ModuleInstallObservation? expected)
     {
         var authority = deployment.OfficialAddons;
         if (authority is null)
@@ -598,12 +600,7 @@ internal sealed partial class ModuleManagementOperations
                     + $"'{candidateRecord.Id}', not '{input.Id}'.";
                 continue;
             }
-            if (!string.Equals(candidateRecord.Version, approved.Version, StringComparison.Ordinal)
-                || !string.Equals(candidateRecord.TreeDigest, approved.TreeDigest, StringComparison.Ordinal)
-                || !string.Equals(candidateRecord.DescriptorDigest, approved.DescriptorDigest, StringComparison.Ordinal)
-                || !string.Equals(candidateRecord.PackageDigest, approved.PackageDigest, StringComparison.Ordinal)
-                || candidateRecord.Files != approved.Files
-                || candidateRecord.Bytes != approved.Bytes)
+            if (!MatchesInventory(candidateRecord, approved))
             {
                 mismatchError = $"Official add-on rollback record '{candidatePath}' does not match "
                     + "the current verified inventory entry; rollback refused.";
@@ -667,6 +664,9 @@ internal sealed partial class ModuleManagementOperations
             var stagedRecord = Path.Combine(temporaryRoot, input.Id + ".record.json");
             File.WriteAllBytes(stagedRecord, OfficialAddonStore.WriteRecordBytes(restored));
             ModuleManifestReader.TryRead(treePath, out var manifest, out _);
+            if (expected is not null && (manifest.Version != expected.ResolvedVersion
+                || ManifestDigest(treePath) != expected.PackageSha256))
+                return ProductCommandResult.Failure("The approved rollback package changed since review.");
             var receipt = new ModuleReceipt(
                 ModuleReceipt.CurrentSchemaVersion,
                 input.Id,
@@ -686,6 +686,8 @@ internal sealed partial class ModuleManagementOperations
                        ModuleReceiptStore.TransactionDirectoryFor(root),
                        "module-official-rollback"))
             {
+                if (ValidateRollback(input.Id, manifest, null, expected) is { } refusal)
+                    return ProductCommandResult.Failure(refusal);
                 transaction.Plan(activePath, stagedRecord, activeBackup);
                 transaction.Plan(receiptTarget, stagedReceipt, receiptBackup);
                 transaction.Commit();
@@ -786,6 +788,7 @@ internal sealed partial class ModuleManagementOperations
         var receiptPath = ModuleReceiptStore.PathFor(root, id);
         RemoveWithTombstone(root, activePath);
         TryDeletePath(receiptPath);
+        ModulePackageState.SetDisabled(root, id, false);
         foreach (var treeTarget in treeTargets)
             RemoveWithTombstone(root, treeTarget);
         foreach (var treeDirectory in treeDirectories)

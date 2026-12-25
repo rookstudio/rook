@@ -349,15 +349,34 @@ public sealed class LaunchWorkflow : ILaunchWorkflow
         var consent = Consent(proposal, extensionIds);
         var preview = Preview(route, description, plan.All, consent);
 
+        // A store may own the entire install. Permit its explicitly sealed working directory
+        // as a read area for a handoff, retaining the seal on every write.
+        var readOnlyHandoff = description.Ownership == ProcessOwnership.Handoff
+            && storage.Seals.Any(seal => seal.Prefix == description.WorkingArea);
         await using var session = new KernelSession(
             _workspace,
-            storage.WritableRoots,
+            readOnlyHandoff ? [.. storage.WritableRoots, description.WorkingArea] : storage.WritableRoots,
             storage.Seals,
             grantedProcesses: plan.Processes,
             secrets: secretVault ?? _host.SecretsFor(route.Source),
             managedHost: _managedHost);
 
-        var recovered = await session.RecoverAsync(ct);
+        RecoveryReport recovered;
+        try
+        {
+            recovered = await session.RecoverAsync(ct);
+        }
+        catch (ApplyLeaseBusyException)
+        {
+            return Result(route, consent) with
+            {
+                Refusal = new LaunchRefusal(
+                    "launch.workspace-busy",
+                    "Another installation or repair is in progress. Wait for it to finish, then press Play again."),
+                Caveat = description.Caveat,
+                Preview = preview,
+            };
+        }
         var recoveryDiagnostics = recovered.Steps
             .Select(item => $"{item.Step.Value}: {item.Case}")
             .ToArray();

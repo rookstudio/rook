@@ -59,24 +59,27 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
     private readonly ModuleCatalogSnapshot _catalog;
     private readonly TimeProvider _time;
     private readonly Func<string> _currentCatalogGeneration;
-    private readonly Func<string, string, CancellationToken, Task<ModuleInstallReloadObservation>> _reload;
+    private readonly Func<string, string, IGuestGrantConsent?, CancellationToken, Task<ModuleInstallReloadObservation>> _reload;
     private readonly Func<string, string, bool> _isLoadedInCurrentGeneration;
     private readonly SemaphoreSlim _mutationGate;
+    private readonly GenerationModuleCatalogSource _inventory;
 
     internal GenerationModuleMutationSource(
         HostRuntime runtime,
         ModuleDeployment deployment,
         ModuleServices services,
         ModuleCatalogSnapshot catalog,
+        GenerationModuleCatalogSource inventory,
         TimeProvider time,
         Func<string> currentCatalogGeneration,
-        Func<string, string, CancellationToken, Task<ModuleInstallReloadObservation>> reload,
+        Func<string, string, IGuestGrantConsent?, CancellationToken, Task<ModuleInstallReloadObservation>> reload,
         Func<string, string, bool> isLoadedInCurrentGeneration)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _deployment = deployment ?? throw new ArgumentNullException(nameof(deployment));
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        _inventory = inventory;
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _currentCatalogGeneration = currentCatalogGeneration
             ?? throw new ArgumentNullException(nameof(currentCatalogGeneration));
@@ -99,6 +102,7 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
     public async Task<ModuleInstallExecution> InstallAsync(
         ModuleInstallRequest request,
         ModuleInstallObservation observation,
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<bool>> confirmAccess,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -124,7 +128,8 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                     }));
             }
 
-            if (planned.AlreadyInstalled)
+            var local = request.Action is not (ModulePackageAction.Install or ModulePackageAction.SwitchVersion);
+            if (!local && planned.AlreadyInstalled && !planned.Observation.RequiresActivation)
             {
                 var loaded = _isLoadedInCurrentGeneration(
                     planned.Observation.ModuleId, planned.Observation.ResolvedVersion);
@@ -143,45 +148,45 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                 return new ModuleInstallExecution(noOp, null);
             }
 
-            var expectedResolution = planned.Observation.Selections.Count == 0
-                ? null
-                : planned.Observation.Selections.ToDictionary(
+            _inventory.CaptureInventory();
+            var installed = false;
+            var changed = false;
+            IReadOnlyList<string> warnings = planned.Warnings;
+            if (local)
+            {
+                var management = new ModuleManagementOperations(
+                    _deployment with { OfficialAddons = planned.Authority }, _services);
+                var result = await management.ApplyMaintenanceAsync(request, observation, ct).ConfigureAwait(false);
+                if (!result.Succeeded)
+                    throw MapInstallFailure(result, observation);
+                installed = request.Action == ModulePackageAction.Rollback;
+                changed = true;
+            }
+            else if (!planned.AlreadyInstalled)
+            {
+                var expectedResolution = planned.Observation.Selections.ToDictionary(
                     selection => selection.ModuleId,
-                    selection => (selection.Version, PackageSha256: selection.PackageSha256),
-                    StringComparer.Ordinal);
-            var management = new ModuleManagementOperations(
-                _deployment with { OfficialAddons = planned.Authority },
-                _services);
-            ProductCommandResult result;
-            try
-            {
-                result = await management.InstallRegistryOfferForApiAsync(
-                        planned.Observation.ModuleId,
-                        planned.EffectiveRange,
-                        expectedVersion: planned.Observation.ResolvedVersion,
-                        expectedSha256: planned.Observation.PackageSha256,
-                        requireSignedProvenance: true,
-                        requireSignedPackages: true,
-                        ct,
-                        expectedResolution)
+                    selection => (selection.Version, selection.PackageSha256), StringComparer.Ordinal);
+                var management = new ModuleManagementOperations(
+                    _deployment with { OfficialAddons = planned.Authority }, _services);
+                var result = await management.InstallRegistryOfferForApiAsync(
+                    planned.Observation.ModuleId, planned.EffectiveRange,
+                    expectedVersion: planned.Observation.ResolvedVersion,
+                    expectedSha256: planned.Observation.PackageSha256,
+                    requireSignedProvenance: true, requireSignedPackages: true, ct, expectedResolution,
+                    switchVersion: request.Action == ModulePackageAction.SwitchVersion)
                     .ConfigureAwait(false);
+                if (!result.Succeeded)
+                    throw MapInstallFailure(result, planned.Observation);
+                var view = result.Payload as ModuleRegistryInstallView;
+                var packages = view?.Packages ?? [];
+                installed = packages.Any(package => string.Equals(
+                    package.Id, planned.Observation.ModuleId, StringComparison.Ordinal));
+                changed = packages.Count > 0;
+                warnings = MergeWarnings(planned.Warnings, view?.Warnings);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            if (!result.Succeeded)
-                throw MapInstallFailure(result, planned.Observation);
 
-            var view = result.Payload as ModuleRegistryInstallView;
-            var packages = view?.Packages ?? [];
-            var rootPackage = packages.FirstOrDefault(package =>
-                string.Equals(package.Id, planned.Observation.ModuleId, StringComparison.Ordinal));
-            var installed = rootPackage is not null;
-            var changed = packages.Count > 0;
-            var warnings = MergeWarnings(planned.Warnings, view?.Warnings);
-
-            if (!changed)
+            if (!changed && !planned.Observation.RequiresActivation)
             {
                 var loaded = _isLoadedInCurrentGeneration(
                     planned.Observation.ModuleId, planned.Observation.ResolvedVersion);
@@ -200,12 +205,26 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                 return new ModuleInstallExecution(skippedOutcome, null);
             }
 
+            ModuleManagementOperations.InvalidateCatalogReadModels(_runtime.Paths);
             ModuleInstallReloadObservation reload;
+            var declined = false;
             try
             {
+                // Only this operation's selected packages may prompt. A generation rebuild also
+                // encounters unrelated, previously declined packages; those stay inactive.
+                var consent = new PromptSandboxGrantConsent(_runtime.Paths, null, async (manifest, lines) =>
+                {
+                    if (!planned.Observation.Selections.Any(item => item.ModuleId == manifest.Id
+                            && item.Version == manifest.Version && item.ActivateInProcess))
+                        return false;
+                    if (await confirmAccess(manifest.Id, lines, ct).ConfigureAwait(false)) return true;
+                    declined = true;
+                    return false;
+                });
                 reload = await _reload(
                         planned.Observation.ModuleId,
                         planned.Observation.ResolvedVersion,
+                        consent,
                         ct)
                     .ConfigureAwait(false);
             }
@@ -216,7 +235,7 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                     installed,
                     changed,
                     warnings,
-                    exception);
+                    exception, local);
             }
 
             var selections = planned.Observation.Selections;
@@ -235,13 +254,17 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                 new(
                     "module.install.reload-completed",
                     ApiSeverity.Info,
-                    $"Catalog generation '{reload.CatalogGeneration}' was published after the module install.",
+                    $"Catalog generation '{reload.CatalogGeneration}' was published after the module change.",
                     Details: new Dictionary<string, string>(StringComparer.Ordinal)
                     {
                         ["generation"] = reload.CatalogGeneration,
                         ["changedModules"] = string.Join(",", reload.ChangedModules),
                     }),
             };
+            if (request.Action is ModulePackageAction.Disable or ModulePackageAction.Remove
+                && reload.Find(observation.ModuleId) is not null)
+                return ReloadFailure(planned, installed, changed, warnings,
+                    new InvalidOperationException("The module is still loaded."), local);
             var activationFailures = activatingSelections
                 .Where(selection => !IsActivated(reload, selection.ModuleId, selection.Version))
                 .ToArray();
@@ -264,7 +287,8 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                 var diagnostic = new ApiDiagnostic(
                     ModuleErrorCodes.ActivationFailed,
                     ApiSeverity.Error,
-                    "The module install committed and the catalog reloaded, but not every selected in-process module was activated.",
+                    declined ? "Access was declined. Choose Enable in Installed to try again."
+                        : "The module change was saved, but not every selected module could start.",
                     Details: details);
                 reloadDiagnostics.Add(diagnostic);
                 var failedOutcome = new ModuleInstallOutcome(
@@ -274,7 +298,7 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                     Installed: installed,
                     Changed: changed,
                     Activated: false,
-                    RestartRequired: true,
+                    RestartRequired: false,
                     OfficialAddon: planned.OfficialAddon,
                     CatalogGeneration: reload.CatalogGeneration,
                     ReloadDiagnostics: reloadDiagnostics,
@@ -371,6 +395,7 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                     },
                     replanned.Diagnostics));
             }
+            _inventory.CaptureInventory();
             var apply = await management.ApplyUnsandboxedGrantAsync(
                 replanned,
                 ModuleUnsandboxedGrantRecord.Actor("api"),
@@ -388,7 +413,7 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
             ModuleInstallReloadObservation reload;
             try
             {
-                reload = await _reload(moduleId, replanned.Version, ct).ConfigureAwait(false);
+                reload = await _reload(moduleId, replanned.Version, null, ct).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -560,7 +585,7 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
             }
             try
             {
-                var reload = await _reload(moduleId, replanned.Version, ct).ConfigureAwait(false);
+                var reload = await _reload(moduleId, replanned.Version, null, ct).ConfigureAwait(false);
                 var diagnostics = new List<ApiDiagnostic>
                 {
                     new(
@@ -663,6 +688,57 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
             plan.Warnings,
             plan.Risks);
 
+    private async Task<PlannedInstall> PlanMaintenanceAsync(ModuleInstallRequest request, CancellationToken ct)
+    {
+        var id = request.ModuleId;
+        var state = new ModulePackageState(_deployment);
+        if (!state.Managed.TryGetValue(id, out var current))
+            throw Refusal(ModuleErrorCodes.NotFound, $"No unique user-installed package named '{id}' was found.");
+        var official = ModuleManagementOperations.HasOfficialAddonHistory(_deployment.Root, id);
+        var authority = _deployment.OfficialAddons;
+        var directory = current.Directory;
+        var disabled = ModulePackageState.IsDisabled(_deployment.Root, id);
+        var rollback = request.Action == ModulePackageAction.Rollback;
+        var activate = request.Action == ModulePackageAction.Enable || rollback && !disabled;
+        IEnumerable<ModuleRequirement>? requirements = null;
+        if (rollback)
+        {
+            if (official) authority = await ResolveOfficialAuthorityAsync(ct).ConfigureAwait(false);
+            var management = new ModuleManagementOperations(_deployment with { OfficialAddons = authority }, _services);
+            var backup = management.Retained(id);
+            if (backup is null || backup.Version != request.Version
+                || !ModuleManifestReader.TryRead(backup.Directory, out var manifest, out _))
+                throw Refusal(ModuleErrorCodes.Incompatible, $"No approved retained copy of '{id}' {request.Version} is available.");
+            directory = backup.Directory;
+            requirements = ModuleManagementOperations.RestoredRequirements(manifest, backup.ReceiptPath);
+        }
+        if (state.ValidateChange(id, request.Action, request.Version, requirements) is { } reason)
+            throw Refusal(ModuleErrorCodes.Incompatible, reason);
+        var digest = ModuleManagementOperations.ManifestDigest(directory);
+        var selections = new List<ModuleInstallSelection> { new(id, request.Version!, digest, official, activate) };
+        if (request.Action == ModulePackageAction.Enable)
+        {
+            foreach (var dependency in state.RequiredPackages(id).OrderBy(package => package.Id, StringComparer.Ordinal))
+            {
+                if (_isLoadedInCurrentGeneration(dependency.Id, dependency.Version)) continue;
+                if (ModulePackageState.IsDisabled(_deployment.Root, dependency.Id))
+                    throw Refusal(ModuleErrorCodes.Incompatible, $"Enable '{dependency.Id}' first.");
+                selections.Add(new ModuleInstallSelection(dependency.Id, dependency.Version,
+                    ModuleManagementOperations.ManifestDigest(dependency.Directory),
+                    ModuleManagementOperations.HasOfficialAddonHistory(_deployment.Root, dependency.Id), true));
+            }
+        }
+        var fingerprint = EffectPlanner.Fingerprint("module.maintenance", request.Action.ToString(), id,
+            current.Version, current.Sha256, request.Version!, digest, disabled ? "disabled" : "enabled",
+            string.Join(";", selections.Select(item => $"{item.ModuleId}|{item.Version}|{item.PackageSha256}")));
+        var observation = new ModuleInstallObservation(id, request.Version!, digest, official,
+            true, current.Version, rollback, true, activate, fingerprint, [], [])
+        {
+            Selections = selections,
+        };
+        return new PlannedInstall(observation, string.Empty, authority, official, true, current.Version, []);
+    }
+
     private async Task<PlannedInstall> PlanCoreAsync(
         ModuleInstallRequest request,
         CancellationToken ct)
@@ -693,6 +769,8 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                 + "update instead of replacing a bundled module.");
         }
 
+        if (request.Action is not (ModulePackageAction.Install or ModulePackageAction.SwitchVersion))
+            return await PlanMaintenanceAsync(request, ct).ConfigureAwait(false);
         var version = NormalizeOptional(request.Version);
         var range = NormalizeOptional(request.Range);
         var effectiveRange = version ?? range ?? "*";
@@ -774,8 +852,10 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                 + $"{targeted}; this host is {ModulePlatforms.Current}.");
         }
 
-        var bootstrapManagement = new ModuleManagementOperations(_deployment, _services);
-        var installed = bootstrapManagement.InstalledVersionsForApi();
+        var packages = new ModulePackageState(_deployment);
+        var installed = packages.Versions();
+        if (request.Action == ModulePackageAction.SwitchVersion && !packages.Managed.ContainsKey(id))
+            throw Refusal(ModuleErrorCodes.NotFound, $"'{id}' is not a user-installed package.");
         var provided = new Dictionary<string, string>(installed, StringComparer.Ordinal);
         provided.Remove(id);
         var resolution = registry.Resolve(id, effectiveRange, optionalIds: null, provided, out var resolveError);
@@ -803,9 +883,14 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                 ModuleErrorCodes.RegistryUnsigned,
                 $"Registry offer for '{id}' {rootSelection.Version} is not from a signed registry source.");
         }
+        if (version is not null && rootSelection.Version != version)
+            throw Refusal(ModuleErrorCodes.OfferNotFound, $"The registry did not resolve the exact version '{version}'.");
+        if (packages.ValidateResolution(resolution) is { } conflict)
+            throw Refusal(ModuleErrorCodes.Incompatible, conflict);
         foreach (var selection in resolution.Packages)
         {
-            if (!installed.TryGetValue(selection.Id, out var installedVersion)
+            if (request.Action == ModulePackageAction.SwitchVersion && selection.Id == id
+                || !installed.TryGetValue(selection.Id, out var installedVersion)
                 || !ModuleVersion.TryParse(installedVersion, out var current, out _)
                 || !ModuleVersion.TryParse(selection.Version, out var selected, out _)
                 || selected.CompareTo(current) >= 0)
@@ -901,7 +986,7 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
                 selection.Version,
                 selection.Entry.Package.Sha256,
                 selectionOfficial,
-                ActivateInProcess: !installedSame));
+                ActivateInProcess: !installedSame || !_catalog.Descriptors.Any(item => item.Id == selection.Id)));
         }
 
         var official = officialEntries.ContainsKey(id);
@@ -1056,12 +1141,12 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
         bool installed,
         bool changed,
         IReadOnlyList<string> warnings,
-        Exception exception)
+        Exception exception, bool local = false)
     {
         var reason = ApiRedaction.RedactText(exception.Message);
-        var expectsActivation = planned.Observation.Selections.Count > 0
+        var expectsActivation = local || (planned.Observation.Selections.Count > 0
             ? planned.Observation.Selections.Any(selection => selection.ActivateInProcess)
-            : planned.OfficialAddon;
+            : planned.OfficialAddon);
         var details = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["moduleId"] = planned.Observation.ModuleId,
@@ -1075,8 +1160,7 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
         var diagnostic = new ApiDiagnostic(
             ModuleErrorCodes.ReloadFailed,
             ApiSeverity.Error,
-            "The module was installed but the catalog reload failed; the previous generation "
-            + "remains current and the module is not activated.",
+            "The module change was saved but the running catalog could not be updated. Restart Rook.",
             Details: details);
         var outcome = new ModuleInstallOutcome(
             planned.Observation.ModuleId,
@@ -1275,7 +1359,7 @@ internal sealed class GenerationModuleMutationSource : IModuleMutationSource, IM
     private sealed record PlannedInstall(
         ModuleInstallObservation Observation,
         string EffectiveRange,
-        OfficialAddonAuthority Authority,
+        OfficialAddonAuthority? Authority,
         bool OfficialAddon,
         bool AlreadyInstalled,
         string? InstalledVersion,

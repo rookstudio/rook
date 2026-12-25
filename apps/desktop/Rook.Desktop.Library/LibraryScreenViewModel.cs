@@ -34,9 +34,40 @@ public sealed class LibraryRowViewModel : ObservableObject, ILibraryGame
         Card = game;
         NavigationId = game?.GameId ?? row.NavigationGameId;
         DisplayName = string.IsNullOrWhiteSpace(displayName) ? row.DisplayName : displayName;
-        Summary = row.Summary ?? string.Empty;
+        CanOpen = game is not null;
+        CanInstall = row.IsAvailable && row.Offer is not null;
+        OpenCommand = new RelayCommand(() => _ = openRow(CoreRow), () => CanOpen);
+        InstallCommand = new RelayCommand(() => requestInstall(Key), () => CanInstall);
         _favorite = favorite;
         _pinned = pinned;
+        Project(row, game);
+    }
+
+    internal void Refresh(LibraryGameRow row, Re.Product.Api.GameCard? game)
+    {
+        var old = CoreRow;
+        var previous = Card;
+        CoreRow = row;
+        Card = game;
+        if (ReferenceEquals(old, row) && ReferenceEquals(previous, game)) return;
+        if (previous?.Ready == game?.Ready && previous?.InstallState == game?.InstallState
+            && previous?.Stats == game?.Stats && previous?.OwningStore == game?.OwningStore
+            && previous?.Source == game?.Source && previous?.SelectedInstanceId == game?.SelectedInstanceId
+            && previous?.Instances.FirstOrDefault(i => i.Selected)?.Name == game?.Instances.FirstOrDefault(i => i.Selected)?.Name
+            && old.Summary == row.Summary && old.UpdateAvailable == row.UpdateAvailable
+            && old.InstalledVersion == row.InstalledVersion && old.OfferedVersion == row.OfferedVersion
+            && old.Suggested == row.Suggested && old.MatchedTriggers.SequenceEqual(row.MatchedTriggers)
+            && old.Tags.SequenceEqual(row.Tags))
+        {
+            if (!ReferenceEquals(previous, game)) OnPropertyChanged(nameof(Card));
+            return;
+        }
+        Project(row, game);
+        OnAllPropertiesChanged();
+    }
+
+    private void Project(LibraryGameRow row, Re.Product.Api.GameCard? game)
+    {
         IsReady = game?.Ready == true;
         HasUpdate = row.UpdateAvailable;
         LastPlayed = game?.Stats?.LastPlayedAt;
@@ -56,14 +87,14 @@ public sealed class LibraryRowViewModel : ObservableObject, ILibraryGame
             { Ready: true } => "Ready",
             _ => "Setup needed",
         };
-        Artwork = game?.Image;
         Source = game?.OwningStore ?? game?.Source;
         var instance = game?.Instances.FirstOrDefault(item => item.Selected);
-        Detail = instance?.Name ?? Source ?? row.InstalledVersion ?? row.OfferedVersion ?? Status;
+        Detail = instance?.Name
+            ?? Presentation.SourceLabel(Source)
+            ?? row.InstalledVersion
+            ?? row.OfferedVersion
+            ?? Status;
         Caption = game?.Stats?.Running == true || (!IsReady && !NeedsDownload) ? Status : Detail;
-        IsInstalled = row.IsInstalled;
-        IsAvailable = row.IsAvailable;
-        IsSuggested = row.Suggested;
         SuggestedText = row.Suggested && row.MatchedTriggers.Count > 0
             ? "Suggested: " + string.Join(", ", row.MatchedTriggers)
             : string.Empty;
@@ -75,23 +106,19 @@ public sealed class LibraryRowViewModel : ObservableObject, ILibraryGame
             : row.OfferedVersion is { Length: > 0 } offered
                 ? $"Version {offered}"
                 : string.Empty;
-        CanOpen = game is not null;
-        CanInstall = row.IsAvailable && row.Offer is not null;
-        OpenCommand = new RelayCommand(() => _ = openRow(row), () => CanOpen);
-        InstallCommand = new RelayCommand(() => requestInstall(row.Key), () => CanInstall);
     }
 
     /// <summary>Stable Core row key.</summary>
     public string Key { get; }
 
-    internal LibraryGameRow CoreRow { get; }
+    internal LibraryGameRow CoreRow { get; private set; }
 
     /// <summary>Canonical module-catalog entry id for this row, when a catalog supplies it. This is
     /// distinct from both <see cref="Key"/> and the game id used for navigation.</summary>
     public string? SurfaceEntryId { get; }
 
     public string? NavigationId { get; }
-    public Re.Product.Api.GameCard? Card { get; }
+    public Re.Product.Api.GameCard? Card { get; private set; }
     Re.Product.Api.GameCard? ILibraryGame.Card => Card;
     /// <summary>Whether the play ledger reports a live session.</summary>
     public bool Running => Card?.Stats?.Running == true;
@@ -107,7 +134,7 @@ public sealed class LibraryRowViewModel : ObservableObject, ILibraryGame
     public string DisplayName { get; }
 
     /// <summary>Local artwork supplied by the game card.</summary>
-    public Re.Vocab.Core.ImageRef? Artwork { get; }
+    public Re.Vocab.Core.ImageRef? Artwork => Card?.Image;
     private bool _favorite;
     private bool _pinned;
 
@@ -126,25 +153,27 @@ public sealed class LibraryRowViewModel : ObservableObject, ILibraryGame
     }
 
     /// <summary>Game files are present, independent of the installed module and readiness.</summary>
-    public bool HasFiles { get; }
+    public bool HasFiles { get; private set; }
     /// <summary>Only the explicit not-installed state is evidence that files are missing.</summary>
-    public bool NeedsDownload { get; }
-    /// <summary>Store or provider for the source filter, not an instance name.</summary>
-    public string? Source { get; }
+    public bool NeedsDownload { get; private set; }
+    /// <summary>Store or provider raw id for the source filter, not an instance name.</summary>
+    public string? Source { get; private set; }
     /// <summary>Selected instance or source, with active sessions and setup issues taking priority.</summary>
-    public string Caption { get; }
+    public string Caption { get; private set; } = string.Empty;
     /// <summary>Readiness independent of installed module state.</summary>
-    public bool IsReady { get; }
+    public bool IsReady { get; private set; }
     /// <summary>Available update for the associated module.</summary>
-    public bool HasUpdate { get; }
+    public bool HasUpdate { get; private set; }
     /// <summary>Card readiness or offer-only status.</summary>
-    public string Status { get; }
+    public string Status { get; private set; } = string.Empty;
     /// <summary>Source or version for compact rows.</summary>
-    public string Detail { get; }
+    public string Detail { get; private set; } = string.Empty;
     /// <summary>Last recorded session, if any.</summary>
-    public DateTimeOffset? LastPlayed { get; }
+    public DateTimeOffset? LastPlayed { get; private set; }
+    /// <summary>Whether any play time is recorded.</summary>
+    public bool HasPlayTime => Seconds > 0;
     /// <summary>Play time from the ledger.</summary>
-    public long Seconds { get; }
+    public long Seconds { get; private set; }
     /// <summary>Compact duration for a card.</summary>
     public string PlayTime => Seconds switch
     {
@@ -168,25 +197,25 @@ public sealed class LibraryRowViewModel : ObservableObject, ILibraryGame
         };
 
     /// <summary>Summary text.</summary>
-    public string Summary { get; }
+    public string Summary => CoreRow.Summary ?? string.Empty;
 
     /// <summary>Installed/offered version label.</summary>
-    public string VersionText { get; }
+    public string VersionText { get; private set; } = string.Empty;
 
     /// <summary>Whether the row belongs to the installed partition.</summary>
-    public bool IsInstalled { get; }
+    public bool IsInstalled => CoreRow.IsInstalled;
 
     /// <summary>Whether the row belongs to the available partition.</summary>
-    public bool IsAvailable { get; }
+    public bool IsAvailable => CoreRow.IsAvailable;
 
     /// <summary>Whether a detected host application suggested this offer.</summary>
-    public bool IsSuggested { get; }
+    public bool IsSuggested => CoreRow.Suggested;
 
     /// <summary>Human-readable suggestion reason.</summary>
-    public string SuggestedText { get; }
+    public string SuggestedText { get; private set; } = string.Empty;
 
     /// <summary>Offer tags text.</summary>
-    public string TagsText { get; }
+    public string TagsText { get; private set; } = string.Empty;
 
     /// <summary>Whether the row can navigate to a game workspace.</summary>
     public bool CanOpen { get; }
@@ -335,6 +364,14 @@ public sealed partial class LibraryScreenViewModel : ObservableObject, ILibraryC
         private set => SetProperty(ref _hasLoaded, value);
     }
 
+    private bool _openingGame;
+    /// <summary>Whether the user picked a game whose initial tabs are being prepared.</summary>
+    public bool IsOpeningGame
+    {
+        get => _openingGame;
+        set => SetProperty(ref _openingGame, value);
+    }
+
     /// <summary>Whether the initial library load is in flight.</summary>
     public bool IsLoading
     {
@@ -450,7 +487,7 @@ public sealed partial class LibraryScreenViewModel : ObservableObject, ILibraryC
         IsInitialLoading = _core.IsLoading && !_core.HasLoaded;
         IsRefreshing = _core.IsRefreshing;
         IsEmpty = _core.IsInstalledEmpty || (_catalogSurface is not null && _catalog.Count == 0);
-        HasNoMatches = HasLoaded && !IsEmpty && !HasInstalledGames;
+        HasNoMatches = HasLoaded && !IsEmpty && !HasInstalledGames && _catalog.Count > 0;
         SnapshotStamp = _core.Stamp is { } stamp
             ? $"{stamp.CatalogGeneration} r{stamp.Revision}"
             : string.Empty;

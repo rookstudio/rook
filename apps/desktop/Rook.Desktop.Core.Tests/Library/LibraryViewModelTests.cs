@@ -1,15 +1,76 @@
 using FluentAssertions;
 using Re.Module.Sdk;
+using Re.Product;
 using Re.Product.Api;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Library;
 using Rook.Desktop.Core.State;
+using Rook.Desktop.Core.Modules;
 using Rook.Desktop.Core.Tests.Support;
 
 namespace Rook.Desktop.Core.Tests.Library;
 
 public sealed class LibraryViewModelTests
 {
+    [Fact]
+    public async Task Store_game_shows_exact_support_and_optional_integrations_before_install()
+    {
+        var card = LibraryTestData.Card("store:42") with
+        {
+            Source = GameCardSources.Store, ExternalIdentity = new GameExternalIdentity("store-app", "42"),
+        };
+        var support = LibraryTestData.GameOffer("game-a", tags: ["store-app.42"]);
+        var addon = LibraryTestData.ExtensionOffer("tools") with
+        {
+            Group = "providers", Dependencies = [new ModuleOfferDependency("game-a", "*")],
+        };
+        var optional = LibraryTestData.ExtensionOffer("login") with { Group = "accounts", Tags = ["game.game-a"] };
+        var script = new ScriptedLibraryApi([card], [], [addon, optional, support,
+            LibraryTestData.GameOffer("wrong", tags: ["store-app.420"])]);
+        using var library = new LibraryViewModel(script.Api);
+        await library.EnsureLoadedAsync();
+        library.IntegrationsFor(card).Select(o => o.Id).Should().Equal("game-a", "tools", "login");
+        library.IntegrationsFor(card with { ExternalIdentity = new GameExternalIdentity("other", "42") })
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Discovery_matches_capabilities_in_both_directions_without_implying_installation()
+    {
+        var first = LibraryTestData.GameOffer("engine", tags: ["accepts.session", "store-app.1"]);
+        var second = LibraryTestData.GameOffer("other", tags: ["accepts.session", "store-app.2"]);
+        var broker = LibraryTestData.ExtensionOffer("broker") with { DisplayName = "Account broker" };
+        var provider = LibraryTestData.ExtensionOffer("login") with
+        {
+            Tags = ["provides.session", "game.engine"],
+            Dependencies = [new ModuleOfferDependency("broker", "*")],
+        };
+        var unrelated = provider with { Id = "other-login", Tags = ["provides.session-beta"] };
+        var catalog = new ModuleCatalog([first, second, broker, provider, unrelated], []);
+        var a = LibraryTestData.Card("store:1", "One") with
+        {
+            Source = GameCardSources.Store, ExternalIdentity = new GameExternalIdentity("store-app", "1"),
+        };
+        var b = a with { GameId = "store:2", DisplayName = "Two", ExternalIdentity = new GameExternalIdentity("store-app", "2") };
+        catalog.ForGame(a).Should().Equal(first, provider);
+        catalog.GamesForOffers([a, b])["login"].Should().Equal("One", "Two");
+        catalog.MissingRequirements(provider).Should().Equal("Account broker");
+        catalog.MissingRequirements(first).Should().BeEmpty();
+        catalog.Dependents("broker").Should().Equal(provider, unrelated);
+    }
+
+    [Fact]
+    public void Declared_owner_wins_over_similarly_named_module_and_works_without_a_registry_entry()
+    {
+        var owner = LibraryTestData.Module("owner", games: [new ModuleGameContribution("eco:sample", "Sample")]);
+        var addon = LibraryTestData.ExtensionOffer("addon") with { Dependencies = [new ModuleOfferDependency("owner", "*")] };
+        var catalog = new ModuleCatalog([LibraryTestData.GameOffer("sample"), addon], [owner]);
+        var game = LibraryTestData.Card("sample") with { Source = GameCardSources.Module };
+        catalog.ForGame(game).Should().Equal(addon);
+        catalog.MissingRequirements(addon).Should().BeEmpty();
+        catalog.ForGame(game with { Source = GameCardSources.Store }).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Combines_installed_cards_with_signed_game_offers_and_partitions_available()
     {

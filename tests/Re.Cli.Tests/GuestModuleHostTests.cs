@@ -479,7 +479,7 @@ public sealed class GuestModuleHostTests
                 moduleDirectory,
                 Path.Combine(moduleDirectory, "Fixture.dll"),
                 new ModuleTrustCheck(null, ModuleVerification.Unsigned),
-                "generation-1");
+                "generation-1", []);
 
             act.Should().Throw<GuestModuleFailure>()
                 .Where(exception => exception.Code == "sandbox.grant-denied");

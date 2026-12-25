@@ -5,6 +5,7 @@ using Re.Application.Doctor;
 using Re.Module.Sdk;
 using Re.Product;
 using Re.Product.Api;
+using Re.Vocab.Core;
 
 namespace Re.Daemon.Protocol;
 
@@ -61,6 +62,9 @@ namespace Re.Daemon.Protocol;
 [JsonSerializable(typeof(SetAccountBindingCall))]
 [JsonSerializable(typeof(EditSurfaceCall))]
 [JsonSerializable(typeof(PlanSurfaceInstallCall))]
+[JsonSerializable(typeof(PlanSurfaceFormCall))]
+[JsonSerializable(typeof(PlanSurfaceExchangeCall))]
+[JsonSerializable(typeof(ExchangeSurfaceCall))]
 [JsonSerializable(typeof(QueryOperationsCall))]
 [JsonSerializable(typeof(GetOperationCall))]
 [JsonSerializable(typeof(CancelOperationCall))]
@@ -97,6 +101,8 @@ namespace Re.Daemon.Protocol;
 [JsonSerializable(typeof(RemoveAccountCall))]
 [JsonSerializable(typeof(InstallModuleCall))]
 [JsonSerializable(typeof(InstallSurfacePackageCall))]
+[JsonSerializable(typeof(SubmitSurfaceFormCall))]
+[JsonSerializable(typeof(SubmitSurfaceExchangeCall))]
 [JsonSerializable(typeof(GrantModuleUnsandboxedCall))]
 [JsonSerializable(typeof(RevokeModuleUnsandboxedCall))]
 [JsonSerializable(typeof(GetOperationOutcomeCall))]
@@ -112,6 +118,7 @@ namespace Re.Daemon.Protocol;
 [JsonSerializable(typeof(DaemonReply))]
 [JsonSerializable(typeof(OverviewReply))]
 [JsonSerializable(typeof(SurfaceReply))]
+[JsonSerializable(typeof(SurfaceExchangeReply))]
 [JsonSerializable(typeof(GameReply))]
 [JsonSerializable(typeof(DoctorReportReply))]
 [JsonSerializable(typeof(InstanceDiagnosticsReply))]
@@ -202,6 +209,11 @@ namespace Re.Daemon.Protocol;
 [JsonSerializable(typeof(ModuleSurface))]
 [JsonSerializable(typeof(SurfaceSection))]
 [JsonSerializable(typeof(SurfaceItem))]
+[JsonSerializable(typeof(SurfaceForm))]
+[JsonSerializable(typeof(SettingField))]
+[JsonSerializable(typeof(SurfaceFormRequest))]
+[JsonSerializable(typeof(SurfaceExchangeRequest))]
+[JsonSerializable(typeof(SurfaceExchangeResult))]
 [JsonSerializable(typeof(SurfacePackage))]
 [JsonSerializable(typeof(SurfaceInstallRequest))]
 [JsonSerializable(typeof(SurfaceCatalog))]

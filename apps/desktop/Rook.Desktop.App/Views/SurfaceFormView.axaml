@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:views="using:Rook.Desktop.App.Views"
+             x:Class="Rook.Desktop.App.Views.SurfaceFormView"
+             x:DataType="vm:SurfaceFormViewModel"
+             x:CompileBindings="True"
+             Focusable="True"
+             FocusAdorner="{x:Null}">
+  <Border Classes="rook-dialog" MaxWidth="600" Padding="24">
+    <Grid RowDefinitions="*,Auto" MaxHeight="600">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel MinWidth="360" MaxWidth="540">
+        <TextBlock Text="{Binding Title}" Classes="heading" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap" Margin="0,6,0,20" />
+        <ItemsControl ItemsSource="{Binding Fields}" IsVisible="{Binding HasFields}"
+                      IsEnabled="{Binding InputsEnabled}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="16" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SurfaceFormFieldViewModel">
+              <StackPanel>
+                <TextBlock Text="{Binding Label}" FontSize="13" FontWeight="SemiBold"
+                           IsVisible="{Binding !IsBool}" Margin="0,0,0,7" TextWrapping="Wrap" />
+                <TextBox Text="{Binding Text, Mode=TwoWay}" IsVisible="{Binding IsText}"
+                         IsReadOnly="{Binding IsReadOnly}"
+                         AutomationProperties.Name="{Binding Label}" />
+                <CheckBox IsChecked="{Binding BoolValue, Mode=TwoWay}" IsVisible="{Binding IsBool}"
+                          IsEnabled="{Binding IsEditable}" Content="{Binding Label}"
+                          AutomationProperties.Name="{Binding Label}" />
+                <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding SelectedChoice, Mode=TwoWay}"
+                          IsVisible="{Binding IsEnum}" IsEnabled="{Binding IsEditable}"
+                          HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Label}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border Classes="subtle" IsVisible="{Binding HasError}" Margin="0,16,0,0">
+          <views:ErrorDetailView DataContext="{Binding Error}" />
+        </Border>
+      </StackPanel>
+      </ScrollViewer>
+      <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,20,0,0">
+        <Button Content="{Binding CancelLabel}" Command="{Binding CancelCommand}" />
+        <Button Classes="primary" Content="Save changes" Command="{Binding ReviewCommand}"
+                IsEnabled="{Binding CanReview}" IsVisible="{Binding IsEditable}" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

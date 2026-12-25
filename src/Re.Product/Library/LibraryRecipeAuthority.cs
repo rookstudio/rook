@@ -42,6 +42,32 @@ public interface ILibraryRecipeAuthority
         CancellationToken ct = default);
 }
 
+/// <summary>Optional runner selection on the same recipe authority instance. A provider that
+/// wants to point a profile at an installed managed runner casts the existing
+/// <see cref="ILibraryRecipeAuthority"/> to this interface; no additional service is registered.
+/// The caller supplies only a managed runner id, never an executable, arguments or path.</summary>
+public interface ILibraryProfileRunnerAuthority
+{
+    /// <summary>Selects or clears one profile's managed runner under the store's atomic update
+    /// rules. <paramref name="expectedRunnerId"/> must match the profile's current
+    /// <see cref="LocalLaunchProfile.RunnerId"/> after trimming (blank means none) or the update
+    /// is considered stale and refused. Blank <paramref name="runnerId"/> clears the runner id
+    /// exactly like <c>library.profile.set --clear runner-id</c>; a nonblank value must name an
+    /// installed managed runner resolved through the compatibility point. Unrelated profile
+    /// fields and the default flag are preserved. Returns null when the game or profile does not
+    /// exist; returns the current recipe without writing when the target already matches.</summary>
+    /// <exception cref="InvalidOperationException">The current runner differs from
+    /// <paramref name="expectedRunnerId"/> (stale update).</exception>
+    /// <exception cref="ArgumentException">An id is blank, or <paramref name="runnerId"/> is not
+    /// an installed managed runner or the compatibility provider refuses it.</exception>
+    Task<LocalGame?> SetProfileRunnerAsync(
+        string id,
+        string profileId,
+        string? expectedRunnerId,
+        string runnerId,
+        CancellationToken ct = default);
+}
+
 /// <summary>The outcome of one authority add. A refusal carries the stable local-game error code
 /// and a message the command surface can print unchanged.</summary>
 public sealed record LibraryAddResult(

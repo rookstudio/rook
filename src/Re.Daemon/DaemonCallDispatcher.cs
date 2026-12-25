@@ -176,6 +176,18 @@ internal sealed class DaemonCallDispatcher
                 return Reply(new EffectPlanReply(
                     await PlanSurfaceInstallAsync(api, planInstall.Request, ct)
                         .ConfigureAwait(false)));
+            case PlanSurfaceFormCall planForm:
+                return Reply(new EffectPlanReply(
+                    await PlanSurfaceFormAsync(api, planForm.Request, ct)
+                        .ConfigureAwait(false)));
+            case PlanSurfaceExchangeCall planExchange:
+                return Reply(new EffectPlanReply(
+                    await PlanSurfaceExchangeAsync(api, planExchange.Request, ct)
+                        .ConfigureAwait(false)));
+            case ExchangeSurfaceCall exchange:
+                return Reply(new SurfaceExchangeReply(
+                    await ExchangeSurfaceAsync(api, exchange.Request, ct)
+                        .ConfigureAwait(false)));
             case GetGameCall game:
                 return Reply(new GameReply(
                     await api.GetGameAsync(game.GameId, ct).ConfigureAwait(false)));
@@ -414,6 +426,15 @@ internal sealed class DaemonCallDispatcher
                     StartSurfaceInstallAsync(
                         api, start.Request, start.Consent, start.IdempotencyKey, ct), ct)
                     .ConfigureAwait(false);
+            case SubmitSurfaceFormCall start:
+                return await StartedAsync(
+                    StartSurfaceFormAsync(
+                        api, start.Request, start.Consent, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case SubmitSurfaceExchangeCall start:
+                return Reply(new SurfaceExchangeReply(
+                    await SubmitSurfaceExchangeAsync(
+                        api, start.Request, start.Consent, ct).ConfigureAwait(false)));
             case GrantModuleUnsandboxedCall start:
                 return await StartedAsync(
                     api.GrantModuleUnsandboxedAsync(
@@ -476,6 +497,92 @@ internal sealed class DaemonCallDispatcher
         }
         return installs.InstallSurfacePackageAsync(request, consent, idempotencyKey, ct);
     }
+
+    private static async Task<EffectPlanView> PlanSurfaceFormAsync(
+        IApplicationApi api, SurfaceFormRequest request, CancellationToken ct)
+    {
+        if (api is not ISurfaceFormApi forms)
+        {
+            throw SurfaceFormUnavailable(
+                "Surface forms are not provided by this daemon generation.");
+        }
+        SurfaceFormRequestGuard.EnsureValid(request);
+        return await forms.PlanSurfaceFormAsync(request, ct).ConfigureAwait(false);
+    }
+
+    private static Task<OperationHandle<bool>> StartSurfaceFormAsync(
+        IApplicationApi api,
+        SurfaceFormRequest request,
+        ConsentGrant consent,
+        string idempotencyKey,
+        CancellationToken ct)
+    {
+        if (api is not ISurfaceFormApi forms)
+        {
+            throw SurfaceFormUnavailable(
+                "Surface forms are not provided by this daemon generation.");
+        }
+        SurfaceFormRequestGuard.EnsureValid(request);
+        return forms.SubmitSurfaceFormAsync(request, consent, idempotencyKey, ct);
+    }
+
+    private static async Task<EffectPlanView> PlanSurfaceExchangeAsync(
+        IApplicationApi api, SurfaceExchangeRequest request, CancellationToken ct)
+    {
+        if (api is not ISurfaceExchangeApi exchanges)
+        {
+            throw SurfaceExchangeUnavailable(
+                "Private surface exchange is not provided by this daemon generation.");
+        }
+        SurfaceExchangeRequestGuard.EnsureValid(request);
+        return await exchanges.PlanSurfaceExchangeAsync(request, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<SurfaceExchangeResult> ExchangeSurfaceAsync(
+        IApplicationApi api, SurfaceExchangeRequest request, CancellationToken ct)
+    {
+        if (api is not ISurfaceExchangeApi exchanges)
+        {
+            throw SurfaceExchangeUnavailable(
+                "Private surface exchange is not provided by this daemon generation.");
+        }
+        SurfaceExchangeRequestGuard.EnsureValid(request);
+        return await exchanges.ExchangeSurfaceAsync(request, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<SurfaceExchangeResult> SubmitSurfaceExchangeAsync(
+        IApplicationApi api,
+        SurfaceExchangeRequest request,
+        ConsentGrant consent,
+        CancellationToken ct)
+    {
+        if (api is not ISurfaceExchangeApi exchanges)
+        {
+            throw SurfaceExchangeUnavailable(
+                "Private surface exchange is not provided by this daemon generation.");
+        }
+        SurfaceExchangeRequestGuard.EnsureValid(request);
+        return await exchanges.SubmitSurfaceExchangeAsync(request, consent, ct)
+            .ConfigureAwait(false);
+    }
+
+    private static ApiException SurfaceExchangeUnavailable(string message) =>
+        new(DaemonServerErrors.Bound(new ApiError(
+            ApiErrorCodes.CapabilityUnavailable,
+            message,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["capability"] = "surfaceExchange",
+            })));
+
+    private static ApiException SurfaceFormUnavailable(string message) =>
+        new(DaemonServerErrors.Bound(new ApiError(
+            ApiErrorCodes.CapabilityUnavailable,
+            message,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["capability"] = "surfaceForm",
+            })));
 
     private static ApiException SurfaceInstallUnavailable(string message, string capability) =>
         new(DaemonServerErrors.Bound(new ApiError(

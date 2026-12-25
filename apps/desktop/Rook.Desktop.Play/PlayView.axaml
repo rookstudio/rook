@@ -42,6 +42,25 @@
       <Setter Property="Width" Value="{DynamicResource PlayIconSize}" />
       <Setter Property="Height" Value="{DynamicResource PlayIconSize}" />
     </Style>
+    <Style Selector="TextBox#Query">
+      <Setter Property="Height" Value="{DynamicResource TopSize}" />
+      <Setter Property="CornerRadius" Value="80" />
+      <Setter Property="Padding" Value="12,0,18,0" />
+      <Setter Property="FontSize" Value="{DynamicResource TabSize}" />
+      <Setter Property="PlaceholderForeground" Value="#DDE2EA" />
+      <Setter Property="CaretBrush" Value="White" />
+    </Style>
+    <Style Selector="TextBox#Query, TextBox#Query:pointerover, TextBox#Query:focus">
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="TextBox#Query /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="#751B202B" />
+      <Setter Property="BorderBrush" Value="#4AFFFFFF" />
+    </Style>
+    <Style Selector="TextBox#Query:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="#A6293040" />
+      <Setter Property="BorderBrush" Value="#96FFFFFF" />
+    </Style>
     <Style Selector="Button">
       <Setter Property="Foreground" Value="White" /><Setter Property="Padding" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="CornerRadius" Value="80" />
@@ -76,6 +95,7 @@
     <Style Selector="Button#Options.menuOpen ui|Glyph#OptionChevron">
       <Setter Property="RenderTransform" Value="rotate(180deg)" />
     </Style>
+    <Style Selector="Button.launch"><Setter Property="FocusAdorner" Value="{x:Null}" /></Style>
     <Style Selector="Button.launch /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="White" /><Setter Property="Foreground" Value="#15141C" />
     </Style>
@@ -86,7 +106,18 @@
     <Style Selector="Button.launch:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.launch:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="#FF9156" />
     </Style>
-    <Style Selector="Grid#Facts Border"><Setter Property="Width" Value="1" /><Setter Property="Height" Value="16" /><Setter Property="Background" Value="#66FFFFFF" /></Style>
+    <Style Selector="Grid#Facts Border">
+      <Setter Property="Width" Value="1" />
+      <Setter Property="Height" Value="{DynamicResource FactSize}" />
+      <Setter Property="Margin" Value="{DynamicResource FactSeparatorMargin}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="#59FFFFFF" />
+    </Style>
+    <Style Selector="Grid#Facts TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Foreground" Value="#F2FFFFFF" />
+    </Style>
     <Style Selector="StackPanel#Hints StackPanel"><Setter Property="Orientation" Value="Horizontal" /><Setter Property="Spacing" Value="7" /></Style>
     <Style Selector="StackPanel#Hints TextBlock"><Setter Property="FontSize" Value="{DynamicResource HintSize}" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
     <Style Selector="StackPanel#Hints Border">
@@ -118,6 +149,15 @@
         </RadialGradientBrush>
       </Border.Background>
     </Border>
+    <Grid IsVisible="{Binding IsEmpty}">
+      <Border>
+        <Border.Background>
+          <RadialGradientBrush Center="50%,38%" GradientOrigin="50%,38%" RadiusX="72%" RadiusY="76%">
+            <GradientStop Color="#633934"/><GradientStop Offset="0.52" Color="#292033"/><GradientStop Offset="1" Color="#0F101C"/>
+          </RadialGradientBrush>
+        </Border.Background>
+      </Border>
+    </Grid>
     <Grid RowDefinitions="Auto,Auto,*,Auto">
       <DockPanel x:Name="TopBar">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="10">
@@ -135,10 +175,36 @@
         </StackPanel>
         <Panel>
           <StackPanel x:Name="Tabs" Orientation="Horizontal" VerticalAlignment="Center" />
-          <TextBox x:Name="Query" IsVisible="False" PlaceholderText="Search games" Margin="0,0,14,0" FontSize="16" VerticalAlignment="Center" />
+          <TextBox x:Name="Query" Classes="search" IsVisible="False" PlaceholderText="Search games"
+                   AutomationProperties.Name="Search games" Margin="0,0,14,0" VerticalAlignment="Center">
+            <TextBox.InnerLeftContent>
+              <ui:Glyph Kind="Search" Foreground="White" Accent="{x:Null}" Margin="17,0,0,0" />
+            </TextBox.InnerLeftContent>
+          </TextBox>
         </Panel>
       </DockPanel>
-      <ListBox x:Name="Strip" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0"
+      <Viewbox Grid.Row="2" IsVisible="{Binding IsEmpty}" Margin="32,16" StretchDirection="DownOnly">
+        <StackPanel Width="620" Spacing="14">
+          <Panel Height="182" Margin="0,0,0,12" IsHitTestVisible="False">
+            <Border Width="108" Height="138" CornerRadius="18" Background="#416C96" BorderBrush="#50FFFFFF" BorderThickness="1" RenderTransform="translate(-83px,9px) rotate(-17deg)">
+              <ui:Glyph Kind="Star" Width="38" Height="38" Foreground="#B2E5FF"/>
+            </Border>
+            <Border Width="108" Height="138" CornerRadius="18" Background="#905077" BorderBrush="#50FFFFFF" BorderThickness="1" RenderTransform="translate(83px,9px) rotate(17deg)">
+              <ui:Glyph Kind="Library" Width="38" Height="38" Foreground="#FFD4E5"/>
+            </Border>
+            <Border Width="124" Height="157" CornerRadius="20" BoxShadow="0 10 30 1 #560C0917" BorderBrush="#70FFFFFF" BorderThickness="1">
+              <Border.Background><LinearGradientBrush StartPoint="5%,0%" EndPoint="95%,100%"><GradientStop Color="#FFD794"/><GradientStop Offset="1" Color="#F66B43"/></LinearGradientBrush></Border.Background>
+              <ui:Glyph Kind="Gamepad" Width="66" Height="66" Foreground="#45212C"/>
+            </Border>
+          </Panel>
+          <TextBlock Text="What do you want to play?" FontSize="42" FontWeight="Bold" LetterSpacing="-1.6" HorizontalAlignment="Center" Foreground="White"/>
+          <TextBlock Text="Add a game from your PC, a store or the catalog." FontSize="19" Foreground="#DBFFFFFF" HorizontalAlignment="Center"/>
+          <Button x:Name="AddGames" Classes="launch" Height="58" CornerRadius="29" Margin="0,18,0,0" HorizontalAlignment="Center" Padding="38,0" Click="AddClick">
+            <StackPanel Orientation="Horizontal" Spacing="12"><ui:Glyph Kind="Plus" Width="19" Height="19"/><TextBlock Text="Add games" FontWeight="Bold" FontSize="19"/></StackPanel>
+          </Button>
+        </StackPanel>
+      </Viewbox>
+      <ListBox x:Name="Strip" Grid.Row="1" IsVisible="{Binding !IsEmpty}" Background="Transparent" BorderThickness="0" Padding="0"
                ItemContainerTheme="{StaticResource Tile}" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Games">
         <ListBox.OpacityMask>
@@ -165,7 +231,7 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
-      <Viewbox Grid.Row="2" x:Name="HeroBox" HorizontalAlignment="Left" VerticalAlignment="Bottom" StretchDirection="DownOnly">
+      <Viewbox Grid.Row="2" x:Name="HeroBox" IsVisible="{Binding !IsEmpty}" HorizontalAlignment="Left" VerticalAlignment="Bottom" StretchDirection="DownOnly">
         <StackPanel x:Name="Hero" HorizontalAlignment="Left">
           <TextBlock IsVisible="{Binding !HasGame}" Text="{Binding EmptyTitle}" FontSize="38" FontWeight="Bold" Foreground="White" />
           <StackPanel IsVisible="{Binding HasGame}">
@@ -173,12 +239,14 @@
                     AutomationProperties.Name="{Binding Current.DisplayName}" AutomationProperties.LiveSetting="Polite"
                     ToolTip.Tip="{Binding Current.DisplayName, StringFormat='About the game · {0}'}" />
             <Grid x:Name="Facts" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto" HorizontalAlignment="Left">
-              <TextBlock Text="{Binding Source}" MaxWidth="245" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Source}" MaxWidth="245" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Source}" />
               <Border Grid.Column="1" IsVisible="{Binding HasTime}" />
-              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" IsVisible="{Binding HasTime}">
-                <ui:Glyph Kind="Clock" /><TextBlock Text="{Binding Current.PlayTime, StringFormat='{}{0} played'}" />
+              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8" IsVisible="{Binding HasTime}">
+                <ui:Glyph Kind="Clock" Width="{DynamicResource FactSize}" Height="{DynamicResource FactSize}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Current.PlayTime, StringFormat='{}{0} played'}" />
               </StackPanel>
-              <Border Grid.Column="3" /><TextBlock Grid.Column="4" Text="{Binding LastSession}" />
+              <Border Grid.Column="3" />
+              <TextBlock Grid.Column="4" Text="{Binding LastSession}" />
             </Grid>
             <TextBlock Text="{Binding TargetError}" IsVisible="{Binding TargetError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" MaxWidth="500" HorizontalAlignment="Left" Margin="0,0,0,12" />
             <StackPanel x:Name="Actions" Orientation="Horizontal">
@@ -193,8 +261,8 @@
                 <StackPanel x:Name="OptionLabel" Orientation="Horizontal">
                   <StackPanel x:Name="OptionText" VerticalAlignment="Center">
                     <TextBlock x:Name="OptionName" Text="{Binding Target.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                    <TextBlock x:Name="OptionVersion" Text="{Binding Target.Version}" FontWeight="Medium" Foreground="#D9FFFFFF"
-                               TextTrimming="CharacterEllipsis" IsVisible="{Binding Target.Version, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <TextBlock x:Name="OptionVersion" Text="{Binding OptionDetail}" FontWeight="Medium" Foreground="#D9FFFFFF"
+                               TextTrimming="CharacterEllipsis" IsVisible="{Binding OptionDetail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                   </StackPanel>
                   <ui:Glyph x:Name="OptionChevron" Kind="ChevronDown" VerticalAlignment="Center" />
                 </StackPanel>
@@ -206,7 +274,7 @@
           </StackPanel>
         </StackPanel>
       </Viewbox>
-      <StackPanel Grid.Row="3" x:Name="Hints" Orientation="Horizontal" Opacity="0" VerticalAlignment="Top">
+      <StackPanel Grid.Row="3" x:Name="Hints" IsVisible="{Binding !IsEmpty}" Orientation="Horizontal" Opacity="0" VerticalAlignment="Top">
         <StackPanel x:Name="AcceptHint"><Border><TextBlock Text="A" /></Border><TextBlock Text="{Binding AcceptLabel}" /></StackPanel>
         <StackPanel x:Name="SelectHint" IsVisible="False"><Border><TextBlock Text="A" /></Border><TextBlock Text="Select" /></StackPanel>
         <StackPanel x:Name="GameHints">

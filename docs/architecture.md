@@ -1,6 +1,6 @@
-# Architecture
-
 Status: current · Owner: rook · Read next: [app-invariants.md](app-invariants.md), [activation and budgets](sandbox-performance.md)
+
+# Architecture
 
 Rook is a modular platform, not a launcher binary with game branches. The base artifact ships the
 host, kernel, durable product services, CLI and typed daemon. Games, account providers and other
@@ -13,7 +13,7 @@ capabilities arrive as startup modules.
 | Kernel | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, process supervision. No game word. |
 | Host | Extension-point broker: plugin registration, policy/trust, component migrations, diagnostics, command registry and dispatcher. |
 | Product | Surface-neutral command contracts, product models, workflows, reconciliation, supervised launch, progress, operation submission. Domain runtime stays in modules. |
-| Surfaces | CLI (`Re.Cli`/`Re.Cli.App`), typed daemon protocol/client (`Re.Daemon.Protocol`/`Re.Daemon.Client`), in-tree Avalonia desktop (`apps/desktop/Rook.Desktop.App` over `Rook.Desktop.Core`, not packaged). Command groups derive from module declarations. |
+| Surfaces | CLI (`Re.Cli`/`Re.Cli.App`), typed daemon protocol/client, Avalonia desktop (`apps/desktop/Rook.Desktop.App` over `Rook.Desktop.Core`). Command groups derive from module declarations. |
 | Modules | Admission-controlled packages. One authoring/integration model for official and third-party modules; official status changes admission, trust and placement only. Host policy `modules.placement` (`RL_MODULE_PLACEMENT`): `official-guest` (default), `official-in-process`, `in-process`, `force-guest`. Protected release members stay in-process. See [`security.md`](security.md). |
 
 ## Repositories

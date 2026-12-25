@@ -3,36 +3,12 @@
   <Style Selector="Button.chip">
     <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
   </Style>
-  <Style Selector="Grid.tools"><Setter Property="Grid.Column" Value="1" /></Style>
-  <Style Selector="Grid.tools TextBox.search">
-    <Setter Property="MinHeight" Value="34" />
-    <Setter Property="Height" Value="34" />
-    <Setter Property="FontSize" Value="13" />
-  </Style>
   <Style Selector="Grid#Page:not(.narrow) TextBox.search"><Setter Property="Width" Value="186" /></Style>
   <Style Selector="Grid.medium TextBlock.optional"><Setter Property="IsVisible" Value="False" /></Style>
-  <Style Selector="Grid.narrow Grid.tools">
-    <Setter Property="Grid.Column" Value="0" />
-    <Setter Property="Grid.ColumnSpan" Value="2" />
-    <Setter Property="Grid.Row" Value="1" />
-    <Setter Property="Margin" Value="0,12,0,0" />
-  </Style>
-  <Style Selector="Grid.narrow Button.tab"><Setter Property="Height" Value="39" /></Style>
-  <Style Selector="Border.modes Button.icon, Button.icon.slide">
+  <Style Selector="Button.icon.slide">
     <Setter Property="MinHeight" Value="28" />
     <Setter Property="Height" Value="28" />
     <Setter Property="Width" Value="31" />
-    <Setter Property="CornerRadius" Value="7" />
-  </Style>
-  <Style Selector="Border.modes Button.icon ui|Glyph">
-    <Setter Property="Width" Value="18" /><Setter Property="Height" Value="18" />
-  </Style>
-  <Style Selector="Border.modes Button.icon.selected /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
-  </Style>
-  <Style Selector="Border.modes ui|SelectionMarker">
-    <Setter Property="Background" Value="#29FF793D" />
     <Setter Property="CornerRadius" Value="7" />
   </Style>
   <Style Selector="Window.motion ItemsControl#Shelf.switching">
@@ -51,7 +27,7 @@
     <Setter Property="Width" Value="16" /><Setter Property="Height" Value="16" />
   </Style>
   <Style Selector="Button.chip">
-    <Setter Property="Background" Value="#16FF793D" />
+    <Setter Property="Background" Value="{DynamicResource RespectAccentSoftBrush}" />
     <Setter Property="CornerRadius" Value="9" />
     <Setter Property="MinHeight" Value="29" />
     <Setter Property="Padding" Value="10,4" />

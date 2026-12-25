@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Respect.Avalonia.UI;
 using Rook.Desktop.Sdk;
+using Rook.Desktop.Core.GameWorkspace;
 
 namespace Rook.Desktop.Play;
 
@@ -19,7 +20,7 @@ public partial class PlayView : PresentationView
     private PlayScreenViewModel? _model;
     private PlayScreenViewModel Model => _model!;
     private GameArtwork? _scene;
-    private readonly PlayTitle _title = new();
+    private readonly GameWordmark _title = new();
     private bool _rebuilding;
     private bool _disposed;
     private double _pitch;
@@ -117,9 +118,11 @@ public partial class PlayView : PresentationView
         Strip.Height = tile * 1.32 + 24;
         Strip.Padding = new Thickness(inset - gap, 0);
         HeroBox.Margin = new Thickness(inset, 0, inset, Math.Clamp(h * .056, 16, 95));
-        Facts.ColumnSpacing = Math.Clamp(w * .0135, 12, 30);
+        var factSize = Math.Round(Math.Clamp(w * .0137, 15, 25));
+        Resources["FactSeparatorMargin"] = new Thickness(Math.Round(Math.Clamp(w * .0135, 12, 26)), 0);
+        Resources["FactSize"] = factSize;
         Facts.Margin = new Thickness(0, Math.Clamp(h * .0265, 16, 42), 0, Math.Clamp(h * .038, 21, 62));
-        Facts.SetValue(TextBlock.FontSizeProperty, Math.Clamp(w * .0137, 14, 25));
+        Facts.SetValue(TextBlock.FontSizeProperty, factSize);
         Actions.Spacing = action * .23;
         Launch.Width = action * 3.95;
         Launch.FontSize = action * .34;
@@ -149,7 +152,7 @@ public partial class PlayView : PresentationView
         _rebuilding = false;
         Tabs.Children.Clear();
         Query.IsVisible = CloseSearch.IsVisible = Model.Searching;
-        Tabs.IsVisible = SearchButton.IsVisible = !Model.Searching;
+        Tabs.IsVisible = SearchButton.IsVisible = !Model.Searching && !Model.IsEmpty;
         if (Model.Groups.Count == 0)
         {
             Scene.Children.Clear();
@@ -158,7 +161,7 @@ public partial class PlayView : PresentationView
             Query.Clear();
             return;
         }
-        if (Model.Searching) return;
+        if (Model.Searching || Model.IsEmpty) return;
         foreach (var group in Model.Groups.Where(g => g.Direct))
         {
             var tab = Tab(group.Name, group == Model.Group);
@@ -288,6 +291,7 @@ public partial class PlayView : PresentationView
     public override void FocusSelection()
     {
         if (_disposed || !IsVisible || _model?.Tiles.Length is not > 0) return;
+        if (Model.IsEmpty) { AddGames.Focus(NavigationMethod.Directional); return; }
         Strip.Focus(NavigationMethod.Directional);
         Reveal();
     }
@@ -306,6 +310,7 @@ public partial class PlayView : PresentationView
         else FocusSelection();
     }
 
+    private void AddClick(object? sender, RoutedEventArgs e) => Model.Accept();
     private void SearchClick(object? sender, RoutedEventArgs e) => Search(!Model.Searching);
     private void ExitClick(object? sender, RoutedEventArgs e) => RequestCouch();
     private void LaunchClick(object? sender, RoutedEventArgs e)
@@ -356,11 +361,11 @@ public partial class PlayView : PresentationView
     private void ShowOptions()
     {
         if (!Model.HasOptions) return;
-        var menu = CreateMenu("LAUNCH OPTION", Model.Current);
+        var menu = CreateMenu(Model.Layout?.HomeTitle.ToUpperInvariant() ?? "LAUNCH OPTION", Model.Current);
         foreach (var target in Model.Options)
         {
             var item = DesktopMenu.Item(target.Name, () => Model.Pick(target), GlyphKind.Layers, target == Model.Target);
-            item.Tag = target.Version;
+            item.Tag = GameWorkspaceComposer.Subtitle(Model.Layout, target);
             menu.Items.Add(item);
         }
         OpenMenu(menu, Options);
@@ -374,6 +379,17 @@ public partial class PlayView : PresentationView
         menu.Items.Add(DesktopMenu.Item(game.IsFavorite ? "Remove from favorites" : "Add to favorites",
             () => Model.ToggleFavorite(game.Key), game.IsFavorite ? GlyphKind.StarFilled : GlyphKind.Star));
         menu.Items.Add(DesktopMenu.Item("Show in library", () => Model.ShowLibrary(game.DisplayName), GlyphKind.Library));
+        if (game.Card?.GameId is { Length: > 0 } gameId
+            && TopLevel.GetTopLevel(this) is IGameMenuHost menuHost)
+        {
+            var entries = menuHost.GameMenuEntries(gameId);
+            if (entries.Count > 0)
+            {
+                menu.Items.Add(new Separator());
+                foreach (var entry in entries)
+                    menu.Items.Add(DesktopMenu.Item(entry.Label, entry.Open, entry.Icon));
+            }
+        }
         OpenMenu(menu, tile ?? More, tile is null ? PlacementMode.TopEdgeAlignedLeft : PlacementMode.BottomEdgeAlignedLeft);
     }
 
@@ -396,7 +412,7 @@ public partial class PlayView : PresentationView
             if (Model.Searching) Search(false); else RequestCouch();
             return true;
         }
-        if (Model.Tiles.Length == 0) return false;
+        if (Model.Tiles.Length == 0 || Model.IsEmpty) return false;
         if ((e.KeyModifiers == primary && e.Key == Key.F) || (e.KeyModifiers == KeyModifiers.None && e.PhysicalKey == PhysicalKey.Slash && !Query.IsFocused))
         {
             Search(true);
@@ -436,6 +452,7 @@ public partial class PlayView : PresentationView
     public override void HandlePad(PadKey key)
     {
         if (Model.Tiles.Length == 0 && key is not (PadKey.Couch or PadKey.Back)) return;
+        if (Model.IsEmpty && key is not (PadKey.Couch or PadKey.Back or PadKey.Accept)) return;
         switch (key)
         {
             case PadKey.Left: Move(Model.Index - 1); break;

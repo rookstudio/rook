@@ -8,6 +8,7 @@ using Re.Product;
 using Re.Product.Api;
 using Rook.Desktop.App.Composition;
 using Rook.Desktop.App.Headless.Tests.Support;
+using Rook.Desktop.App.Views;
 using Rook.Desktop.Core.Session;
 
 namespace Rook.Desktop.App.Headless.Tests;
@@ -118,6 +119,59 @@ public sealed class CompositionTests
     }
 
     [AvaloniaFact]
+    public async Task First_frame_includes_local_cards_and_mounts_without_waiting_for_the_registry()
+    {
+        var overview = new TaskCompletionSource<OverviewSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registry = new TaskCompletionSource<ModuleRegistryPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = new ScriptedApplicationApi
+        {
+            GetOverview = (_, ct) => overview.Task.WaitAsync(ct),
+            QueryModuleRegistry = (_, ct) => registry.Task.WaitAsync(ct),
+        };
+        await using var host = await UiTestHost.CreateAsync(api, showWindow: false);
+        var window = new MainWindow();
+        var workspace = window.Content;
+        window.Content = new StartupView();
+        window.ShowStartup(host.Composition.Preferences);
+        var frame = host.Composition.PrepareFirstFrameAsync(default);
+        frame.IsCompleted.Should().BeFalse();
+        overview.SetResult(WorkspaceTestData.Snapshot([WorkspaceTestData.Card("eco:test")],
+            surfaces: [new ModuleSurface("fixture.main", "Fixture", [])]));
+        await frame.WaitAsync(TimeSpan.FromSeconds(3));
+        host.Shell.Library.InstalledGames.Should().ContainSingle().Which.GameId.Should().Be("eco:test");
+        host.Shell.Library.Surfaces.Should().ContainSingle().Which.Id.Should().Be("fixture.main");
+        await host.PumpUntilAsync(() => host.ViewModel.Library.InstalledGames.Count == 1
+            && host.ViewModel.SurfaceScreens.Count == 1);
+        window.OpenWorkspace(host.ViewModel, workspace);
+        await host.PumpAsync();
+        window.LayoutEditor.For(SurfaceSlots.Sidebar).Should().Contain(part => part.Title == "Library");
+        var tile = host.ViewModel.Library.InstalledGames[0];
+        host.Shell.LastLibraryActivation.IsCompleted.Should().BeFalse();
+        registry.SetResult(new ModuleRegistryPage([], null, "gen-1", 0, "epoch-1",
+            "test", "Fixture Registry", WorkspaceTestData.At, WorkspaceTestData.At.AddDays(1),
+            false, null, [], 0));
+        await host.AwaitProjectedAsync(host.Shell.LastLibraryActivation, () => !host.ViewModel.Library.IsLoading);
+        host.ViewModel.Library.InstalledGames.Single().Should().BeSameAs(tile);
+        window.Close();
+    }
+
+    [Fact]
+    public async Task Supervised_startup_rejects_a_different_daemon_before_opening_the_library()
+    {
+        using var temp = new TempDirectory();
+        var status = TestStatus.Running(moduleContractVersion:
+            ModuleContract.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var control = new FakeDaemonControl { GetStatus = _ => Task.FromResult(status) };
+        await using var composition = DesktopComposition.CreateForTests(
+            new ScriptedApplicationApi(), control,
+            new DesktopCompositionOptions { PreferencesPath = temp.File("desktop.json") });
+
+        var start = () => composition.InitializeAsync(default, status.Snapshot!.Pid + 1);
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("*supervised host*");
+        composition.Shell.Should().BeNull();
+    }
+
+    [AvaloniaFact]
     public async Task Shutdown_cancels_pending_startup_initialization_without_ui_context_deadlock()
     {
         using var temp = new TempDirectory();
@@ -156,6 +210,57 @@ public sealed class CompositionTests
             }
             await composition.DisposeAsync();
             cts.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Explicit_profile_scopes_preferences_without_changing_process_paths()
+    {
+        using var temp = new TempDirectory();
+        var expected = Path.Combine(
+            Path.GetFullPath(temp.Path),
+            "config",
+            DaemonEndpointPaths.ProductDirectory,
+            PlatformPaths.PreferencesFileName);
+        var xdgBefore = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        var composition = DesktopComposition.CreateDefault(
+            ["--profile", temp.Path],
+            new DesktopCompositionOptions
+            {
+                BundledLauncherPath = Path.Combine(temp.Path, "missing-rl"),
+                AutoStart = false,
+            });
+
+        await using (composition)
+        {
+            composition.PreferencesPath.Should().Be(expected);
+            composition.PreferencesStore.FilePath.Should().Be(expected);
+            await composition.PreferencesStore.SaveAsync(new());
+            File.Exists(expected).Should().BeTrue();
+            Environment.GetEnvironmentVariable("XDG_CONFIG_HOME").Should().Be(xdgBefore);
+            PlatformPaths.PreferencesFilePath(profileRoot: null)
+                .Should().Be(PlatformPaths.PreferencesFilePath());
+        }
+    }
+
+    [Fact]
+    public async Task Injected_preferences_path_wins_over_explicit_profile()
+    {
+        using var temp = new TempDirectory();
+        var injected = temp.File("custom-desktop.json");
+        var composition = DesktopComposition.CreateDefault(
+            ["--profile", Path.Combine(temp.Path, "profile")],
+            new DesktopCompositionOptions
+            {
+                PreferencesPath = injected,
+                BundledLauncherPath = Path.Combine(temp.Path, "missing-rl"),
+                AutoStart = false,
+            });
+
+        await using (composition)
+        {
+            composition.PreferencesPath.Should().Be(injected);
+            composition.PreferencesStore.FilePath.Should().Be(Path.GetFullPath(injected));
         }
     }
 

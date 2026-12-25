@@ -1066,8 +1066,10 @@ public sealed class LibraryShellTests
         var stamp = LibraryTestData.DefaultStamp;
         var triggerRefreshes = new List<bool>();
         var libraryCalls = 0;
+        var feed = new StateFeed();
         var api = new ScriptedApplicationApi
         {
+            WatchState = (_, _, ct) => feed.Watch(ct),
             GetOverview = (_, ct) =>
             {
                 ct.ThrowIfCancellationRequested();

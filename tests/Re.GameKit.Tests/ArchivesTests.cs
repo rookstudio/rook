@@ -36,7 +36,37 @@ public sealed class ArchivesTests
     }
 
     [Fact]
-    public async Task RejectsSymlinkEntry()
+    public async Task ExtractsEmbeddedTildeNamedEntry()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("tilde.zip");
+        CreateZip(
+            archive,
+            ("Wrapper/resourcepacks/HoxLand Unique Dark/textures/~icons.png",
+                "tilde-icon"u8.ToArray(), 0x1A4));
+        var destination = tree.PathOf("out");
+
+        await Archives.ExtractAsync(archive, destination, stripPrefix: "Wrapper");
+
+        var path = Path.Combine(
+            destination, "resourcepacks", "HoxLand Unique Dark", "textures", "~icons.png");
+        (await File.ReadAllTextAsync(path)).Should().Be("tilde-icon");
+    }
+
+    [Fact]
+    public async Task RefusesHomeRelativeFirstSegmentTildeEntry()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("homerel.zip");
+        CreateZip(archive, ("~/home", "x"u8.ToArray(), 0x1A4));
+
+        var act = () => Archives.ExtractAsync(archive, tree.PathOf("out"));
+        await act.Should().ThrowAsync<PathSafetyException>();
+        File.Exists(tree.PathOf("home")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RefusesSymlinkEntry()
     {
         using var tree = new TempTree();
         var archive = tree.PathOf("link.zip");

@@ -206,19 +206,16 @@ public sealed class SurfaceNavigationHeadlessTests
         window.FindControl<Border>("Rail")!.IsVisible.Should().BeTrue();
         window.FindControl<Border>("AppBar")!.IsVisible.Should().BeTrue();
         window.WindowState.Should().NotBe(WindowState.FullScreen);
-        host.ViewModel.IsCatalogModeAvailable.Should().BeTrue();
-        host.ViewModel.CatalogModeLabel.Should().Be("Manage library");
 
-        host.ViewModel.ToggleCatalogModeCommand.Execute(null);
+        host.ViewModel.NavigateLibraryCommand.Execute(null);
         await host.PumpUntilAsync(() => host.ViewModel.IsLibraryActive);
         host.Shell.CurrentRoute.Should().Be(new LibraryRoute());
         host.ViewModel.IsPlayMode.Should().BeTrue("managing the library does not force exit from Play mode");
         host.ViewModel.IsPlayActive.Should().BeFalse();
         host.PlayModel().Current.Should().BeSameAs(selected);
-        host.ViewModel.CatalogModeLabel.Should().Be("Presentation");
         host.ViewModel.CanGoBack.Should().BeFalse("management preserves the same route without a history entry");
 
-        host.ViewModel.ToggleCatalogModeCommand.Execute(null);
+        host.ViewModel.NavigatePlayCommand.Execute(null);
         await host.PumpUntilAsync(() => host.ViewModel.IsPlayActive);
         host.ViewModel.IsPlayMode.Should().BeTrue();
         host.ViewModel.CanGoBack.Should().BeFalse();

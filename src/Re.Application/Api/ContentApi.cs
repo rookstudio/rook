@@ -279,7 +279,7 @@ public sealed partial class ApplicationApi
         return await _operations.StartAsync(
             OperationIds.ResolveIdempotencyKey(idempotencyKey),
             fingerprint,
-            $"Apply content to {instanceId}",
+            $"Install content · {preflight.DisplayName ?? instanceId}",
             "content.apply",
             async (context, token) =>
             {

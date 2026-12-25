@@ -10,6 +10,7 @@
     <SelfContained>false</SelfContained>
   </PropertyGroup>
   <ItemGroup>
+    <AvaloniaResource Include="Assets/RookDawn.jpg" />
     <InternalsVisibleTo Include="Rook.Desktop.App.Headless.Tests" />
     <Using Include="Rook.Desktop.Core.Common" />
     <Using Include="Rook.Desktop.Sdk" />
@@ -34,4 +35,6 @@
   </ItemGroup>
   <Import Project="$(RookModulesRoot)\src\DesktopCompanions.targets"
           Condition="Exists('$(RookModulesRoot)\src\DesktopCompanions.targets')" />
+  <Import Project="$(RookGamesRoot)\src\DesktopCompanions.targets"
+          Condition="Exists('$(RookGamesRoot)\src\DesktopCompanions.targets')" />
 </Project>

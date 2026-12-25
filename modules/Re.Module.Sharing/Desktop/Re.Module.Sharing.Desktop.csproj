@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ModuleProject>true</ModuleProject>
+    <AssemblyName>Re.Module.Sharing.Desktop</AssemblyName>
+    <RootNamespace>Re.Module.Sharing.Desktop</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Re.Sharing.Tests" />
+    <InternalsVisibleTo Include="Rook.Desktop.App.Headless.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../../../apps/desktop/Rook.Desktop.Sdk/Rook.Desktop.Sdk.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../../../apps/desktop/Respect.Avalonia.UI/Respect.Avalonia.UI.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+  </ItemGroup>
+</Project>

@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using FluentAssertions;
+using Respect.Avalonia.UI;
 using Re.Module.Sdk;
 using Re.Product;
 using Re.Product.Api;
@@ -141,6 +142,7 @@ public sealed class LibraryDiscoverHeadlessTests
     private static async Task<UiTestHost> OpenDiscoverAsync(ScriptedApplicationApi api)
     {
         var host = await UiTestHost.CreateAsync(api);
+        await host.EnableDetailedReviewAsync();
         host.ViewModel.NavigateDiscoverCommand.Execute(null);
         await host.AwaitProjectedAsync(
             host.Shell.LastDiscoverActivation,
@@ -254,6 +256,27 @@ public sealed class LibraryDiscoverHeadlessTests
     }
 
     [AvaloniaFact]
+    public async Task Empty_play_opens_discovery_on_accept_and_store_offers_never_become_games()
+    {
+        var api = new ScriptedApplicationApi();
+        var store = GameOffer("sample-store", "Sample store") with { Kind = "extension", Group = "stores" };
+        ConfigureLibrary(api, [], [store]);
+        await using var host = await OpenLibraryAsync(api);
+        var window = host.Window!;
+        host.ViewModel.NavigatePlayCommand.Execute(null);
+        await host.PumpUntilAsync(() => host.ViewModel.IsPlayActive && host.PlayModel().IsEmpty);
+        window.PresentationPage.FindControl<ListBox>("Strip")!.IsEffectivelyVisible.Should().BeFalse();
+        window.PresentationPage.FindControl<Button>("AddGames")!.IsEffectivelyVisible.Should().BeTrue();
+        window.HandlePad(PadKey.Accept);
+        await host.PumpUntilAsync(() => host.ViewModel.IsDiscoverActive && host.ViewModel.Discover.Stores.Count == 1);
+        host.ViewModel.Discover.AvailableGames.Should().BeEmpty();
+        host.ViewModel.ConsentDialog.Should().BeNull();
+        host.ViewModel.Discover.Stores.Single().Command.Execute(null);
+        await host.PumpUntilAsync(() => host.ViewModel.ConsentDialog is not null);
+        host.ViewModel.ConsentDialog!.Title.Should().Be("Install Sample store");
+    }
+
+    [AvaloniaFact]
     public async Task Play_shows_connection_independently_of_the_last_input_and_restores_hints_on_pad_input()
     {
         var api = new ScriptedApplicationApi();
@@ -316,7 +339,8 @@ public sealed class LibraryDiscoverHeadlessTests
         play.Current!.DisplayName.Should().Be("Crossing");
         play.Search("Delta");
         play.Current!.DisplayName.Should().Be("Delta");
-        play.Primary.Should().Be("Open game");
+        play.Primary.Should().Be("Play");
+        play.CanAccept.Should().BeFalse();
         play.Target.Should().BeNull();
         play.Search("not in the catalog");
         play.HasGame.Should().BeFalse();
@@ -354,6 +378,35 @@ public sealed class LibraryDiscoverHeadlessTests
     }
 
     [AvaloniaFact]
+    public async Task Play_installed_opens_instance_creation_for_a_managed_game_without_instances()
+    {
+        const string id = "eco:test";
+        var api = new ScriptedApplicationApi();
+        var card = UiTestHost.ConfigureWorkspace(api, id) with
+        {
+            InstallState = LauncherGameInstallState.NotInstalled,
+            Capabilities = new GameCapabilities
+            {
+                ManagesInstall = true,
+                ContributesInstances = true,
+                Workspace = new GameWorkspaceLayout("Instances", GameTargetKind.Instance),
+            },
+        };
+        ConfigureLibrary(api, [card], []);
+        api.GetGame = (_, _) => Task.FromResult(card);
+        api.QueryTargets = (_, _) => Task.FromResult(WorkspaceTestData.Page<GameTarget>([
+            WorkspaceTestData.Target(id, "install", active: true, kind: GameTargetKind.Global) with { Installed = false },
+        ], null, Stamp));
+        api.QueryContentProfiles = (_, _) => Task.FromResult(WorkspaceTestData.Page<ContentProfile>([], null, Stamp));
+        await using var host = await OpenLibraryAsync(api);
+        host.ViewModel.NavigatePlayCommand.Execute(null);
+        await host.PumpUntilAsync(() => host.PlayModel().Primary == "Add instance");
+        host.Window!.HandlePad(PadKey.Accept);
+        await host.PumpUntilAsync(() => host.Window!.GetVisualDescendants()
+            .OfType<AddTargetView>().Any(view => view.IsEffectivelyVisible));
+    }
+
+    [AvaloniaFact]
     public async Task Play_couch_mode_keeps_game_details_full_bleed_and_restores_the_shell_on_back()
     {
         var api = new ScriptedApplicationApi();
@@ -387,6 +440,35 @@ public sealed class LibraryDiscoverHeadlessTests
     }
 
     [AvaloniaFact]
+    public async Task Play_uses_the_providers_subtitle_and_omits_profiles_without_a_launch_route()
+    {
+        var api = new ScriptedApplicationApi();
+        const string id = "eco:test";
+        var card = UiTestHost.ConfigureWorkspace(api, id) with
+        {
+            Capabilities = new GameCapabilities
+            {
+                CanLaunch = true,
+                Workspace = new GameWorkspaceLayout("Presets", GameTargetKind.Profile) { SubtitleKeys = ["channel"] },
+            },
+        };
+        ConfigureLibrary(api, [card], []);
+        api.QueryTargets = (_, _) => Task.FromResult(WorkspaceTestData.Page<GameTarget>([
+            WorkspaceTestData.Target(id, "stored", kind: GameTargetKind.Profile),
+            WorkspaceTestData.Target(id, "current", active: true, kind: GameTargetKind.Profile) with
+            {
+                Facts = new Dictionary<string, string> { ["launch.kind"] = "test:profile", ["channel"] = "Stable" },
+            }], null, Stamp));
+        await using var host = await OpenLibraryAsync(api);
+        host.ViewModel.NavigatePlayCommand.Execute(null);
+        await host.PumpUntilAsync(() => host.PlayModel().Target is not null);
+        var play = host.PlayModel();
+        play.Target!.Id.Should().Be("current");
+        play.OptionDetail.Should().Be("Stable");
+        play.HasOptions.Should().BeFalse();
+    }
+
+    [AvaloniaFact]
     public async Task Play_target_choice_reaches_preview_and_controller_requires_explicit_consent()
     {
         var api = new ScriptedApplicationApi();
@@ -395,12 +477,18 @@ public sealed class LibraryDiscoverHeadlessTests
             [WorkspaceTestData.Target("eco:test", "one", active: true, version: "1.21.4") with { Name = "North" },
              WorkspaceTestData.Target("eco:test", "two", version: "") with { Name = "With friends" }], null, Stamp));
         LaunchCommand? preview = null;
+        var ordinary = WorkspaceTestData.LaunchPlan();
+        var plan = ordinary with
+        {
+            Effects = [.. ordinary.Effects, new Effect(EffectKind.Process, "game:eco:test/target:main")],
+        };
         api.PreviewLaunch = (command, _) =>
         {
             preview = command;
-            return Task.FromResult(WorkspaceTestData.LaunchPlan());
+            return Task.FromResult(plan);
         };
         await using var host = await OpenLibraryAsync(api);
+        await host.EnableDetailedReviewAsync();
         var window = (MainWindow)host.Window!;
         host.ViewModel.NavigatePlayCommand.Execute(null);
         await host.PumpUntilAsync(() => host.PlayModel().HasOptions);
@@ -424,6 +512,9 @@ public sealed class LibraryDiscoverHeadlessTests
         await host.PumpUntilAsync(() => host.ViewModel.ConsentDialog?.NeedsConsent == true);
         preview!.TargetId.Should().Be("two");
         var dialog = host.ViewModel.ConsentDialog!;
+        dialog.PlanId.Should().Be(plan.PlanId);
+        dialog.PlanHash.Should().Be(plan.PlanHash);
+        dialog.Effects.Should().HaveCount(3);
         dialog.CanApply.Should().BeFalse();
         await host.PumpAsync();
         window.HandlePad(PadKey.Down);
@@ -778,10 +869,20 @@ public sealed class LibraryDiscoverHeadlessTests
         api.GetOverview = async (query, ct) =>
         {
             if (Volatile.Read(ref blockOverview) != 0)
+            {
                 await refreshGate.Task.WaitAsync(ct).ConfigureAwait(false);
+                return WorkspaceTestData.SnapshotAt([WorkspaceTestData.Card("eco:rimworld", displayName: "RimWorld")
+                    with { SelectedAccountId = "second", InstallState = LauncherGameInstallState.UpdatePending }], Stamp);
+            }
             return await baseGetOverview(query, ct).ConfigureAwait(false);
         };
         await using var host = await OpenLibraryAsync(api);
+        var link = host.Window!.GetVisualDescendants().OfType<NavigationItem>().Single(item => item.Tag as string == "library");
+        var shelf = FindLibraryView(host).FindControl<ItemsControl>("Shelf")!;
+        var before = shelf.TranslatePoint(default, host.Window!);
+        var cover = shelf.GetVisualDescendants().OfType<GameArtwork>().First();
+        var detached = false;
+        cover.DetachedFromVisualTree += (_, _) => detached = true;
 
         host.ViewModel.Library.IsInitialLoading.Should().BeFalse();
         host.ViewModel.Library.IsRefreshing.Should().BeFalse();
@@ -792,19 +893,20 @@ public sealed class LibraryDiscoverHeadlessTests
         host.ViewModel.Library.IsLoading.Should().BeTrue();
         host.ViewModel.Library.IsInitialLoading.Should().BeFalse(
             "an in-place refresh must not show the initial loading message");
-        var libraryView = FindLibraryView(host);
-        libraryView.GetVisualDescendants().OfType<TextBlock>()
-            .Single(block => string.Equals(block.Text, "Loading library...", StringComparison.Ordinal))
-            .IsVisible.Should().BeFalse();
-        libraryView.GetVisualDescendants().OfType<TextBlock>()
-            .Single(block => string.Equals(block.Text, "Refreshing library...", StringComparison.Ordinal))
-            .IsVisible.Should().BeTrue();
+        link.IsBusy.Should().BeTrue();
+        shelf.TranslatePoint(default, host.Window!).Should().Be(before, "refresh must not displace the games");
 
         refreshGate.TrySetResult();
         await refresh.WaitAsync(TimeSpan.FromSeconds(8));
         await host.PumpUntilAsync(() =>
             !host.ViewModel.Library.IsRefreshing && !host.ViewModel.Library.IsLoading);
         host.ViewModel.Library.IsInitialLoading.Should().BeFalse();
+        link.IsBusy.Should().BeFalse();
+        var updated = host.ViewModel.Library.InstalledGames.Single();
+        updated.Card!.SelectedAccountId.Should().Be("second");
+        updated.Status.Should().Be("Update pending");
+        detached.Should().BeFalse("the existing artwork and its card shadow must stay mounted through refresh");
+        cover.DataContext.Should().BeSameAs(updated);
     }
 
     [AvaloniaFact]
@@ -826,7 +928,7 @@ public sealed class LibraryDiscoverHeadlessTests
 
         var dialog = host.ViewModel.ConsentDialog!;
         dialog.Title.Should().Be("Install Hytale");
-        dialog.Description.Should().Contain("signed module install plan");
+        dialog.Description.Should().Contain("signed module");
         host.ViewModel.HasConsentDialog.Should().BeTrue();
         await dialog.PlanningTask.WaitAsync(TimeSpan.FromSeconds(8));
         await host.PumpAsync();
@@ -891,5 +993,144 @@ public sealed class LibraryDiscoverHeadlessTests
         library.ToggleDensity();
         await host.PumpAsync();
         Card(0).Bounds.Width.Should().BeLessThan(grid.Width);
+    }
+
+    [Fact]
+    public void Source_labels_format_known_tokens_and_respect_cased_names()
+    {
+        Presentation.SourceLabel(null).Should().BeNull();
+        Presentation.SourceLabel("   ").Should().BeNull();
+        Presentation.SourceLabel("local").Should().Be("On this PC");
+        Presentation.SourceLabel(" local ").Should().Be("On this PC");
+        Presentation.SourceLabel("module").Should().Be("Rook");
+        Presentation.SourceLabel("steam").Should().Be("Steam");
+        Presentation.SourceLabel("store").Should().Be("Store");
+        Presentation.SourceLabel("epic").Should().Be("Epic");
+        Presentation.SourceLabel("Steam").Should().Be("Steam");
+        Presentation.SourceLabel("GOG").Should().Be("GOG");
+        Presentation.SourceLabel("Local").Should().Be("Local");
+        Presentation.SourceLabel("MODULE").Should().Be("MODULE");
+        Presentation.SourceLabel("Epic Games").Should().Be("Epic Games");
+    }
+
+    [AvaloniaFact]
+    public async Task Library_source_display_labels_keep_raw_filters_and_instance_names()
+    {
+        var api = new ScriptedApplicationApi();
+        var instance = new LauncherInstanceView(
+            "instance-1",
+            "My Steam Profile",
+            "eco:instance",
+            null,
+            Selected: true,
+            Installed: true,
+            PendingInstall: false,
+            AccountId: null);
+        ConfigureLibrary(api, [
+            WorkspaceTestData.Card("eco:gog", "GOG Game") with { Source = "GOG" },
+            WorkspaceTestData.Card("eco:local", "Local Game") with { Source = "local" },
+            WorkspaceTestData.Card("eco:module", "Module Game") with { Source = "module" },
+            WorkspaceTestData.Card("eco:steam", "Steam Game") with { OwningStore = "steam" },
+            WorkspaceTestData.Card("eco:instance", "Instance Game", instances: [instance])
+                with { Source = "local" },
+            WorkspaceTestData.Card("eco:broken", "Broken Local Game", ready: false,
+                installState: LauncherGameInstallState.FilesCorrupt) with { Source = "local" },
+            WorkspaceTestData.Card("eco:plain", "Unnamed Source"),
+        ], []);
+        api.QueryTargets = (_, _) => Task.FromResult(
+            WorkspaceTestData.Page<GameTarget>([], null, Stamp));
+        await using var host = await OpenLibraryAsync(api);
+        var library = host.ViewModel.Library;
+
+        var rows = library.InstalledGames.ToDictionary(row => row.DisplayName);
+        rows["Local Game"].Source.Should().Be("local");
+        rows["Local Game"].Detail.Should().Be("On this PC");
+        rows["Local Game"].Caption.Should().Be("On this PC");
+        rows["Module Game"].Source.Should().Be("module");
+        rows["Module Game"].Detail.Should().Be("Rook");
+        rows["Steam Game"].Source.Should().Be("steam");
+        rows["Steam Game"].Detail.Should().Be("Steam");
+        rows["GOG Game"].Source.Should().Be("GOG");
+        rows["GOG Game"].Detail.Should().Be("GOG");
+        rows["Instance Game"].Source.Should().Be("local");
+        rows["Instance Game"].Detail.Should().Be("My Steam Profile");
+        rows["Broken Local Game"].Detail.Should().Be("On this PC");
+        rows["Broken Local Game"].Caption.Should().Be("Repair needed");
+        rows["Unnamed Source"].Source.Should().BeNull();
+        rows["Unnamed Source"].Detail.Should().Be("Ready");
+
+        library.Sources.Should().BeEquivalentTo("GOG", "local", "module", "steam");
+        library.SetSource("local");
+        library.SourceFilter.Should().Be("local");
+        library.FilterLabel.Should().Be("Source: On this PC");
+        library.InstalledGames.Select(row => row.DisplayName).Should().BeEquivalentTo(
+            "Local Game", "Instance Game", "Broken Local Game");
+        library.SetFilter("ready");
+        library.FilterLabel.Should().Be("On this PC  ·  Ready");
+        library.InstalledGames.Select(row => row.DisplayName).Should().BeEquivalentTo(
+            "Local Game", "Instance Game");
+        library.SetFilter("all");
+        library.ClearRefinements();
+        library.SetSource("GOG");
+        library.FilterLabel.Should().Be("Source: GOG");
+        library.InstalledGames.Select(row => row.DisplayName).Should().Equal("GOG Game");
+        library.SetSource("gog");
+        library.FilterLabel.Should().Be("Source: Gog");
+        library.InstalledGames.Select(row => row.DisplayName).Should().Equal("GOG Game");
+        library.ClearRefinements();
+
+        // Filter menu shows readable choices while the raw id stays the filter key.
+        var window = host.Window!;
+        var view = FindLibraryView(host);
+        var filters = view.GetVisualDescendants().OfType<Button>().Single(button =>
+            ToolTip.GetTip(button) as string == "Source and status");
+        library.SetSource("local");
+        await host.PumpAsync();
+        ContextMenu? opened = null;
+        using var listener = ContextMenu.OpenedEvent.AddClassHandler<ContextMenu>(
+            (menu, _) => opened = menu);
+        var center = filters.TranslatePoint(
+            new Point(filters.Bounds.Width / 2, filters.Bounds.Height / 2), window)!.Value;
+        window.MouseMove(center);
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
+        await host.PumpUntilAsync(() => opened?.IsOpen == true);
+        var group = opened!.Items.OfType<MenuItem>()
+            .Single(item => item.Items.OfType<MenuItem>().Any());
+        group.Header.Should().Be("On this PC");
+        var labels = group.Items.OfType<MenuItem>()
+            .Select(item => item.Header as string)
+            .OfType<string>()
+            .ToArray();
+        labels.Should().Contain(["All sources", "On this PC", "Rook", "Steam", "GOG"]);
+        var steamItem = group.Items.OfType<MenuItem>()
+            .Single(item => item.Header as string == "Steam");
+        steamItem.Command!.Execute(null);
+        opened.Close();
+        await host.PumpAsync();
+        library.SourceFilter.Should().Be("steam");
+        library.FilterLabel.Should().Be("Source: Steam");
+        library.ClearRefinements();
+
+        // Play hero uses the same labels while keeping raw source values for state and routing.
+        host.ViewModel.NavigatePlayCommand.Execute(null);
+        await host.PumpUntilAsync(() => host.ViewModel.IsPlayActive && host.PlayModel().HasGame);
+        var play = host.PlayModel();
+        await PlaySourceShowsAsync("Local Game", "On this PC", "local");
+        await PlaySourceShowsAsync("Module Game", "Rook", "module");
+        await PlaySourceShowsAsync("Steam Game", "Steam", "steam");
+        await PlaySourceShowsAsync("GOG Game", "GOG", "GOG");
+        await PlaySourceShowsAsync("Instance Game", "On this PC", "local");
+        await PlaySourceShowsAsync("Unnamed Source", "Ready", null);
+
+        async Task PlaySourceShowsAsync(string name, string label, string? raw)
+        {
+            play.Search(name);
+            await host.PumpAsync();
+            play.Current!.DisplayName.Should().Be(name);
+            play.Current.Source.Should().Be(raw);
+            play.Source.Should().Be(label);
+            RenderedTexts(window.PresentationPage).Should().Contain(label);
+        }
     }
 }

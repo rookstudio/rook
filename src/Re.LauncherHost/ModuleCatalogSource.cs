@@ -53,7 +53,7 @@ internal sealed class GenerationModuleCatalogSource : IModuleCatalogSource
                 .ToDictionary(item => item.ModuleId, StringComparer.Ordinal)
             : null;
         var modules = observation.Inventory.Modules
-            .Select(module => ToInfo(module, health))
+            .Select(module => ToInfo(module, health) with { Maintenance = observation.Controls.GetValueOrDefault(module.Id) })
             .ToArray();
         var duplicateIds = observation.DuplicateIds.ToHashSet(StringComparer.Ordinal);
         var duplicateSurfaces = modules
@@ -133,11 +133,20 @@ internal sealed class GenerationModuleCatalogSource : IModuleCatalogSource
         var registry = load.Registry;
         var installed = InstalledVersions();
         var allOffers = registry.Document.Modules ?? [];
-        var compatibleOffers = allOffers
-            .Where(entry => ModulePlatforms.Supports(entry.Platforms))
-            .ToArray();
-        var offers = compatibleOffers
-            .Select(entry => ToOffer(registry, entry, installed))
+        var offers = ModuleRegistry.CatalogReleases(allOffers, out var hiddenForPlatform)
+            .Select(group =>
+            {
+                var releases = group.ToArray();
+                var approved = _deployment.OfficialAddons?.FindEntry(releases[0].Id);
+                bool Eligible(ModuleRegistryEntry release) => registry.IsSigned(release)
+                    && (approved is null || approved.Version == release.Version);
+                var entry = releases.FirstOrDefault(Eligible) ?? releases[0];
+                return ToOffer(registry, entry, installed) with
+                {
+                    Versions = releases.Where(Eligible)
+                        .Select(release => release.Version).Distinct(StringComparer.Ordinal).ToArray(),
+                };
+            })
             .OrderBy(offer => offer.Kind == ModuleKinds.Game ? 0 : 1)
             .ThenBy(offer => offer.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(offer => offer.Id, StringComparer.Ordinal)
@@ -158,8 +167,12 @@ internal sealed class GenerationModuleCatalogSource : IModuleCatalogSource
             load.Warning is null ? null : ApiRedaction.RedactText(load.Warning),
             offers,
             sources,
-            allOffers.Count - compatibleOffers.Length);
+            hiddenForPlatform);
     }
+
+    // A generation can still receive its first read while the next one is being
+    // prepared. Pin the old inventory before touching disk, not on every startup.
+    internal void CaptureInventory() => Inventory();
 
     private InventoryObservation Inventory()
     {
@@ -181,15 +194,28 @@ internal sealed class GenerationModuleCatalogSource : IModuleCatalogSource
                     .Select(group => group.Key)
                     .OrderBy(id => id, StringComparer.Ordinal)
                     .ToArray();
-                existing = new InventoryObservation(
-                    ModuleInventoryProjection.Build(
-                        _paths,
-                        _deployment,
-                        _modules,
-                        _catalog,
-                        _revocations,
-                        _revocationError),
-                    duplicateIds);
+                var snapshot = ModuleInventoryProjection.Build(
+                    _paths, _deployment, _modules, _catalog, _revocations, _revocationError);
+                var packages = new ModulePackageState(_deployment, audits);
+                var management = new ModuleManagementOperations(_deployment, _services);
+                var controls = new Dictionary<string, ModuleMaintenance>(StringComparer.Ordinal);
+                var rows = snapshot.Modules.ToDictionary(row => row.Id, StringComparer.Ordinal);
+                foreach (var (id, entry) in packages.Managed)
+                {
+                    var active = rows.ContainsKey(id);
+                    var backup = management.Retained(id);
+                    controls[id] = packages.Describe(id, active, backup?.Version != entry.Version ? backup?.Version : null);
+                    // Inactive packages can be managed, never used to publish game or desktop contributions.
+                    if (!active)
+                        rows.Add(id, new ModuleInventoryModule(id, entry.Version, entry.Entry, entry.Assembly,
+                            entry.Directory, entry.Kind, entry.Distribution, entry.Execution, snapshot.Root,
+                            "user", entry.Verification == ModuleVerification.Signed,
+                            entry.Verification.ToString().ToLowerInvariant(), entry.Permissions, entry.Settings, [], []));
+                }
+                existing = new InventoryObservation(snapshot with
+                {
+                    Modules = rows.Values.OrderBy(row => row.Id, StringComparer.Ordinal).ToArray(),
+                }, duplicateIds, controls);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException
                 and not OperationCanceledException)
@@ -350,5 +376,6 @@ internal sealed class GenerationModuleCatalogSource : IModuleCatalogSource
 
     private sealed record InventoryObservation(
         ModuleInventorySnapshot Inventory,
-        IReadOnlyList<string> DuplicateIds);
+        IReadOnlyList<string> DuplicateIds,
+        IReadOnlyDictionary<string, ModuleMaintenance> Controls);
 }

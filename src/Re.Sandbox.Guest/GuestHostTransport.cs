@@ -49,6 +49,29 @@ public static class GuestHostReplyCodec
     public static string Serialize(GuestHostCallReply reply)
     {
         ArgumentNullException.ThrowIfNull(reply);
+        return SerializeCore(reply, MaxReplyBytes, throwOnOversize: true)!;
+    }
+
+    /// <summary>Attempts to serialize a reply envelope within the normal bounded reply size.
+    /// Invalid reply shapes still throw; only an oversized envelope returns false.</summary>
+    public static bool TrySerialize(GuestHostCallReply reply, out string json)
+    {
+        ArgumentNullException.ThrowIfNull(reply);
+        var serialized = SerializeCore(reply, MaxReplyBytes, throwOnOversize: false);
+        if (serialized is null)
+        {
+            json = string.Empty;
+            return false;
+        }
+        json = serialized;
+        return true;
+    }
+
+    private static string? SerializeCore(
+        GuestHostCallReply reply,
+        int maxReplyBytes,
+        bool throwOnOversize)
+    {
         object envelope;
         if (reply.Ok)
         {
@@ -67,8 +90,12 @@ public static class GuestHostReplyCodec
         }
 
         var json = JsonSerializer.Serialize(envelope, GuestJson.Options);
-        if (!GuestJson.TryGetUtf8ByteCount(json, out var bytes) || bytes > MaxReplyBytes)
-            throw new ArgumentException("The reply envelope exceeds the bounded size.", nameof(reply));
+        if (!GuestJson.TryGetUtf8ByteCount(json, out var bytes) || bytes > maxReplyBytes)
+        {
+            if (throwOnOversize)
+                throw new ArgumentException("The reply envelope exceeds the bounded size.", nameof(reply));
+            return null;
+        }
         return json;
     }
 

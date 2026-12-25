@@ -1,17 +1,22 @@
+using Re.Abi;
 using Re.Host;
+using Re.Platform.Local;
 
 namespace Re.LauncherHost;
 
 /// <summary>Composition options for the launcher host. The executable supplies its platform
 /// plugin set through <see cref="ConfigurePlatformPlugins"/> because those command declarations
 /// still live in the CLI adapter until Slice S2/S3 moves them; everything else (paths, store,
-/// workflows, module loading, surface, read models and daemon generations) is host-owned. Passive
-/// reads need no callback; active and daemon compositions require one and fail fast without it.</summary>
+/// module loading, catalog publication, command surface and daemon generations) is host-owned. Stored
+/// reads need no callback; a live daemon probe uses the CLI's typed client without a plugin host.</summary>
 internal sealed record LauncherHostOptions
 {
     internal static LauncherHostOptions Default { get; } = new();
 
     internal Action<LauncherComposition>? ConfigurePlatformPlugins { get; init; }
+
+    internal Func<ProductPaths, IExecutionContext, CancellationToken, Task<ProductCommandResult>>?
+        ReadDaemonStatus { get; init; }
 
     /// <summary>The daemon process entry callback supplied by the executable composition. The host
     /// owns bootstrap, recovery startup lease, generation preparation and the shared operation

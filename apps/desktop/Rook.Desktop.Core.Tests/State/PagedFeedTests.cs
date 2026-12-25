@@ -52,7 +52,7 @@ public sealed class PagedFeedTests
     }
 
     [Fact]
-    public async Task Matching_domain_event_clears_items_and_reloads_first_page()
+    public async Task Matching_domain_event_reloads_first_page()
     {
         var api = new ScriptedApplicationApi();
         var stateFeed = new StateFeed();
@@ -99,6 +99,39 @@ public sealed class PagedFeedTests
         feed.Stamp.Should().Be(new StateStamp("gen-1", 1, "epoch-1"));
         feed.NextCursor.Should().BeNull();
         calls.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Resync_keeps_rows_only_within_the_same_epoch(bool sameEpoch)
+    {
+        await using var rig = await StateRig.CreateAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<Page<string>> Load(PageRequest request, CancellationToken ct)
+        {
+            var stamp = rig.State.CurrentStamp!.Value;
+            if (stamp.Revision != 0) await release.Task.WaitAsync(ct);
+            return new Page<string>([stamp.Revision == 0 ? "old" : "new"], null,
+                stamp.CatalogGeneration, stamp.Revision, stamp.DaemonEpoch);
+        }
+        await using var feed = new PagedFeed<string>(Load, pageSize: 10, state: rig.State,
+            descriptor: new QueryDescriptor(new QueryKey("targets", "list"), ["targets"]));
+        await feed.LoadFirstAsync();
+        await rig.EmitAndWaitAsync(Stamps.Resync(1,
+            sameEpoch ? StateResyncReasons.ExternalWrite : StateResyncReasons.EpochChanged,
+            epoch: sameEpoch ? "epoch-1" : "epoch-2"));
+        await AsyncWait.UntilAsync(() => feed.IsLoading);
+        if (sameEpoch)
+        {
+            Items(feed).Should().Equal("old");
+            feed.IsSnapshotStale.Should().BeTrue();
+        }
+        else Items(feed).Should().BeEmpty();
+        release.SetResult();
+        await AsyncWait.UntilAsync(() => !feed.IsLoading);
+        Items(feed).Should().Equal("new");
+        feed.IsSnapshotStale.Should().BeFalse();
     }
 
     [Fact]
@@ -202,6 +235,39 @@ public sealed class PagedFeedTests
         feed.Stamp.Should().Be(new StateStamp("gen-1", 1, "epoch-1"));
         observedTags.Should().NotContain("discarded-tag");
         observedTags.Should().Contain("fresh-tag");
+    }
+
+    [Fact]
+    public async Task Invalidation_retires_the_page_before_inline_cancellation_observers_run()
+    {
+        var pending = new TaskCompletionSource<Page<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requestToken = CancellationToken.None;
+        var calls = 0;
+        Task<Page<string>> Load(PageRequest request, CancellationToken ct)
+        {
+            if (++calls == 2)
+            {
+                requestToken = ct;
+                return pending.Task;
+            }
+            var title = calls == 1 ? "old" : "new";
+            return Task.FromResult(new Page<string>([title], null, "gen-1", 0, "epoch-1"));
+        }
+
+        await using var feed = new PagedFeed<string>(Load, pageSize: 5);
+        await feed.LoadFirstAsync();
+        var refresh = feed.LoadFirstAsync();
+        IReadOnlyList<string>? visibleAtCancel = null;
+        using var listener = requestToken.Register(() =>
+        {
+            visibleAtCancel = feed.Items;
+            pending.TrySetCanceled(requestToken);
+        });
+
+        feed.Invalidate();
+        await refresh.TimeoutAsync();
+        visibleAtCancel.Should().NotBeNull().And.BeEmpty();
+        Items(feed).Should().Equal("new");
     }
 
     [Fact]

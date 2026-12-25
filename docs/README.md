@@ -1,6 +1,6 @@
-# Rook documentation
-
 Status: current · Owner: rook · Read next: ../STATUS.md
+
+# Rook documentation
 
 One map. Pick one route and stop when the task is clear.
 
@@ -9,12 +9,12 @@ One map. Pick one route and stop when the task is clear.
 | I want to... | Read first | Then |
 |---|---|---|
 | Evaluate Rook | [`../STATUS.md`](../STATUS.md), [`vision.md`](vision.md) | [`support-matrix.md`](support-matrix.md), [`install.md`](install.md) |
-| Install and use the CLI | [`install.md`](install.md), [`cli.md`](cli.md) | [`accounts.md`](accounts.md), [`sharing.md`](sharing.md), [`netplay.md`](netplay.md) |
+| Install Nightly or use the CLI | [Linux Nightly](install.md#rook-nightly), [CLI installation](install.md), [CLI guide](cli.md) | [`accounts.md`](accounts.md), [`sharing.md`](sharing.md), [`netplay.md`](netplay.md) |
 | Understand identity and accounts | [`identity.md`](identity.md) | [`accounts.md`](accounts.md), [`adr/0001-local-first-identity.md`](adr/0001-local-first-identity.md) |
 | Add a game module | [`../../rook-games/docs/adding-a-game.md`](../../rook-games/docs/adding-a-game.md) | [`game-module.md`](game-module.md), [`module-sdk.md`](module-sdk.md) |
 | Add a module or provider | [`../../rook-devkit/docs/ONBOARDING.md`](../../rook-devkit/docs/ONBOARDING.md) | [`module-sdk.md`](module-sdk.md), [`../../rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md) |
 | Add a module GUI surface | [`module-surfaces.md`](module-surfaces.md) | [`module-sdk.md`](module-sdk.md), [ADR 0011](adr/0011-module-surfaces.md) |
-| Build a native view or share controls | [Desktop modules roadmap](desktop-modules-roadmap.md) | [Bundled views](adr/0012-bundled-desktop-views.md), [Session trust](adr/0013-desktop-session-trust.md), [GUI contract](gui-contract.md) |
+| Build a native view or share controls | [Desktop UX checklist](desktop-modules-roadmap.md#desktop-ux-checklist), [DevKit component guide](../../rook-devkit/skills/rook-module-design/references/desktop-reuse.md) | [Bundled views](adr/0012-bundled-desktop-views.md), [Session trust](adr/0013-desktop-session-trust.md), [GUI contract](gui-contract.md), [Module surfaces](module-surfaces.md) |
 | Work on the platform | [`architecture.md`](architecture.md), [`app-invariants.md`](app-invariants.md) | [`../workspace/README.md`](../workspace/README.md) |
 | Review the module sandbox and guest protocol | [`module-sandbox.md`](module-sandbox.md), [terms](../CONTEXT.md) | [`sandbox-protocol.md`](sandbox-protocol.md), [`sandbox-platforms.md`](sandbox-platforms.md), [ADR index](adr/README.md) |
 | Follow module sandbox implementation | [Implementation roadmap](sandbox-roadmap.md) | [Module isolation](module-sandbox.md), [performance targets](sandbox-performance.md) |
@@ -44,7 +44,7 @@ Open by section, not end to end:
 
 - SDK: [`module-sdk.md`](module-sdk.md) · Game tutorial: [`game-module.md`](game-module.md)
 - Game artwork/title ownership: [ADR 0010](adr/0010-game-branding.md)
-- Module GUI surfaces/shared catalog: [`module-surfaces.md`](module-surfaces.md) · GUI: [`gui-contract.md`](gui-contract.md)
+- Module GUI surfaces/forms/slots and shared catalog: [`module-surfaces.md`](module-surfaces.md) · GUI: [`gui-contract.md`](gui-contract.md)
 - Product ADR index: [`adr/README.md`](adr/README.md)
 - Analyzers: [`module-analyzers.md`](module-analyzers.md) · Manifest schema: [`module-schema.md`](module-schema.md)
 - Compatibility: [`COMPATIBILITY.md`](COMPATIBILITY.md), matrix owner [`compatibility-matrix.md`](compatibility-matrix.md)

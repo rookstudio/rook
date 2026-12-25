@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Windows.Input;
 using Re.Product.Api;
+using Respect.Avalonia.UI;
+using Rook.Desktop.Core.Library;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Modules;
 
@@ -65,10 +67,21 @@ public sealed class ModuleInstalledItemViewModel
     /// <summary>Creates an installed module projection from its Core row.</summary>
     public ModuleInstalledItemViewModel(
         ModuleInstalledRow row,
-        Action<string> selectModule)
+        Action<string> selectModule,
+        ModuleCatalog? catalog)
     {
         ArgumentNullException.ThrowIfNull(row);
         ArgumentNullException.ThrowIfNull(selectModule);
+        var offer = catalog?.Find(row.Id);
+        DisplayName = offer?.DisplayName is { Length: > 0 } name ? name
+            : row.Games.Count == 1 && row.Kind == "game" ? row.Games[0].Name : row.Id;
+        Icon = ModuleRegistryOfferViewModel.Glyph(row.Kind, offer?.Group);
+        Description = offer?.Summary ?? string.Join("  ·  ", row.Games.Select(game => game.Name));
+        if (Description == DisplayName || Description.Length == 0)
+            Description = row.Kind == "game" ? "Game support" : row.Kind == "assets" ? "Appearance" : "Extension";
+        UpdateAvailable = offer?.UpdateAvailable == true;
+        ActivityLabel = row.Module.Maintenance is { Active: false } state
+            ? state.Disabled ? "Disabled" : "Not active" : null;
         Id = row.Id;
         Version = row.Version;
         Kind = row.Kind;
@@ -109,8 +122,16 @@ public sealed class ModuleInstalledItemViewModel
             new ModuleFactViewModel("Execution", Execution),
         ];
         Badges = BuildBadges(row);
+        StatusBadges = Badges.Where(b => b.Error || b.Warning && row.HasHealth).ToArray();
         SelectCommand = new RelayCommand(() => selectModule(Id));
     }
+
+    public string DisplayName { get; }
+    public GlyphKind Icon { get; }
+    public string Description { get; }
+    public bool UpdateAvailable { get; }
+    public IReadOnlyList<ModuleBadgeViewModel> StatusBadges { get; }
+    public bool HasStatusBadges => StatusBadges.Count > 0;
 
     /// <summary>Module id.</summary>
     public string Id { get; }
@@ -132,6 +153,8 @@ public sealed class ModuleInstalledItemViewModel
 
     /// <summary>Execution mode token.</summary>
     public string Execution { get; }
+
+    public string? ActivityLabel { get; }
 
     /// <summary>Whether the module has a signature.</summary>
     public bool Signed { get; }
@@ -218,6 +241,7 @@ public sealed class ModuleInstalledItemViewModel
     {
         var badges = new List<ModuleBadgeViewModel>();
         var verification = string.IsNullOrWhiteSpace(row.Verification)
+            || string.Equals(row.Verification, row.Signed ? "signed" : "unsigned", StringComparison.OrdinalIgnoreCase)
             ? string.Empty
             : " · " + row.Verification;
         badges.Add(row.Signed
@@ -225,12 +249,6 @@ public sealed class ModuleInstalledItemViewModel
             : new ModuleBadgeViewModel("Unsigned" + verification, Warning: true));
         if (row.IsDuplicate)
             badges.Add(new ModuleBadgeViewModel("Duplicate id", Error: true));
-        if (row.AuditObserved)
-        {
-            badges.Add(row.AuditHealthy
-                ? new ModuleBadgeViewModel("Audit healthy", Positive: true)
-                : new ModuleBadgeViewModel("Audit issues", Error: true));
-        }
         if (row.HasHealth)
         {
             var state = string.IsNullOrWhiteSpace(row.HealthState) ? "observed" : row.HealthState.Trim();
@@ -293,7 +311,8 @@ public sealed class ModuleOfferDependencyViewModel
 public sealed class ModuleRegistryOfferViewModel
 {
     /// <summary>Creates an offer projection from its Core row.</summary>
-    public ModuleRegistryOfferViewModel(ModuleRegistryOfferRow row)
+    public ModuleRegistryOfferViewModel(ModuleRegistryOfferRow row, Action<ModuleOffer> install, bool inactive,
+        ModuleCatalog catalog, string reason)
     {
         ArgumentNullException.ThrowIfNull(row);
         Id = row.Id;
@@ -301,8 +320,16 @@ public sealed class ModuleRegistryOfferViewModel
         Kind = row.Kind;
         DisplayName = string.IsNullOrWhiteSpace(row.DisplayName) ? row.Id : row.DisplayName;
         Summary = row.Summary;
+        Reason = reason;
+        Icon = Glyph(row.Kind, row.Group);
+        Requirements = string.Join(", ", catalog.MissingRequirements(row.Offer));
         Installed = row.Installed;
         InstalledVersion = row.InstalledVersion ?? string.Empty;
+        CanInstall = !Installed || row.UpdateAvailable || inactive;
+        InstallCommand = new RelayCommand(() => install(row.Offer), () => CanInstall);
+        OtherVersions = Installed ? [] : row.Offer.Versions.Where(version => version != Version)
+            .Select(version => new ModuleVersionChoice(version, "Install",
+                new RelayCommand(() => install(row.Offer with { Version = version })))).ToArray();
         UpdateAvailable = row.UpdateAvailable;
         IsDefault = row.IsDefault;
         IsOptional = row.IsOptional;
@@ -330,7 +357,7 @@ public sealed class ModuleRegistryOfferViewModel
                 ? InstalledVersion.Length == 0
                     ? "Update available"
                     : $"Update available from {InstalledVersion}"
-                : InstalledVersion.Length == 0
+                : InstalledVersion.Length == 0 || InstalledVersion == Version
                     ? "Installed"
                     : $"Installed {InstalledVersion}";
         var facts = new List<ModuleFactViewModel>
@@ -341,6 +368,11 @@ public sealed class ModuleRegistryOfferViewModel
             new("Platforms", PlatformsText),
             new("Tags", TagsText),
         };
+        var requiredBy = string.Join(", ", catalog.Dependents(row.Id).Select(o => o.DisplayName));
+        if (requiredBy.Length > 0) facts.Add(new("Required by", requiredBy));
+        var integrations = string.Join(", ", catalog.AddOns(row.Id).Where(o => !o.Dependencies.Any(d => d.Id == row.Id))
+            .DistinctBy(o => o.Id).Select(o => o.DisplayName));
+        if (integrations.Length > 0) facts.Add(new("Integrations", integrations));
         if (HasSource)
             facts.Add(new ModuleFactViewModel("Source", Source));
         if (HasLicense)
@@ -369,6 +401,29 @@ public sealed class ModuleRegistryOfferViewModel
             badges.Add(new ModuleBadgeViewModel("Update available", Warning: true));
         Badges = badges;
     }
+
+    internal static GlyphKind Glyph(string kind, string? group) => (kind, group) switch
+    {
+        ("game", _) => GlyphKind.Gamepad,
+        ("assets", _) => GlyphKind.Palette,
+        (_, "stores") => GlyphKind.Store,
+        (_, "accounts") => GlyphKind.Radio,
+        _ => GlyphKind.Modules,
+    };
+
+    public GlyphKind Icon { get; }
+    public string Reason { get; }
+    public string Requirements { get; }
+
+    public IReadOnlyList<ModuleVersionChoice> OtherVersions { get; }
+    public bool HasOtherVersions => OtherVersions.Count != 0;
+
+    /// <summary>Whether this offer can be installed, upgraded or enabled.</summary>
+    public bool CanInstall { get; }
+    /// <summary>Primary action for this exact offer.</summary>
+    public string InstallLabel => UpdateAvailable ? "Update" : Installed ? "Enable" : "Install";
+    /// <summary>Request the same signed installation used by Discover.</summary>
+    public RelayCommand InstallCommand { get; }
 
     /// <summary>Offer id.</summary>
     public string Id { get; }
@@ -471,7 +526,7 @@ public sealed class ModuleInstalledGroupViewModel
         Key = group.Group == ModuleInstallGroup.Bundled ? "bundled" : "registry";
         Title = group.Group == ModuleInstallGroup.Bundled
             ? "Bundled modules"
-            : "Installed from registry";
+            : "Add-ons";
         Subtitle = group.Group == ModuleInstallGroup.Bundled
             ? "Default-on modules shipped with the launcher."
             : "Modules installed from the verified registry or a user root.";
@@ -516,10 +571,10 @@ public sealed class ModuleRegistryGroupViewModel
         Key = group.Key;
         Title = group.Section switch
         {
-            ModuleOfferSection.Default => "Default offers",
-            ModuleOfferSection.Group => group.GroupName ?? "Grouped offers",
-            ModuleOfferSection.Optional => "Optional offers",
-            _ => "Available offers",
+            ModuleOfferSection.Default => "Featured",
+            ModuleOfferSection.Group => group.GroupName ?? "Collections",
+            ModuleOfferSection.Optional => "Optional modules",
+            _ => "More modules",
         };
         Subtitle = group.Section switch
         {
@@ -530,7 +585,7 @@ public sealed class ModuleRegistryGroupViewModel
         };
         Offers = offers;
         Count = offers.Count;
-        CountText = offers.Count == 1 ? "1 offer" : $"{offers.Count} offers";
+        CountText = offers.Count == 1 ? "1 module" : $"{offers.Count} modules";
         HasOffers = offers.Count > 0;
     }
 
@@ -731,11 +786,19 @@ public sealed class ModuleUnsandboxedResultViewModel
 
 /// <summary>UI-thread adapter for the module manager surface. It groups and projects typed Core
 /// inventory and registry facts for compiled bindings and exposes reviewed per-module unsandboxed
-/// grant/revoke plan commands over the typed daemon API. Generic install, update, remove and
-/// rollback controls remain unavailable and are reported as such.</summary>
+/// grant/revoke commands and signed registry installations through the shell.</summary>
 public sealed class ModulesScreenViewModel : ObservableObject
 {
     private readonly ModulesViewModel _core;
+    private readonly LibraryViewModel _library;
+    private readonly Action<ModuleInstallRequest, string> _change;
+    private enum CatalogFilter { All, Suggested, Updates }
+    private CatalogFilter _filter;
+    private ModuleCatalog? _catalog;
+    private IReadOnlyList<ModuleInstalledGroup> _installedSections = [];
+    private IReadOnlyList<ModuleRegistryGroup> _offerSections = [];
+    private readonly Dictionary<ModuleInstalledRow, ModuleInstalledItemViewModel> _installedRows = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ModuleRegistryOfferRow, ModuleRegistryOfferViewModel> _offerRows = new(ReferenceEqualityComparer.Instance);
     private readonly Action _requestRefresh;
     private readonly Func<Exception, Task> _reportError;
     private readonly Func<PresentedError?, ErrorViewModel?> _errorFactory;
@@ -776,7 +839,6 @@ public sealed class ModulesScreenViewModel : ObservableObject
     private bool _hasBundledRoots;
     private bool _hasSelectedWarnings;
     private bool _hasRegistrySources;
-    private bool _isDetailPlaceholder;
     private string _trustMode = string.Empty;
     private string _modulesRoot = string.Empty;
     private string _healthAvailable = string.Empty;
@@ -794,23 +856,27 @@ public sealed class ModulesScreenViewModel : ObservableObject
     private string? _selectedModuleId;
     private string _selectedModuleTitle = string.Empty;
     private string _selectedModuleVersion = string.Empty;
-    private string _selectedModuleDescription = string.Empty;
     private bool _hasSelectedModule;
     private bool _isLoadingDetail;
     private string _selectedAuditSummary = string.Empty;
     private string _selectedHealthState = string.Empty;
     private string _selectedHealthErrors = string.Empty;
-    private string _readOnlyNotice = string.Empty;
+    private readonly Action<ModuleOffer> _install;
+    private string _search = string.Empty;
+    private string _installStatus = string.Empty;
     private ModuleUnsandboxedResultViewModel? _lastUnsandboxedResult;
 
     /// <summary>Creates the modules screen adapter.</summary>
     public ModulesScreenViewModel(
         ModulesViewModel core,
+        LibraryViewModel library,
         Action requestRefresh,
         Func<Exception, Task> reportError,
         Func<PresentedError?, ErrorViewModel?> errorFactory,
         Action<string> requestUnsandboxedGrant,
-        Action<string> requestUnsandboxedRevoke)
+        Action<string> requestUnsandboxedRevoke,
+        Action<ModuleOffer> install,
+        Action<ModuleInstallRequest, string> change)
     {
         ArgumentNullException.ThrowIfNull(core);
         ArgumentNullException.ThrowIfNull(requestRefresh);
@@ -819,13 +885,19 @@ public sealed class ModulesScreenViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(requestUnsandboxedGrant);
         ArgumentNullException.ThrowIfNull(requestUnsandboxedRevoke);
         _core = core;
+        _library = library;
         _requestRefresh = requestRefresh;
         _reportError = reportError;
         _errorFactory = errorFactory;
         _requestUnsandboxedGrant = requestUnsandboxedGrant;
         _requestUnsandboxedRevoke = requestUnsandboxedRevoke;
+        _install = install;
+        _change = change;
         ShowInstalledTabCommand = new AsyncRelayCommand(() => SelectTabAsync(ModulesTab.Installed));
         ShowRegistryTabCommand = new AsyncRelayCommand(() => SelectTabAsync(ModulesTab.Registry));
+        ShowSuggestionsCommand = new AsyncRelayCommand(() => BrowseAsync(ModulesTab.Registry, CatalogFilter.Suggested));
+        ShowUpdatesCommand = new AsyncRelayCommand(() => BrowseAsync(ModulesTab.Registry, CatalogFilter.Updates));
+        CloseDetailsCommand = new RelayCommand(_core.ClearSelection);
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         LoadMoreInstalledCommand = new AsyncRelayCommand(LoadMoreInstalledAsync);
         LoadMoreRegistryCommand = new AsyncRelayCommand(LoadMoreRegistryAsync);
@@ -852,9 +924,49 @@ public sealed class ModulesScreenViewModel : ObservableObject
         private set => SetProperty(ref _isRegistryTab, value);
     }
 
-    /// <summary>False: generic module install, update, remove and rollback controls remain
-    /// unavailable in this surface.</summary>
-    public bool CanMutate => false;
+    public bool IsCatalog => IsRegistryTab && _filter == CatalogFilter.All;
+    public bool ShowEmptyCatalog => IsCatalog && IsRegistryEmpty;
+    public bool IsSuggested => IsRegistryTab && _filter == CatalogFilter.Suggested;
+    public bool IsUpdates => IsRegistryTab && _filter == CatalogFilter.Updates;
+    public bool ShowDetails => SelectedModuleId is not null;
+    public string? UpdatesCount { get; private set; }
+    public string? SuggestionsCount { get; private set; }
+    public bool ShowRegistrySources => _core.Registry is not null;
+    public string? EmptyFilter => !IsRegistryTab || !HasLoadedRegistry || HasRegistryError || RegistryHasMore
+        || IsSuggested && !_library.HasLoaded
+        || RegistryOffers.Count > 0 || !string.IsNullOrWhiteSpace(SearchText) ? null
+        : IsUpdates ? "No updates available in this catalog."
+        : IsSuggested ? "No new integrations for your games or detected apps. Browse the catalog to find more."
+        : null;
+    public IReadOnlyList<ModuleRegistryOfferViewModel> RelatedOffers { get; private set; } = [];
+    public bool HasRelatedOffers => RelatedOffers.Count > 0;
+    public string? SelectedRequirements { get; private set; }
+    public string? SelectedSummary { get; private set; }
+    public ModuleRegistryOfferViewModel? SelectedUpdate { get; private set; }
+    public ModuleMaintenanceViewModel? Maintenance { get; private set; }
+    public AsyncRelayCommand ShowSuggestionsCommand { get; }
+    public AsyncRelayCommand ShowUpdatesCommand { get; }
+    public RelayCommand CloseDetailsCommand { get; }
+
+    /// <summary>Filter both tabs by module identity and contributions.</summary>
+    public string SearchText
+    {
+        get => _search;
+        set
+        {
+            if (!SetProperty(ref _search, value ?? string.Empty)) return;
+            ApplySearch();
+            OnPropertyChanged(nameof(NoMatches));
+            OnPropertyChanged(nameof(EmptyFilter));
+        }
+    }
+
+    /// <summary>Empty filtered page, separate from a missing registry.</summary>
+    public bool NoMatches => !string.IsNullOrWhiteSpace(SearchText) && (IsInstalledTab
+        ? HasLoadedInstalled && InstalledModules.Count == 0 : HasLoadedRegistry && RegistryOffers.Count == 0);
+
+    /// <summary>Result of the last install requested from the module catalog.</summary>
+    public string InstallStatus { get => _installStatus; internal set => SetProperty(ref _installStatus, value); }
 
     /// <summary>True: per-module unsandboxed grant/revoke plan actions are available for a selected
     /// installed module through the typed unsandboxed plan API.</summary>
@@ -864,13 +976,6 @@ public sealed class ModulesScreenViewModel : ObservableObject
     public bool CanRequestUnsandboxed => HasSelectedModule
         && !string.IsNullOrWhiteSpace(SelectedModuleId);
 
-    /// <summary>Generic mutation capability notice derived from the Core typed refusal. It is
-    /// distinct from the available per-module unsandboxed grant/revoke actions.</summary>
-    public string ReadOnlyNotice
-    {
-        get => _readOnlyNotice;
-        private set => SetProperty(ref _readOnlyNotice, value);
-    }
 
     /// <summary>Last terminal unsandboxed module action outcome, retained on this surface.</summary>
     public ModuleUnsandboxedResultViewModel? LastUnsandboxedResult
@@ -1278,13 +1383,6 @@ public sealed class ModulesScreenViewModel : ObservableObject
         private set => SetProperty(ref _selectedModuleVersion, value);
     }
 
-    /// <summary>Selected module description.</summary>
-    public string SelectedModuleDescription
-    {
-        get => _selectedModuleDescription;
-        private set => SetProperty(ref _selectedModuleDescription, value);
-    }
-
     /// <summary>Whether a module detail is selected.</summary>
     public bool HasSelectedModule
     {
@@ -1297,13 +1395,6 @@ public sealed class ModulesScreenViewModel : ObservableObject
     {
         get => _selectedModuleDetails;
         private set => SetProperty(ref _selectedModuleDetails, value);
-    }
-
-    /// <summary>Whether the detail pane should show the selection prompt.</summary>
-    public bool IsDetailPlaceholder
-    {
-        get => _isDetailPlaceholder;
-        private set => SetProperty(ref _isDetailPlaceholder, value);
     }
 
     /// <summary>Whether detail loading is in flight.</summary>
@@ -1356,17 +1447,22 @@ public sealed class ModulesScreenViewModel : ObservableObject
     public RelayCommand RequestUnsandboxedRevokeCommand { get; }
 
     /// <summary>Switches tabs and ensures the pane loads.</summary>
-    public async Task SelectTabAsync(ModulesTab tab)
+    public Task SelectTabAsync(ModulesTab tab) => BrowseAsync(tab, CatalogFilter.All);
+
+    private async Task BrowseAsync(ModulesTab tab, CatalogFilter filter)
     {
         try
         {
+            _filter = filter;
             await _core.SelectTabAsync(tab).ConfigureAwait(true);
+            if (filter == CatalogFilter.Suggested && !_library.HasLoaded)
+                await _library.EnsureLoadedAsync().ConfigureAwait(true);
+            Refresh();
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             await _reportError(exception).ConfigureAwait(true);
         }
-        _requestRefresh();
     }
 
     /// <summary>Refreshes the active pane.</summary>
@@ -1454,40 +1550,51 @@ public sealed class ModulesScreenViewModel : ObservableObject
     {
         IsInstalledTab = _core.ActiveTab == ModulesTab.Installed;
         IsRegistryTab = _core.ActiveTab == ModulesTab.Registry;
-        var unavailable = _core.MutationUnavailable;
-        var missingDetail = unavailable.Details is not null
-            && unavailable.Details.TryGetValue("missingApi", out var missingApi)
-            ? " " + missingApi
-            : string.Empty;
-        ReadOnlyNotice = $"{unavailable.Code}: {unavailable.Message}{missingDetail}";
-
+        // Build presentation rows once per snapshot. Typing only filters these same objects.
         var installedProjection = _core.InstalledProjection;
-        var installedRows = new Dictionary<ModuleInstalledRow, ModuleInstalledItemViewModel>(
-            ReferenceEqualityComparer.Instance);
-        foreach (var row in installedProjection.Modules)
-            installedRows[row] = new ModuleInstalledItemViewModel(row, SelectModule);
-        InstalledModules = installedProjection.Modules
-            .Select(row => installedRows[row])
-            .ToArray();
-        InstalledGroups = installedProjection.Groups
-            .Select(group => new ModuleInstalledGroupViewModel(
-                group,
-                group.Modules.Select(row => installedRows[row]).ToArray()))
-            .ToArray();
-
         var registryProjection = _core.RegistryProjection;
-        var registryRows = new Dictionary<ModuleRegistryOfferRow, ModuleRegistryOfferViewModel>(
-            ReferenceEqualityComparer.Instance);
-        foreach (var row in registryProjection.Offers)
-            registryRows[row] = new ModuleRegistryOfferViewModel(row);
-        RegistryOffers = registryProjection.Offers
-            .Select(row => registryRows[row])
-            .ToArray();
-        RegistryGroups = registryProjection.Groups
-            .Select(group => new ModuleRegistryGroupViewModel(
-                group,
-                group.Offers.Select(row => registryRows[row]).ToArray()))
-            .ToArray();
+        var catalog = _core.HasLoadedRegistry
+            ? new ModuleCatalog(registryProjection.Offers.Select(row => row.Offer), installedProjection.Modules.Select(row => row.Module))
+            : _library.Catalog;
+        _catalog = catalog;
+        _installedSections = installedProjection.Groups;
+        _offerSections = registryProjection.Groups;
+        _installedRows.Clear();
+        foreach (var row in installedProjection.Modules)
+            _installedRows[row] = new ModuleInstalledItemViewModel(row, SelectModule, catalog);
+        _offerRows.Clear();
+        var suggestions = 0;
+        var inactive = (_core.HasLoadedInstalled ? installedProjection.Modules.Select(r => r.Module) : _library.Inventory)
+            .Where(module => module.Maintenance?.Active == false)
+            .ToDictionary(module => module.Id, StringComparer.Ordinal);
+        ModuleRegistryOfferViewModel Offer(ModuleRegistryOfferRow row, ModuleCatalog source, string reason, bool missing)
+        {
+            if (!inactive.TryGetValue(row.Id, out var module))
+                return new ModuleRegistryOfferViewModel(row, _install, missing, source, reason);
+            return new ModuleRegistryOfferViewModel(row with { Offer = row.Offer with { UpdateAvailable = false } },
+                _ => _change(new ModuleInstallRequest(module.Id, module.Version) { Action = ModulePackageAction.Enable },
+                    row.DisplayName), true, source, reason);
+        }
+        if (catalog is not null && registryProjection.HasOffers)
+        {
+            var games = catalog.GamesForOffers(_library.AllRows.Select(r => r.Game).OfType<GameCard>());
+            var triggers = _library.ActiveTriggers;
+            var known = _core.HasLoadedInstalled && !_core.InstalledHasMore && _core.InstalledStamp == _core.RegistryStamp
+                ? installedProjection.Modules.Select(r => r.Id).ToHashSet(StringComparer.Ordinal) : null;
+            foreach (var row in registryProjection.Offers)
+            {
+                var reason = games.TryGetValue(row.Id, out var titles)
+                    ? "For " + string.Join(", ", titles.Distinct(StringComparer.Ordinal))
+                    : row.Triggers.Any(triggers.Contains) ? "Detected on this computer" : string.Empty;
+                var suggested = !row.Installed && reason.Length > 0;
+                if (suggested) suggestions++;
+                if (IsUpdates && !row.UpdateAvailable || IsSuggested && !suggested) continue;
+                _offerRows[row] = Offer(row, catalog, reason, row.Installed && known is not null && !known.Contains(row.Id));
+            }
+        }
+        SuggestionsCount = suggestions > 0 ? suggestions.ToString(CultureInfo.InvariantCulture) : null;
+        UpdatesCount = registryProjection.HasUpdates ? registryProjection.UpdateAvailableCount.ToString(CultureInfo.InvariantCulture) : null;
+        ApplySearch();
 
         Warnings = _core.Warnings;
         DuplicateIds = _core.DuplicateIds;
@@ -1495,7 +1602,7 @@ public sealed class ModulesScreenViewModel : ObservableObject
         HasWarnings = Warnings.Count > 0;
         HasDuplicateIds = DuplicateIds.Count > 0;
         HasBundledRoots = BundledRoots.Count > 0;
-        SelectedWarnings = _core.SelectedModuleWarnings;
+        SelectedWarnings = _core.SelectedModuleWarnings.Except(Warnings, StringComparer.Ordinal).ToArray();
         HasSelectedWarnings = SelectedWarnings.Count > 0;
         InstalledError = _errorFactory(_core.InstalledError);
         RegistryError = _errorFactory(_core.RegistryError);
@@ -1543,9 +1650,6 @@ public sealed class ModulesScreenViewModel : ObservableObject
         HasSelectedModule = selected is not null;
         SelectedModuleTitle = selected?.Id ?? string.Empty;
         SelectedModuleVersion = selected?.Version ?? string.Empty;
-        SelectedModuleDescription = selected is null
-            ? string.Empty
-            : $"{selected.Kind} · {selected.Origin} · signed={selected.Signed} · {selected.Verification}";
         IsLoadingDetail = _core.IsLoadingDetail;
         SelectedAuditSummary = _core.SelectedModuleAudit is { } audit
             ? (audit.Healthy ? "audit healthy" : "audit issues")
@@ -1553,14 +1657,63 @@ public sealed class ModulesScreenViewModel : ObservableObject
         SelectedHealthState = selected?.Health?.State ?? string.Empty;
         SelectedHealthErrors = string.Join("; ", selected?.Health?.Errors ?? []);
         SelectedModuleDetails = _core.SelectedModuleRow is { } selectedRow
-            ? new ModuleInstalledItemViewModel(selectedRow, SelectModule)
+            ? new ModuleInstalledItemViewModel(selectedRow, SelectModule, catalog)
             : null;
-        IsDetailPlaceholder = SelectedModuleDetails is null
-            && !IsLoadingDetail
-            && DetailError is null;
+        SelectedSummary = null;
+        Maintenance = selected?.Maintenance is { } state
+            ? new ModuleMaintenanceViewModel(selected, state, SelectedModuleDetails?.DisplayName ?? selected.Id,
+                catalog, _change, SelectModule) : null;
+        SelectedRequirements = null;
+        RelatedOffers = [];
+        SelectedUpdate = null;
+        if (selected is not null && catalog is not null)
+        {
+            var current = catalog.Find(selected.Id);
+            SelectedSummary = current?.Summary;
+            if (current is not null && Maintenance is null)
+                SelectedRequirements = string.Join(", ", current.Dependencies.Select(d => catalog.Name(d.Id)));
+            var related = catalog.AddOns(selected.Id)
+                .Where(o => o.Id != selected.Id && selected.Maintenance?.RequiredBy.Contains(o.Id) != true)
+                .DistinctBy(o => o.Id);
+            if (current?.UpdateAvailable == true && selected.Maintenance?.Disabled != true)
+                related = related.Prepend(current);
+            var links = new List<ModuleRegistryOfferViewModel>();
+            foreach (var row in ModuleManagerProjection.ProjectRegistry(related.ToArray()).Offers)
+            {
+                var link = Offer(row, catalog, string.Empty, false);
+                if (row.Id == selected.Id) SelectedUpdate = link;
+                else links.Add(link);
+            }
+            RelatedOffers = links;
+        }
         RequestUnsandboxedGrantCommand.RaiseCanExecuteChanged();
         RequestUnsandboxedRevokeCommand.RaiseCanExecuteChanged();
         OnAllPropertiesChanged();
+    }
+
+    private void ApplySearch()
+    {
+        var query = SearchText.Trim();
+        bool Matches(string? text) => text?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
+        bool InstalledMatch(ModuleInstalledItemViewModel item) =>
+            Matches(item.Id) || Matches(item.Kind) || Matches(item.DisplayName) || Matches(item.Description)
+            || item.Capabilities.Any(Matches) || item.Games.Any(game => Matches(game.Display));
+        bool OfferMatch(ModuleRegistryOfferViewModel item) =>
+            Matches(item.Id) || Matches(item.Kind) || Matches(item.DisplayName) || Matches(item.Summary)
+            || Matches(item.Group) || Matches(item.Reason) || item.Tags.Any(Matches)
+            || item.Dependencies.Any(d => Matches(d.Id) || Matches(_catalog?.Name(d.Id)));
+
+        InstalledModules = query.Length == 0 ? _installedRows.Values.ToArray()
+            : _installedRows.Values.Where(InstalledMatch).ToArray();
+        RegistryOffers = query.Length == 0 ? _offerRows.Values.ToArray()
+            : _offerRows.Values.Where(OfferMatch).ToArray();
+        var installed = query.Length == 0 ? null : InstalledModules.ToHashSet();
+        var offers = query.Length == 0 ? null : RegistryOffers.ToHashSet();
+        InstalledGroups = _installedSections.Select(group => new ModuleInstalledGroupViewModel(group,
+            group.Modules.Select(row => _installedRows[row]).Where(item => installed is null || installed.Contains(item)).ToArray())).ToArray();
+        RegistryGroups = _offerSections.Select(group => new ModuleRegistryGroupViewModel(group,
+            group.Offers.Where(_offerRows.ContainsKey).Select(row => _offerRows[row])
+                .Where(item => offers is null || offers.Contains(item)).ToArray())).ToArray();
     }
 
     private static IReadOnlyList<ModuleBadgeViewModel> BuildInventoryBadges(

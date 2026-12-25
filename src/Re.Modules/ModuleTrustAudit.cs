@@ -43,6 +43,8 @@ public sealed record ModuleTrustAuditEntry(
 
     /// <summary>CLI command roots this module participates in for lazy composition.</summary>
     public IReadOnlyList<string> CommandRoots { get; init; } = [];
+
+    internal IReadOnlyList<ModuleRequirement> Requirements { get; init; } = [];
 }
 
 /// <summary>The result of auditing installed manifests without executing module code.</summary>
@@ -287,6 +289,7 @@ public static class ModuleTrustAudit
                 Execution = ModuleExecution.Normalize(manifest.Execution),
                 Games = manifest.Contributes?.Games?.ToArray() ?? [],
                 CommandRoots = manifest.Contributes?.CommandRoots?.ToArray() ?? [],
+                Requirements = manifest.Requirements(),
                 Error = trust.Error,
             });
             if (trust.Error is not null)

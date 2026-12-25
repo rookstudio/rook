@@ -9,16 +9,35 @@ namespace Re.Sharing.Tests;
 /// <summary>A deterministic fake game: one local target, one config attachment, no network. The
 /// adapter records apply calls so the manager's consent, drift and feed rules are testable without
 /// a real game install.</summary>
-internal sealed class FakeShareGame : IShareGame, IShareGamePayloadContract
+internal sealed class FakeShareGame :
+    IShareGame, IShareGamePayloadContract, IShareGameLocalAdditions
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private string _fingerprint = "initial";
 
+    public FakeShareGame(string gameId = "eco:fake", string displayName = "Fake Game")
+    {
+        GameId = gameId;
+        DisplayName = displayName;
+    }
+
     public SharePayloadContract PayloadContract => SharePayloadContract.Normalized;
 
-    public string GameId => "eco:fake";
+    public bool SupportsLocalAdditions { get; set; } = true;
 
-    public string DisplayName => "Fake Game";
+    public bool PreserveConflict { get; set; }
+
+    public bool PreserveApplyConflict { get; set; }
+
+    public bool FingerprintUnknown { get; set; }
+
+    public List<string> LocalExtras { get; } = [];
+
+    public SharePreviewRequest? LastPreview { get; private set; }
+
+    public string GameId { get; }
+
+    public string DisplayName { get; }
 
     public int ApplyCount { get; private set; }
 
@@ -79,21 +98,48 @@ internal sealed class FakeShareGame : IShareGame, IShareGamePayloadContract
     }
 
     public Task<SharePreview> PreviewAsync(
-        SharePreviewRequest request, CancellationToken ct = default) =>
-        Task.FromResult(new SharePreview(
-            CanApply: true,
-            $"Would materialize {request.Profile.Name} r{request.Profile.Revision}",
+        SharePreviewRequest request, CancellationToken ct = default)
+    {
+        LastPreview = request;
+        var conflict = request.PreserveLocalAdditions && PreserveConflict;
+        var files = request.Profile.Manifest?.Entries.Select(entry => new ShareFileChange(
+            entry.Id, ShareFileChanges.Add, entry.Name, entry.Version, entry.Size,
+            entry.Required, Trusted: entry.Sha256 is not null)).ToArray() ?? [];
+        if (request.PreserveLocalAdditions)
+        {
+            files =
+            [
+                .. files,
+                .. LocalExtras.Select(extra => new ShareFileChange(
+                    extra,
+                    ShareFileChanges.Preserve,
+                    extra,
+                    "1.0",
+                    1024,
+                    false,
+                    false,
+                    "local addition kept")),
+            ];
+        }
+        return Task.FromResult(new SharePreview(
+            CanApply: !conflict,
+            conflict
+                ? "Preserving local additions stopped on a conflict."
+                : $"Would materialize {request.Profile.Name} r{request.Profile.Revision}",
             ["create local target", "write config"],
             request.Profile.Sources,
             DownloadBytes: 4096,
-            Conflicts: [],
+            Conflicts: conflict
+                ? ["Managed config was changed locally; refusing to preserve local additions."]
+                : [],
             Warnings: [])
         {
-            Files = request.Profile.Manifest?.Entries.Select(entry => new ShareFileChange(
-                entry.Id, ShareFileChanges.Add, entry.Name, entry.Version, entry.Size,
-                entry.Required, Trusted: entry.Sha256 is not null)).ToArray() ?? [],
+            Files = files,
             Stage = StagePlan,
+            PreserveLocalAdditionsSupported = SupportsLocalAdditions,
+            RefusalCode = conflict ? ShareCodes.PreserveConflict : null,
         });
+    }
 
     public Task<ShareApplyResult> ApplyAsync(
         ShareApplyRequest request, CancellationToken ct = default)
@@ -109,6 +155,12 @@ internal sealed class FakeShareGame : IShareGame, IShareGamePayloadContract
                 [],
                 []));
         }
+        if (request.PreserveLocalAdditions && PreserveApplyConflict)
+        {
+            throw new ShareException(
+                ShareCodes.PreserveConflict,
+                "local additions conflict at apply time");
+        }
         _fingerprint = request.Profile.RevisionId;
         return Task.FromResult(new ShareApplyResult(
             true,
@@ -120,7 +172,7 @@ internal sealed class FakeShareGame : IShareGame, IShareGamePayloadContract
 
     public Task<string?> FingerprintAsync(
         string localTargetId, CancellationToken ct = default) =>
-        Task.FromResult<string?>(_fingerprint);
+        Task.FromResult<string?>(FingerprintUnknown ? null : _fingerprint);
 
     public void MutateLocalState() => _fingerprint = "changed-" + Guid.NewGuid().ToString("N");
 }

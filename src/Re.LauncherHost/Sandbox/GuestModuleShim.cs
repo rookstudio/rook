@@ -597,6 +597,10 @@ internal sealed class GuestPluginProxy(
         }
         foreach (var contribution in _descriptor.Sources)
         {
+            // Source consent also authorizes redirects; a planner cannot widen signed grants.
+            if (_descriptor.Exports.Contains(GuestPluginExportNames.Reconcilable)
+                && !_session.IsGrantedSource(contribution))
+                continue;
             builder.Contribute(
                 VocabularyPoints.Sources,
                 GuestPluginExportValidation.ToSource(contribution));
@@ -609,6 +613,10 @@ internal sealed class GuestPluginProxy(
                 case GuestPluginExportNames.StorageBoundary:
                     builder.Export<IStorageBoundaryProvider>(
                         _ => new GuestStorageBoundaryProviderProxy(_session, _descriptor.Id));
+                    break;
+                case GuestPluginExportNames.Reconcilable:
+                    builder.Export<IReconcilable>(
+                        _ => new GuestReconciliationProxy(_session, _descriptor.Id));
                     break;
                 case GuestPluginExportNames.Launchable:
                     builder.Export<ILaunchable>(
@@ -642,6 +650,14 @@ internal sealed class GuestStorageBoundaryProviderProxy(
 {
     public Task<StorageBoundaryDeclaration> DescribeAsync(EntityRef subject, CancellationToken ct) =>
         session.DescribeStorageBoundaryAsync(pluginId, subject, ct);
+}
+
+internal sealed class GuestReconciliationProxy(
+    GuestModuleSession session,
+    string pluginId) : IReconcilable
+{
+    public Task<IReadOnlyList<PlannedStep>> PlanAsync(EntityRef subject, CancellationToken ct) =>
+        session.PlanAsync(pluginId, subject, ct);
 }
 
 /// <summary>Host proxy for a guest plugin's exported launchable capability. Every call starts a
@@ -699,7 +715,7 @@ internal class GuestGameStatusProxy(GuestGameCapabilityCore core) : IGameStatus,
     public Task<GameStatus> InspectAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult(Core.InspectCached());
+        return Core.InspectAsync(ct);
     }
 }
 
@@ -712,6 +728,9 @@ internal sealed class GuestGameCapabilityCore
     private readonly int? _providerIndex;
     private readonly GameStatus? _initialStatus;
     private ContentConflictKindMap? _conflictKindMap;
+    private readonly SemaphoreSlim _inspection = new(1, 1);
+    private int _targetRevision;
+    private int _cachedRevision;
 
     internal GuestGameCapabilityCore(
         GuestModuleSession session,
@@ -767,8 +786,33 @@ internal sealed class GuestGameCapabilityCore
         }
     }
 
-    internal GameStatus InspectCached() =>
-        _initialStatus ?? _session.StatusOrPlaceholder(_gameId);
+    // Provider entries are snapshots from ListAsync. Direct registrations instead live for
+    // an entire generation; refresh their target list once after a successful mutation.
+    internal Task<GameStatus> InspectAsync(CancellationToken ct)
+    {
+        if (_initialStatus is not null) return Task.FromResult(_initialStatus);
+        return Volatile.Read(ref _cachedRevision) == Volatile.Read(ref _targetRevision)
+            && _session.CachedStatus(_gameId) is { } cached
+            ? Task.FromResult(cached)
+            : RefreshAsync(ct);
+    }
+
+    private async Task<GameStatus> RefreshAsync(CancellationToken ct)
+    {
+        await _inspection.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var revision = Volatile.Read(ref _targetRevision);
+            if (_cachedRevision == revision && _session.CachedStatus(_gameId) is { } cached) return cached;
+            var status = await _session.InspectGameAsync(_gameId, ct).ConfigureAwait(false);
+            Volatile.Write(ref _cachedRevision, revision);
+            return status;
+        }
+        finally
+        {
+            _inspection.Release();
+        }
+    }
 
     internal Task<GameUpdateCheck> UpdateCheckAsync(string? instanceId, CancellationToken ct) =>
         InvokeAsync<GameUpdateCheck>(GuestCapabilityNames.Update, "check", ct, instanceId);
@@ -1055,6 +1099,11 @@ internal sealed class GuestGameCapabilityCore
             .ConfigureAwait(false);
         if (!reply.Ok)
             throw MapFailure(reply, capability);
+        if (_providerIndex is null && (capability is GuestCapabilityNames.TargetLifecycle or GuestCapabilityNames.TargetSwitch
+            || capability == GuestCapabilityNames.ContentDeployment && method is "apply" or "purge" or "recover"
+            || capability == GuestCapabilityNames.ContentDeploymentIngest
+            || capability is GuestCapabilityNames.ContentEdit or GuestCapabilityNames.ContentApply))
+            Interlocked.Increment(ref _targetRevision);
         if (reply.Value is not { } value || value.ValueKind == JsonValueKind.Null)
             return null;
         return value;
@@ -1678,6 +1727,17 @@ internal sealed class GuestGameStatusProxyEBGAKWPQXY(GuestGameCapabilityCore cor
 {
 }
 
+/// <summary>Combination shape: externalStore, backup, content, contentApply, contentEdit,
+/// contentConflict, contentUpdate, contentDeployment, contentDeploymentIngest, targetSwitch,
+/// targetLifecycle.</summary>
+internal sealed class GuestGameStatusProxyEBGAIKWPQXY(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestExternalStoreProxy, IGuestBackupProxy,
+      IGuestContentProxy, IGuestContentApplyProxy, IGuestContentEditProxy,
+      IGuestContentConflictProxy, IGuestContentUpdateProxy, IGuestContentDeploymentProxy,
+      IGuestContentDeploymentIngestProxy, IGuestTargetSwitchProxy, IGuestTargetLifecycleProxy
+{
+}
+
 /// <summary>Combination shape: verify, diagnostics, capture, backup, content, contentApply,
 /// contentEdit, contentConflict, contentUpdate.</summary>
 internal sealed class GuestGameStatusProxyVDCBGAIKW(GuestGameCapabilityCore core)
@@ -1878,6 +1938,23 @@ internal static class GuestGameStatusProxyFactory
                 GuestCapabilityNames.TargetLifecycle,
             ],
             core => new GuestGameStatusProxyEBGAKWPQXY(core));
+
+        AddShape(
+            shapes,
+            [
+                GuestCapabilityNames.ExternalStore,
+                GuestCapabilityNames.Backup,
+                GuestCapabilityNames.Content,
+                GuestCapabilityNames.ContentApply,
+                GuestCapabilityNames.ContentEdit,
+                GuestCapabilityNames.ContentConflict,
+                GuestCapabilityNames.ContentUpdate,
+                GuestCapabilityNames.ContentDeployment,
+                GuestCapabilityNames.ContentDeploymentIngest,
+                GuestCapabilityNames.TargetSwitch,
+                GuestCapabilityNames.TargetLifecycle,
+            ],
+            core => new GuestGameStatusProxyEBGAIKWPQXY(core));
 
         AddShape(
             shapes,

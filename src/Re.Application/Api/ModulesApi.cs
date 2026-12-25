@@ -145,18 +145,15 @@ public sealed partial class ApplicationApi
             return true;
         }, ct).ConfigureAwait(false);
 
-        var input = EffectPlanner.Fingerprint(
-            "module.install",
-            normalized.ModuleId,
-            normalized.Version ?? string.Empty,
-            normalized.Range ?? string.Empty);
+        var (operation, title) = PackageOperation(normalized);
+        var input = PackageInput(operation, normalized);
         var fingerprint = EffectPlanner.RequestFingerprint(
-            "module.install", input, preflightState, preflight.PlanHash, consent?.Granted);
+            operation, input, preflightState, preflight.PlanHash, consent?.Granted);
         return await _operations.StartAsync(
             OperationIds.ResolveIdempotencyKey(idempotencyKey),
             fingerprint,
-            $"Install module {normalized.ModuleId}",
-            "module.install",
+            title,
+            operation,
             async (context, token) =>
             {
                 ModuleInstallObservation observation = null!;
@@ -171,9 +168,15 @@ public sealed partial class ApplicationApi
                 }, token).ConfigureAwait(false);
                 return await RunOperationAsync(async inner =>
                 {
-                    var execution = await source.InstallAsync(normalized, observation, inner)
+                    var execution = await source.InstallAsync(normalized, observation, async (module, lines, promptToken) =>
+                    {
+                        var answer = await context.PromptAsync(new OperationPrompt(
+                            string.Empty, PromptKind.Confirm, $"Allow access for {module}?",
+                            Lines: lines, DefaultConfirmed: false) { IsModuleAccess = true }, promptToken).ConfigureAwait(false);
+                        return answer.Confirmed == true;
+                    }, inner)
                         .ConfigureAwait(false);
-                    var outcome = execution.Outcome;
+                    var outcome = execution.Outcome with { Action = normalized.Action };
                     if (execution.Error is not null)
                     {
                         var error = ApiRedaction.Redact(execution.Error);
@@ -213,6 +216,8 @@ public sealed partial class ApplicationApi
             effects.Add(new ApiEffect(
                 EffectKind.Write, $"module:{observation.ModuleId}/store"));
         }
+        if (normalized.Action == ModulePackageAction.Remove)
+            effects.Add(new ApiEffect(EffectKind.Delete, $"module:{observation.ModuleId}/package"));
         var activationScopes = observation.Selections
             .Where(selection => selection.ActivateInProcess)
             .Select(selection => selection.ModuleId)
@@ -233,14 +238,11 @@ public sealed partial class ApplicationApi
             .Distinct()
             .OrderBy(kind => kind)
             .ToArray();
-        var input = EffectPlanner.Fingerprint(
-            "module.install",
-            normalized.ModuleId,
-            normalized.Version ?? string.Empty,
-            normalized.Range ?? string.Empty);
+        var (operation, _) = PackageOperation(normalized);
+        var input = PackageInput(operation, normalized);
         var payload = EffectPlanner.Fingerprint(observation.Fingerprint);
         var plan = EffectPlanner.Plan(
-            "module.install",
+            operation,
             input,
             payload,
             true,
@@ -262,7 +264,7 @@ public sealed partial class ApplicationApi
             observation.OfficialAddon,
             observation.AlreadyInstalled,
             observation.InstalledVersion,
-            warnings);
+            warnings) { Action = normalized.Action };
         return (view, observation);
     }
 
@@ -534,12 +536,31 @@ public sealed partial class ApplicationApi
         return source;
     }
 
+    private static (string Operation, string Title) PackageOperation(ModuleInstallRequest request) =>
+        request.Action switch
+        {
+            ModulePackageAction.Install => ("module.install", $"Install module {request.ModuleId}"),
+            ModulePackageAction.SwitchVersion => ("module.switch-version", $"Switch {request.ModuleId} to {request.Version}"),
+            ModulePackageAction.Enable => ("module.enable", $"Enable {request.ModuleId}"),
+            ModulePackageAction.Disable => ("module.disable", $"Disable {request.ModuleId}"),
+            ModulePackageAction.Remove => ("module.remove", $"Remove {request.ModuleId}"),
+            ModulePackageAction.Rollback => ("module.rollback", $"Roll back {request.ModuleId}"),
+            _ => throw new ApiException(new ApiError(ApiErrorCodes.ArgumentInvalid, "Unknown module action.")),
+        };
+
+    private static string PackageInput(string operation, ModuleInstallRequest request) =>
+        EffectPlanner.Fingerprint(operation, request.ModuleId, request.Version ?? string.Empty, request.Range ?? string.Empty);
+
     private static ModuleInstallRequest NormalizeInstallRequest(ModuleInstallRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var moduleId = RequireText(request.ModuleId, nameof(request.ModuleId));
         var version = string.IsNullOrWhiteSpace(request.Version) ? null : request.Version.Trim();
         var range = string.IsNullOrWhiteSpace(request.Range) ? null : request.Range.Trim();
+        if (!Enum.IsDefined(request.Action)
+            || request.Action != ModulePackageAction.Install && (range is not null || version is null))
+            throw new ApiException(new ApiError(ApiErrorCodes.ArgumentInvalid,
+                "A package change requires a known action and one exact version."));
         return request with { ModuleId = moduleId, Version = version, Range = range };
     }
 

@@ -144,7 +144,10 @@ internal static class ProtocolTestData
             (new QueryAccountBindingsCall("consumer", page), "query-account-bindings"),
             (new SetAccountBindingCall("consumer", "account", singleStepWrite), "set-account-binding"),
             (new EditSurfaceCall(SurfaceEdit()), "edit-surface"),
+            (new ExchangeSurfaceCall(SurfaceExchange()), "exchange-surface"),
             (new PlanSurfaceInstallCall(SurfaceInstall()), "plan-surface-install"),
+            (new PlanSurfaceFormCall(SurfaceForm()), "plan-surface-form"),
+            (new PlanSurfaceExchangeCall(SurfaceExchange()), "plan-surface-exchange"),
             (new QueryOperationsCall(new OperationsQuery(OperationStatus.Running, "game", "module", true, page)), "query-operations"),
             (new GetOperationCall("op-1"), "get-operation"),
             (new CancelOperationCall("op-1"), "cancel-operation"),
@@ -188,6 +191,10 @@ internal static class ProtocolTestData
                 idempotency), "install-module"),
             (new InstallSurfacePackageCall(
                 SurfaceInstall(), singleStepWrite, idempotency), "install-surface-package"),
+            (new SubmitSurfaceFormCall(
+                SurfaceForm(), singleStepWrite, idempotency), "submit-surface-form"),
+            (new SubmitSurfaceExchangeCall(
+                SurfaceExchange(), singleStepWrite), "submit-surface-exchange"),
             (new GrantModuleUnsandboxedCall(
                 "external-sample",
                 new ConsentGrant(
@@ -272,6 +279,7 @@ internal static class ProtocolTestData
         [
             (new OverviewReply(Overview() with { Surfaces = [Surface()] }), "overview"),
             (new SurfaceReply(Surface()), "surface"),
+            (new SurfaceExchangeReply(new SurfaceExchangeResult()), "surface-exchange"),
             (new GameReply(GameCard()), "game"),
             (new DoctorReportReply(doctorReport), "doctor-report"),
             (new InstanceDiagnosticsReply(DiagnosticsReport()), "instance-diagnostics"),
@@ -465,6 +473,33 @@ internal static class ProtocolTestData
                             },
                             RelatedItemId = "item:terraria-tool",
                         },
+                        new SurfaceItem(
+                            "item:terraria-settings",
+                            "Terraria Settings",
+                            "Server options",
+                            "eco:terraria")
+                        {
+                            Form = new SurfaceForm(
+                                [
+                                    new SettingField(
+                                        "difficulty",
+                                        "enum",
+                                        "Difficulty",
+                                        "normal",
+                                        ["easy", "normal", "hard"],
+                                        ReadOnly: false),
+                                    new SettingField(
+                                        "seed",
+                                        "string",
+                                        "Seed",
+                                        null,
+                                        null,
+                                        ReadOnly: false),
+                                ],
+                                Submit: "Apply",
+                                Revision: "rev-form-1",
+                                Effects: ["write"]),
+                        },
                     ]),
             ])
         {
@@ -494,6 +529,29 @@ internal static class ProtocolTestData
 
     public static SurfaceInstallRequest SurfaceInstall() =>
         new("library.catalog", "entry:terraria", new string('b', 128));
+
+    public static SurfaceExchangeRequest SurfaceExchange() =>
+        new(
+            "library.catalog",
+            "inspect",
+            ItemId: "entry:terraria",
+            Input: "sample-ish-but-safe",
+            Options: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["mode"] = "preview",
+            },
+            Revision: "rev-exchange-1");
+
+    public static SurfaceFormRequest SurfaceForm() =>
+        new(
+            "library.catalog",
+            "item:terraria-settings",
+            "rev-form-1",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["difficulty"] = "hard",
+                ["seed"] = "world-42",
+            });
 
     private static ConsentGrant Consent() =>
         new("plan-1", "hash-1", [EffectKind.Read, EffectKind.Write]);

@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using FluentAssertions;
 using Respect.Avalonia.UI;
 using Rook.Desktop.App.Headless.Tests.Support;
+using Rook.Desktop.App.ViewModels;
 using Rook.Desktop.Core.Navigation;
 using Rook.Desktop.Core.Preferences;
 
@@ -75,8 +76,6 @@ public sealed class PreferencesThemeHeadlessTests
         await using var host = await UiTestHost.CreateAsync();
         host.Shell.CurrentRoute.Should().Be(new LibraryRoute());
         var window = host.Window!;
-        var editor = window.LayoutEditor;
-        editor.Toggle(editor.For(Re.Product.SurfaceSlots.Sidebar).Single(p => p.Title == "Manage modules"));
         window.SetCurrentValue(Window.WidthProperty, 1536d);
         window.SetCurrentValue(Window.HeightProperty, 960d);
         await host.PumpAsync();
@@ -119,7 +118,6 @@ public sealed class PreferencesThemeHeadlessTests
             WindowWidth = 1024,
             WindowHeight = 700,
             LastRoute = "game:eco%3Atest",
-            OperationDockOpen = true,
         });
 
         var api = new ScriptedApplicationApi();
@@ -147,7 +145,6 @@ public sealed class PreferencesThemeHeadlessTests
             await host.PumpAsync();
             host.Window.Background.Should().NotBeNull().And.NotBe(darkBackground);
             await host.ViewModel.UpdateWindowPreferencesAsync(900, 640, "normal");
-            await host.ViewModel.SetOperationDockOpenAsync(false);
             host.Window.WindowState = WindowState.Maximized;
             await host.PumpAsync();
         }
@@ -161,7 +158,6 @@ public sealed class PreferencesThemeHeadlessTests
         saved.WindowWidth.Should().Be(900);
         saved.WindowHeight.Should().Be(640);
         saved.WindowState.Should().Be("maximized");
-        saved.OperationDockOpen.Should().BeFalse();
         saved.LastRoute.Should().Be("game:eco%3Atest");
 
         var api2 = new ScriptedApplicationApi();
@@ -174,8 +170,6 @@ public sealed class PreferencesThemeHeadlessTests
             reopened.ViewModel.WindowWidth.Should().Be(900);
             reopened.ViewModel.WindowHeight.Should().Be(640);
             reopened.ViewModel.WindowStateToken.Should().Be("maximized");
-            reopened.ViewModel.IsOperationDockOpen.Should().BeFalse();
-            reopened.ViewModel.OperationDock.IsOpen.Should().BeFalse();
             reopened.Shell.CurrentRoute.Should().Be(new GameRoute("eco:test"));
             reopened.Window!.Width.Should().Be(900);
             reopened.Window.Height.Should().Be(640);
@@ -194,6 +188,76 @@ public sealed class PreferencesThemeHeadlessTests
     }
 
     [AvaloniaFact]
+    public async Task Appearance_preferences_normalize_notify_persist_and_update_shell_palette()
+    {
+        using var temp = new TempDirectory();
+        var store = new JsonDesktopPreferencesStore(temp.File("desktop.json"));
+        await using (var host = await UiTestHost.CreateAsync(temp: temp))
+        {
+            var vm = host.ViewModel;
+            vm.SelectedGlyphStyle.Should().Be("regular");
+            vm.AnimateGlyphs.Should().BeTrue();
+            vm.SelectedAccent.Should().Be("ember");
+            var changed = new List<string?>();
+            vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+            var palette = host.Window!.FindControl<StackPanel>("AppTools")!.Children.OfType<Button>()
+                .Single(button => button.Classes.Contains("palette"));
+            var glyph = palette.Content.Should().BeOfType<Glyph>().Which;
+            glyph.Variant.Should().Be("regular");
+            glyph.Animated.Should().BeTrue();
+
+            vm.SelectedGlyphStyle = "duo";
+            vm.SelectedAccent = "rose";
+            vm.AnimateGlyphs = false;
+            await vm.UpdateWindowPreferencesAsync(1024, 700, "normal");
+            await vm.FlushPreferencesAsync();
+            await host.PumpAsync();
+
+            changed.Should().Contain(nameof(ShellWindowViewModel.SelectedGlyphStyle));
+            changed.Should().Contain(nameof(ShellWindowViewModel.SelectedAccent));
+            changed.Should().Contain(nameof(ShellWindowViewModel.AnimateGlyphs));
+            glyph = palette.Content.Should().BeOfType<Glyph>().Which;
+            glyph.Variant.Should().Be("duo");
+            glyph.Animated.Should().BeFalse();
+            vm.SelectedGlyphStyle.Should().Be("duo");
+            vm.SelectedAccent.Should().Be("rose");
+            vm.AnimateGlyphs.Should().BeFalse();
+        }
+
+        var saved = await store.LoadAsync();
+        saved.SelectedGlyphStyle.Should().Be("duo");
+        saved.SelectedAccent.Should().Be("rose");
+        saved.AnimateGlyphs.Should().BeFalse();
+
+        await using (var reopened = await UiTestHost.CreateAsync(temp: temp))
+        {
+            var vm = reopened.ViewModel;
+            vm.SelectedGlyphStyle.Should().Be("duo");
+            vm.SelectedAccent.Should().Be("rose");
+            vm.AnimateGlyphs.Should().BeFalse();
+            var palette = reopened.Window!.FindControl<StackPanel>("AppTools")!.Children.OfType<Button>()
+                .Single(button => button.Classes.Contains("palette"));
+            var glyph = palette.Content.Should().BeOfType<Glyph>().Which;
+            glyph.Variant.Should().Be("duo");
+            glyph.Animated.Should().BeFalse();
+
+            vm.SelectedGlyphStyle = "bogus";
+            vm.SelectedAccent = "neon";
+            await vm.FlushPreferencesAsync();
+            await reopened.PumpAsync();
+            vm.SelectedGlyphStyle.Should().Be("regular");
+            vm.SelectedAccent.Should().Be("ember");
+            glyph = palette.Content.Should().BeOfType<Glyph>().Which;
+            glyph.Variant.Should().Be("regular");
+        }
+
+        saved = await store.LoadAsync();
+        saved.SelectedGlyphStyle.Should().Be("regular");
+        saved.SelectedAccent.Should().Be("ember");
+        saved.AnimateGlyphs.Should().BeFalse();
+    }
+
+    [AvaloniaFact]
     public async Task Corrupt_preferences_fall_back_to_defaults_without_throwing()
     {
         using var temp = new TempDirectory();
@@ -206,10 +270,15 @@ public sealed class PreferencesThemeHeadlessTests
         {
             host.ViewModel.SelectedTheme.Should().Be("system");
             Application.Current!.RequestedThemeVariant.Should().Be(ThemeVariant.Default);
+            host.ViewModel.SelectedGlyphStyle.Should().Be("regular");
+            host.ViewModel.AnimateGlyphs.Should().BeTrue();
+            host.ViewModel.SelectedAccent.Should().Be("ember");
+            host.ViewModel.LayoutPreferences.VisibilityOverrides.Should().BeEmpty();
+            host.ViewModel.LayoutPreferences.PlacementOrder.Should().BeEmpty();
+            host.ViewModel.LayoutPreferences.FoldedGroups.Should().BeEmpty();
             host.ViewModel.WindowWidth.Should().Be(1280);
             host.ViewModel.WindowHeight.Should().Be(800);
             host.ViewModel.WindowStateToken.Should().Be("normal");
-            host.ViewModel.IsOperationDockOpen.Should().BeTrue();
             host.Shell.CurrentRoute.Should().Be(new LibraryRoute());
         }
         finally

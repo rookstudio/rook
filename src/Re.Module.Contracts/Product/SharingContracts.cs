@@ -98,6 +98,10 @@ public static class ShareFileChanges
 
     /// <summary>The entry already matches.</summary>
     public const string Keep = "keep";
+
+    /// <summary>A genuine local addition the adapter will keep untouched when the profile opts
+    /// in to preserving local additions.</summary>
+    public const string Preserve = "preserve";
 }
 
 /// <summary>One row of the per-file review. <see cref="Id"/> matches a manifest entry.</summary>
@@ -217,6 +221,18 @@ public sealed record SharePreviewRequest(
     /// <see cref="SharePreview.Files"/> remains the full manifest so a surface can re-enable a
     /// skipped row; the selection only changes the plan and the eventual write.</summary>
     public IReadOnlyList<string>? Exclude { get; init; }
+
+    /// <summary>Whether the caller explicitly opted this received profile in to preserving
+    /// genuine local additions (extra packages) across updates. When true the adapter must keep
+    /// only additions it can prove are not managed by the previous generation, refuse changed or
+    /// deleted managed content, path collisions and an unknown target, and report every kept
+    /// addition in <see cref="SharePreview.Files"/>.</summary>
+    public bool PreserveLocalAdditions { get; init; }
+
+    /// <summary>The publisher generation currently applied locally, or null on a first import.
+    /// The adapter uses it to tell a genuine local addition from a publisher-managed item that a
+    /// newer revision removes or changes.</summary>
+    public ShareProfileDocument? Previous { get; init; }
 }
 
 /// <summary>What an import would do, before any byte or durable record is written. An adapter must
@@ -239,6 +255,19 @@ public sealed record SharePreview(
     /// adapter has no staging recipe. The platform creates and cleans up that target; the
     /// adapter remains the owner of the target format.</summary>
     public ShareStagePlan? Stage { get; init; }
+
+    /// <summary>Whether applying this plan writes user-owned files and therefore needs explicit
+    /// user-data consent. The core does not infer this from prose warnings.</summary>
+    public bool RequiresUserData { get; init; }
+
+    /// <summary>Whether the installed adapter can safely preserve genuine local additions for
+    /// this profile. The core fills this from the adapter's declared capability; a surface must
+    /// not offer the opt-in when it is false.</summary>
+    public bool PreserveLocalAdditionsSupported { get; init; }
+
+    /// <summary>The stable refusal code when <see cref="CanApply"/> is false, or null for the
+    /// adapter's generic refusal. The core carries it into the thrown exception.</summary>
+    public string? RefusalCode { get; init; }
 }
 
 /// <summary>A game adapter's recipe for a fresh target that can hold one imported generation.
@@ -270,6 +299,25 @@ public sealed record ShareApplyRequest(
     /// <see cref="AllowNetwork"/> leaves this empty; the adapter then treats the bit as the old
     /// broad grant. New callers set both.</summary>
     public ShareSourceConsent Sources { get; init; } = ShareSourceConsent.None;
+
+    /// <summary>Whether this received profile explicitly preserves genuine local additions across
+    /// this apply. Unlike <see cref="Force"/>, this is a durable per-profile policy and never
+    /// permits overwriting changed or deleted managed content or a path collision.</summary>
+    public bool PreserveLocalAdditions { get; init; }
+
+    /// <summary>The publisher generation currently applied locally, or null on a first import.
+    /// It is the same generation the preview evaluated.</summary>
+    public ShareProfileDocument? Previous { get; init; }
+}
+
+/// <summary>Optional adapter declaration for preserving genuine local additions across received
+/// profile updates. An adapter that does not implement this is treated as unable to preserve them:
+/// the core refuses the opt-in instead of writing a profile that ignores it.</summary>
+public interface IShareGameLocalAdditions
+{
+    /// <summary>Whether this adapter can identify genuine local additions, distinguish them from
+    /// changed or deleted managed content, detect collisions and stop on an unknown target.</summary>
+    bool SupportsLocalAdditions { get; }
 }
 
 /// <summary>One materialized profile generation. <see cref="LocalTargetId"/> is the game-owned id
@@ -431,6 +479,13 @@ public static class ShareCodes
     /// <summary>The feed now serves a different game or target identity. A new record is needed
     /// instead of mutating the followed one.</summary>
     public const string FeedIdentityChanged = "share.feed-identity-changed";
+
+    /// <summary>The installed adapter cannot safely preserve local additions.</summary>
+    public const string PreserveUnsupported = "share.preserve-unsupported";
+
+    /// <summary>Preserving local additions stopped on changed or deleted managed content, a path
+    /// collision or an unknown target. Force does not bypass this refusal.</summary>
+    public const string PreserveConflict = "share.preserve-conflict";
 }
 
 /// <summary>The exception every sharing refusal uses so a command can return a stable code and an
@@ -480,4 +535,9 @@ public static class ShareStatuses
 
     /// <summary>The update failed; the previous generation remains active.</summary>
     public const string Failed = "failed";
+
+    /// <summary>A newer revision cannot be applied safely while preserving local additions:
+    /// managed content changed or was deleted, a local addition collides, or the target is
+    /// unknown. The previous generation remains active and force does not bypass it.</summary>
+    public const string PreserveConflict = "preserve-conflict";
 }

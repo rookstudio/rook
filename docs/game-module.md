@@ -1,6 +1,6 @@
-# Add a game module
-
 Status: current · Owner: rook · Read next: [module-sdk.md](module-sdk.md)
+
+# Add a game module
 
 The base artifact has no game module. A game is a startup module under `modules/`: one project, one
 manifest, one `ILauncherModule`. Core discovers `modules/<id>/module.json` and never references the
@@ -140,6 +140,56 @@ detach (`launch.detach-hooks`); daemon default keeps it supervised so hooks run 
 Minecraft/Hytale/Sunrise), `Profile` (named desired state inside one install, e.g. RimWorld/DRG) or
 `Global` (one live state, e.g. tModLoader enabled set/SS14 server list). `GameTarget` carries stable
 id, name, version, content count, active/installed state, capability tokens and `GameTargetRules`.
+
+Set `GameCapabilities.Workspace` on the card, including before the first target exists.
+`GameWorkspaceLayout` describes presentation, not permissions:
+
+- `HomeTitle` names the shelf and `TargetKind` selects the preferred targets and creation kind.
+  An install remains visible until the first matching profile exists.
+- `Pages` orders `Targets`, `Content`, `Extensions` and `Advanced`. The first available page
+  opens by default. Content expands the selected profile's categories, extensions expand
+  [game tabs](module-surfaces.md). The host appends omitted slots and ignores duplicates.
+- `Shelf` and `Catalog` independently choose tiles or compact rows. `Emblem` chooses the
+  fallback artwork. `Groupings` and `SubtitleKeys` use display facts or `$version` / `$detail`.
+  The same subtitle follows the selection into Play.
+- `CreateFields` supplements the name. Use `Choices` for stored ids with readable labels,
+  `SeedKey` for initial values and `WhenSet` to depend on an earlier field. An empty optional
+  choice omits that option. Validate the entire request again in the game module.
+- Set `Import` to advertise a local archive picker and drop target. Declare the dotted extensions,
+  a short format label and whether the importer needs downloads. Import into a new named target;
+  validate the archive, reject collisions and never treat ordinary creation options as file grants.
+- Offer `Rename` and `Duplicate` on individual editable targets. `GameTargetCreateRequest.Source`
+  identifies the original target and action. Preserve its id on rename; a copy must be independent
+  and have a new id. Advertise `CanDelete` only when removal is safe. Built-in launch modes
+  belong in the picker, not the editable shelf.
+- For store discovery, order the game after the optional store provider. A read-only `library`
+  grant named `<store>-root` can use its `LibraryContentRoots` when no explicit root is set.
+  The resolved directories participate in consent; do not request the entire client directory.
+
+For example, an isolated game can open grouped instances with `version` and loader choices;
+a shared install can open mods first, with compact profiles and only a name to enter.
+Opening a profile is not activation. Use target rules for switching and only advertise
+launch for runnable targets. Modules without a layout keep the default workspace.
+
+For the installed list, publish exact entry ids in `Dependencies` and `Conflicts`. Mark
+managed entries with `Facts["editable"] = "false"` and validate the whole selection in
+`IContentEdit`. A `ContentBadge` on a catalog package or installed entry explains a
+classification; use the same label for items that belong in one filter. A badge grants
+no permissions. Set `OrderDescription` to explain what reordering changes and which
+constraints the loader still enforces. Do not offer order editing for a cosmetic sort.
+When changes to the active profile still need to be written to the game, set
+`RequiresDeployment` and implement `IContentDeployment`. The player can review and
+apply those changes separately. Never request deployment for an inactive profile.
+
+The desktop sends all chosen catalog items as one `ContentPlanRequest`. Resolve them together
+with existing roots and pinned versions. Give shared dependencies stable ids, report conflicts
+against the affected selection when known, and refuse a broken set before writing. A compatibility
+check may also try a smaller selection. Only the player's install action can apply it.
+
+For desktop **Play**, publish `launch.kind` in `GameTarget.Facts` with the exact subject kind
+registered for `ILaunchable` and its `IStorageBoundaryProvider`. When the runner needs a different
+id (for example a game and profile pair), also publish `launch.subject`; otherwise the target id
+is used. A target without a route cannot start implicitly. Never put a command line in either fact.
 
 ```csharp
 new GameTarget(Id, DisplayName, profile.Name, profile.Name,

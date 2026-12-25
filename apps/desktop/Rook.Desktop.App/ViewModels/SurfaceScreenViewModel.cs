@@ -1,4 +1,5 @@
 using Re.Product;
+using Rook.Desktop.Core.Navigation;
 
 namespace Rook.Desktop.App.ViewModels;
 
@@ -55,14 +56,21 @@ public sealed class SurfaceNavItem : ObservableObject, IDesktopDestination
 }
 
 /// <summary>One projected surface section.</summary>
-public sealed class SurfaceSectionViewModel
+public sealed class SurfaceSectionViewModel : ObservableObject
 {
+    private bool _isExpanded;
+
     /// <summary>Creates a section projection.</summary>
-    public SurfaceSectionViewModel(string id, string title, IReadOnlyList<SurfaceItemViewModel> items)
+    public SurfaceSectionViewModel(
+        string id,
+        string title,
+        IReadOnlyList<SurfaceItemViewModel> items,
+        bool isExpanded = true)
     {
         Id = id;
         Title = title;
         Items = items;
+        _isExpanded = isExpanded && items.Count > 0;
     }
 
     /// <summary>Section id.</summary>
@@ -76,9 +84,17 @@ public sealed class SurfaceSectionViewModel
 
     /// <summary>Whether this section has at least one item.</summary>
     public bool HasItems => Items.Count > 0;
+
+    /// <summary>Whether the section body is shown in the generic renderer.</summary>
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set => SetProperty(ref _isExpanded, value);
+    }
 }
 
-/// <summary>One projected surface item; items carrying a game id open that game workspace.</summary>
+/// <summary>One projected surface item; items carrying a game id open that game workspace and
+/// items carrying a provider form open the host form or read-only details.</summary>
 public sealed class SurfaceItemViewModel : ObservableObject
 {
     private bool _isSelected;
@@ -98,6 +114,7 @@ public sealed class SurfaceItemViewModel : ObservableObject
             : item.Title;
         Subtitle = item.Subtitle ?? string.Empty;
         GameId = item.GameId;
+        Form = item.Form;
         ActivateCommand = new RelayCommand(() => activate(this));
     }
 
@@ -116,11 +133,28 @@ public sealed class SurfaceItemViewModel : ObservableObject
     /// <summary>Optional game workspace id; blank or null items are informational only.</summary>
     public string? GameId { get; }
 
+    /// <summary>Optional provider-owned form supplied for this exact item.</summary>
+    public SurfaceForm? Form { get; }
+
+    /// <summary>Whether this item carries a provider form, including read-only forms.</summary>
+    public bool HasForm => Form is not null;
+
     /// <summary>Whether secondary text is present.</summary>
     public bool HasSubtitle => Subtitle.Length > 0;
 
     /// <summary>Whether activating this item opens a game workspace.</summary>
     public bool CanOpen => !string.IsNullOrWhiteSpace(GameId);
+
+    /// <summary>Whether activating this item opens the host form or read-only details.</summary>
+    public bool OpensForm => Form is not null;
+
+    /// <summary>Row action label for the generic renderer.</summary>
+    public string ActionLabel => Form is not null
+        ? SurfaceFormRouting.ActionLabel(Form)
+        : CanOpen ? "Open" : "Details";
+
+    /// <summary>Whether activating this item opens a game workspace, a form or read-only details.</summary>
+    public string? GameTarget => CanOpen ? GameId : null;
 
     /// <summary>Selects and optionally opens the item.</summary>
     public RelayCommand ActivateCommand { get; }
@@ -134,10 +168,13 @@ public sealed class SurfaceItemViewModel : ObservableObject
 }
 
 /// <summary>Projects one module surface into navigable sections and items. It only forwards the
-/// open-game and refresh intent supplied by the shell; the host keeps layout, routing and safety.</summary>
+/// open-game, open-form and refresh intent supplied by the shell; the host keeps layout, routing
+/// and safety.</summary>
 public sealed class SurfaceScreenViewModel : ObservableObject
 {
     private readonly Action<string> _openGame;
+    private readonly Action<string, string>? _openForm;
+    private ModuleSurface? _snapshot;
     private IReadOnlyList<SurfaceSectionViewModel> _sections = [];
     private IReadOnlyList<SurfaceItemViewModel> _items = [];
     private string _surfaceId = string.Empty;
@@ -148,11 +185,15 @@ public sealed class SurfaceScreenViewModel : ObservableObject
     private bool _isUnavailable;
 
     /// <summary>Creates the renderer projection with shell-owned commands.</summary>
-    public SurfaceScreenViewModel(Action<string> openGame, Func<Task> refresh)
+    public SurfaceScreenViewModel(
+        Action<string> openGame,
+        Func<Task> refresh,
+        Action<string, string>? openForm = null)
     {
         ArgumentNullException.ThrowIfNull(openGame);
         ArgumentNullException.ThrowIfNull(refresh);
         _openGame = openGame;
+        _openForm = openForm;
         RefreshCommand = new AsyncRelayCommand(refresh);
     }
 
@@ -198,9 +239,21 @@ public sealed class SurfaceScreenViewModel : ObservableObject
     public void Project(ModuleSurface surface, bool active)
     {
         ArgumentNullException.ThrowIfNull(surface);
+        if (ReferenceEquals(_snapshot, surface))
+        {
+            if (SetProperty(ref _isActive, active, nameof(IsActive)))
+                OnPropertyChanged(nameof(IsEmpty));
+            return;
+        }
         var sameSurface = !_isUnavailable
             && string.Equals(_surfaceId, surface.Id, StringComparison.Ordinal);
         var previous = sameSurface ? SelectedItem : null;
+        var previousExpansion = new Dictionary<string, bool>(StringComparer.Ordinal);
+        if (sameSurface)
+        {
+            foreach (var existing in _sections)
+                previousExpansion.TryAdd(existing.Id, existing.IsExpanded);
+        }
         var sections = new List<SurfaceSectionViewModel>();
         var items = new List<SurfaceItemViewModel>();
         foreach (var section in surface.Sections ?? [])
@@ -217,11 +270,15 @@ public sealed class SurfaceScreenViewModel : ObservableObject
                 sectionItems.Add(projected);
                 items.Add(projected);
             }
+            var expanded = !previousExpansion.TryGetValue(sectionId, out var wasExpanded)
+                || wasExpanded;
             sections.Add(new SurfaceSectionViewModel(
                 sectionId,
                 string.IsNullOrWhiteSpace(section.Title) ? sectionId : section.Title,
-                sectionItems));
+                sectionItems,
+                expanded));
         }
+        _snapshot = surface;
         _surfaceId = surface.Id;
         _title = SurfaceNavItem.DisplayTitle(surface);
         _sections = sections;
@@ -253,6 +310,7 @@ public sealed class SurfaceScreenViewModel : ObservableObject
     /// <summary>Marks the route as loading before the shared library snapshot arrives.</summary>
     public void ShowLoading(string surfaceId, bool active = true)
     {
+        _snapshot = null;
         _surfaceId = surfaceId;
         _title = "Surface";
         _sections = [];
@@ -267,6 +325,7 @@ public sealed class SurfaceScreenViewModel : ObservableObject
     /// <summary>Marks a stale or unsupported route as unavailable.</summary>
     public void ShowUnavailable(string surfaceId, bool active = true)
     {
+        _snapshot = null;
         _surfaceId = surfaceId;
         _title = "Surface";
         _sections = [];
@@ -357,23 +416,37 @@ public sealed class SurfaceScreenViewModel : ObservableObject
         return true;
     }
 
-    /// <summary>Activates the selected item; items carrying a game id open that game workspace.
-    /// Returns false only when there is nothing selected.</summary>
+    /// <summary>Activates the selected item: provider forms open the host form or details, items
+    /// carrying a game id open that game workspace, and remaining items open read-only details
+    /// when the shell provides the form surface. Returns false only when there is nothing selected.</summary>
     public bool ActivateSelected()
     {
         var item = SelectedItem;
         if (item is null)
             return false;
-        if (item.CanOpen)
-            _openGame(item.GameId!);
+        OpenItem(item);
         return true;
     }
 
     private void ActivateItem(SurfaceItemViewModel item)
     {
         Select(item);
+        OpenItem(item);
+    }
+
+    private void OpenItem(SurfaceItemViewModel item)
+    {
+        if (item.Form is not null)
+        {
+            _openForm?.Invoke(_surfaceId, item.Id);
+            return;
+        }
         if (item.CanOpen)
+        {
             _openGame(item.GameId!);
+            return;
+        }
+        _openForm?.Invoke(_surfaceId, item.Id);
     }
 
     private void SetSelectedIndex(int index, bool notify = true)

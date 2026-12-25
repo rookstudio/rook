@@ -630,6 +630,28 @@ public sealed class ModuleRegistry
         return ResolveRoots(roots, provided, out error);
     }
 
+    // Both desktop consumers key rows by id. Pick the newest eligible release before
+    // display sorting or paging; never discard older versions from the resolver.
+    internal static IEnumerable<IEnumerable<ModuleRegistryEntry>> CatalogReleases(
+        IReadOnlyList<ModuleRegistryEntry> entries, out int hiddenForPlatform)
+    {
+        hiddenForPlatform = 0;
+        var releases = new List<(ModuleVersion Version, ModuleRegistryEntry Entry)>(entries.Count);
+        foreach (var entry in entries)
+        {
+            if (!ModulePlatforms.Supports(entry.Platforms))
+            {
+                hiddenForPlatform++;
+                continue;
+            }
+            if (entry.MinHostApi > ModuleContract.Version
+                || !ModuleVersion.TryParse(entry.Version, out var version, out _)) continue;
+            releases.Add((version, entry));
+        }
+        return releases.GroupBy(item => item.Entry.Id, StringComparer.Ordinal)
+            .Select(group => group.OrderByDescending(item => item.Version).Select(item => item.Entry));
+    }
+
     private ModuleRegistryResolution? ResolveRoots(
         IReadOnlyList<RootRequest> roots,
         IReadOnlyDictionary<string, string>? provided,

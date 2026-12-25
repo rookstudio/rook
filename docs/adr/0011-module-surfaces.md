@@ -47,6 +47,33 @@ with the CLI, not a private widget tree for one client.
    additive within host contract 5: a module without a provider, a disabled provider or an older
    client keeps the installed-game Library and its local preferences.
 
+## Amendment — 2026-12-23
+
+Section items may also carry a bounded data-only `SurfaceForm` of `SettingField` values; the host
+reviews the exact change, requires a matching plan-bound `ConsentGrant` and calls an optional
+`ISurfaceFormProvider` only after fresh validation. Placements add `GameTab` and `GameMenu` for
+game-bearing sections. The host still owns rendering, review, focus, navigation and safety; no
+module supplies XAML, raw paths, executables, commands or launch arguments, and data-only forms
+require no native-view session approval ([ADR 0013](0013-desktop-session-trust.md)).
+
+Surface providers may also declare private live exchanges: each action lists its effect tokens
+(`write`, `delete`, `network`, `process`) statically, unknown actions/effects are refused, read-only
+actions return a direct short-lived result, and effectful actions require a host-reviewed plan and
+plan-bound `ConsentGrant` before the provider runs. Results are never persisted, logged, listed in
+overview/history or treated as surface state; inputs/options are bounded and redacted from errors.
+The desktop SDK exposes this only as a scoped delegate on the live surface, plus host-owned
+navigation (`OpenGame`, `OpenGameAtTarget`, `OpenModules`, `OpenLibrary`), an explicit host review
+overlay, and a profile exchange factory implemented by the bundled Sharing view. `Profiles` and
+review-host access are supplied only to trusted bundled companions, never separately installed
+third-party views; profile receipt still previews and requires consent, attaches only an explicitly
+selected owned profile, and a module requirement never grants install authority. A version-1
+catalog-less surface with only app-bar mounts and one static row may render as an anchored status
+flyout instead of a screen; the shell still owns all rendering, review, navigation and safety.
+Trusted native companions may publish optional sidebar badge or activity through
+`IDesktopNavigationStatus`; the shell mirrors it onto the existing sidebar link only while that
+route is active with a live view and clears it on deactivation, detach or replacement, without
+adding a placement or page-bar indicator.
+
 ## Consequences
 
 The CLI, daemon, Library and Play read one overlay and one alias set. A new screen or catalog

@@ -36,6 +36,18 @@ public static class PlatformPaths
     public static string PreferencesFilePath() =>
         Path.Combine(ConfigDirectory(), PreferencesFileName);
 
+    /// <summary>Full path of the local desktop preferences file for an explicit developer profile
+    /// root, matching the shared <c>&lt;root&gt;/config/rook</c> product layout without touching
+    /// the process environment.</summary>
+    internal static string PreferencesFilePath(string? profileRoot) =>
+        string.IsNullOrWhiteSpace(profileRoot)
+            ? PreferencesFilePath()
+            : Path.Combine(
+                Path.GetFullPath(profileRoot),
+                "config",
+                Re.Product.DaemonEndpointPaths.ProductDirectory,
+                PreferencesFileName);
+
     /// <summary>Path of a bundled <c>rl</c> launcher placed beside the desktop executable.</summary>
     public static string BundledLauncherPath() =>
         Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "rl.exe" : "rl");

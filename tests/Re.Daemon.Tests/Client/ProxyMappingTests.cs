@@ -32,6 +32,8 @@ public sealed class ProxyMappingTests
             .Append(typeof(IApplicationApi))
             .Append(typeof(ISurfaceApi))
             .Append(typeof(ISurfaceInstallApi))
+            .Append(typeof(ISurfaceFormApi))
+            .Append(typeof(ISurfaceExchangeApi))
             .SelectMany(contract => contract.GetMethods())
             .Where(method => !method.IsSpecialName)
             .Select(method => method.Name)
@@ -96,6 +98,50 @@ public sealed class ProxyMappingTests
                 new EffectPlanReply(plan),
                 client => client.PlanSurfaceInstallAsync(request),
                 plan);
+        }
+        {
+            var request = ProtocolTestData.SurfaceForm();
+            var plan = Raw<EffectPlanView>();
+            await ReplyCaseAsync<EffectPlanReply, EffectPlanView>(
+                covered,
+                nameof(DaemonClient.PlanSurfaceFormAsync),
+                new PlanSurfaceFormCall(request),
+                new EffectPlanReply(plan),
+                client => client.PlanSurfaceFormAsync(request),
+                plan);
+        }
+        {
+            var request = ProtocolTestData.SurfaceExchange();
+            var result = new SurfaceExchangeResult("read-only-output", null, "rev-exchange-2");
+            await ReplyCaseAsync<SurfaceExchangeReply, SurfaceExchangeResult>(
+                covered,
+                nameof(DaemonClient.ExchangeSurfaceAsync),
+                new ExchangeSurfaceCall(request),
+                new SurfaceExchangeReply(result),
+                client => client.ExchangeSurfaceAsync(request),
+                result);
+        }
+        {
+            var request = ProtocolTestData.SurfaceExchange();
+            var plan = Raw<EffectPlanView>();
+            await ReplyCaseAsync<EffectPlanReply, EffectPlanView>(
+                covered,
+                nameof(DaemonClient.PlanSurfaceExchangeAsync),
+                new PlanSurfaceExchangeCall(request),
+                new EffectPlanReply(plan),
+                client => client.PlanSurfaceExchangeAsync(request),
+                plan);
+        }
+        {
+            var request = ProtocolTestData.SurfaceExchange();
+            var result = new SurfaceExchangeResult("mutated-output", null, "rev-exchange-3");
+            await ReplyCaseAsync<SurfaceExchangeReply, SurfaceExchangeResult>(
+                covered,
+                nameof(DaemonClient.SubmitSurfaceExchangeAsync),
+                new SubmitSurfaceExchangeCall(request, consent),
+                new SurfaceExchangeReply(result),
+                client => client.SubmitSurfaceExchangeAsync(request, consent),
+                result);
         }
         {
             var report = new DoctorReport([], Truncated: false);
@@ -823,6 +869,14 @@ public sealed class ProxyMappingTests
             new InstallSurfacePackageCall(surfaceInstall, consent, "key-install-surface"),
             client => client.InstallSurfacePackageAsync(
                 surfaceInstall, consent, "key-install-surface"));
+
+        var surfaceForm = ProtocolTestData.SurfaceForm();
+        await StartCaseAsync<bool>(
+            covered,
+            nameof(DaemonClient.SubmitSurfaceFormAsync),
+            new SubmitSurfaceFormCall(surfaceForm, consent, "key-submit-surface-form"),
+            client => client.SubmitSurfaceFormAsync(
+                surfaceForm, consent, "key-submit-surface-form"));
 
         var unsandboxedConsent = new ConsentGrant(
             "module-plan", "module-hash", [EffectKind.Write, EffectKind.Execute]);

@@ -37,6 +37,7 @@ public sealed class DesktopComposition : IAsyncDisposable
     private Task? _disposeTask;
     private int _uiShutdown;
     private int _initialized;
+    private bool _preferencesLoaded;
     private int _disposed;
 
     private DesktopComposition(
@@ -189,7 +190,8 @@ public sealed class DesktopComposition : IAsyncDisposable
             ?? DaemonEndpointPaths.ResolveFromEnvironment(
                 profileRoot: startup.ProfileRoot,
                 portableRoot: startup.PortableRoot);
-        var preferencesPath = options.PreferencesPath ?? PlatformPaths.PreferencesFilePath();
+        var preferencesPath = options.PreferencesPath
+            ?? PlatformPaths.PreferencesFilePath(startup.ProfileRoot);
         var timeProvider = options.TimeProvider ?? TimeProvider.System;
         var launcher = options.Launcher;
         if (launcher is null)
@@ -286,16 +288,25 @@ public sealed class DesktopComposition : IAsyncDisposable
             desktopSurfaces: options.DesktopSurfaces ?? BundledDesktopSurfaces.Create());
     }
 
+    internal async Task LoadWindowPreferencesAsync(CancellationToken ct)
+    {
+        if (_preferencesLoaded) return;
+        Preferences = await PreferencesStore.LoadAsync(ct).ConfigureAwait(false);
+        _preferencesLoaded = true;
+    }
+
     /// <summary>Loads preferences, probes/connects the daemon, restores the saved route and only
     /// then constructs the shell so its constructor-time route activation runs against the
     /// established session and stamp. Unavailable and restart-required endpoints still produce a
     /// shell with visible typed errors and explicit Start/Retry actions.</summary>
-    public async Task InitializeAsync(CancellationToken ct = default)
+    public Task InitializeAsync(CancellationToken ct = default) => InitializeAsync(ct, null);
+
+    internal async Task InitializeAsync(CancellationToken ct, int? expectedHostPid)
     {
         if (Interlocked.Exchange(ref _initialized, 1) != 0)
             return;
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        Preferences = await PreferencesStore.LoadAsync(ct).ConfigureAwait(false);
+        await LoadWindowPreferencesAsync(ct).ConfigureAwait(false);
         var legacyPlayPreference = string.Equals(Preferences.LastRoute, "play", StringComparison.Ordinal);
         Theme.Apply(Preferences.ThemeId, Avalonia.Application.Current);
         PresentedError? connectFailure = null;
@@ -310,6 +321,14 @@ public sealed class DesktopComposition : IAsyncDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             connectFailure = ErrorPresenter.Present(exception);
+        }
+        if (expectedHostPid is { } pid &&
+            (Session.Status is not { Running: true, PidAlive: true, Snapshot: { } snapshot } status
+             || status.Pid != pid || snapshot.Pid != pid
+             || snapshot.WireVersion != DaemonWire.WireVersion
+             || snapshot.ModuleContractVersion != ModuleContract.Version.ToString(CultureInfo.InvariantCulture)))
+        {
+            throw new InvalidOperationException("The development daemon did not match the supervised host.");
         }
         try
         {
@@ -337,6 +356,34 @@ public sealed class DesktopComposition : IAsyncDisposable
         else if (Navigation.LastError is { } navigationError)
             shell.ShowError(navigationError);
         Shell = shell;
+    }
+
+    // Restored game and settings routes need the module rail too. Wait for the
+    // local overview or a typed failure, never for Discover's network I/O.
+    internal async Task PrepareFirstFrameAsync(CancellationToken ct)
+    {
+        if (Session.State is not (DaemonConnectionState.Ready or DaemonConnectionState.Draining))
+            return;
+        var library = Shell!.Library;
+        if (library.HasLoaded || library.Error is not null) return;
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Observe()
+        {
+            if (library.HasLoaded || !library.IsLoading)
+                ready.TrySetResult();
+        }
+        library.Changed += Observe;
+        try
+        {
+            if (!library.IsLoading && !library.HasLoaded && library.Error is null)
+                _ = library.EnsureLoadedAsync(ct);
+            Observe();
+            await ready.Task.WaitAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            library.Changed -= Observe;
+        }
     }
 
     /// <summary>Creates the UI-thread adapter root over the initialized shell. Must be called on
@@ -371,7 +418,7 @@ public sealed class DesktopComposition : IAsyncDisposable
     {
         if (!Dispatcher.UIThread.CheckAccess())
             return;
-        if (Shell is null && _shellWindow is null)
+        if (_shellWindow is null)
             return;
         ShutdownUiCore();
     }

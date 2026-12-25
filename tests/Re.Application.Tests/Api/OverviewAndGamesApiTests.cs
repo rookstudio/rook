@@ -292,7 +292,23 @@ public sealed class OverviewAndGamesApiTests
     public async Task Launch_preview_and_apply_are_plan_first_and_record_state()
     {
         var fixture = await LaunchFixture.CreateAsync();
-        var game = new ApiFakeGame(ApiFixtures.Status());
+        var status = ApiFixtures.Status();
+        var game = new ApiFakeGame(status with
+        {
+            Targets =
+            [
+                status.Targets[0] with
+                {
+                    Id = "display-id",
+                    Facts = new Dictionary<string, string>
+                    {
+                        ["launch.kind"] = LaunchFixture.Kind,
+                        ["launch.subject"] = "main",
+                    },
+                },
+                status.Targets[1],
+            ],
+        });
         var registry = new GameStatusRegistry();
         registry.Add(game);
         var runtime = ApplicationRuntime.Create(new ApplicationApiDependencies
@@ -306,9 +322,15 @@ public sealed class OverviewAndGamesApiTests
             ModuleContractVersion = "4",
         });
 
-        var command = new LaunchCommand("eco:test", "main", SubjectKind: LaunchFixture.Kind);
+        var unbound = await runtime.Api.PreviewLaunchAsync(new LaunchCommand("eco:test", "alt"));
+        unbound.CanApply.Should().BeFalse("another build must not inherit a loaded runner");
+        unbound.Diagnostics.Should().Contain(d => d.Code == "launch.no-provider");
+
+        var command = new LaunchCommand("eco:test", "display-id");
         var plan = await runtime.Api.PreviewLaunchAsync(command);
         plan.CanApply.Should().BeTrue();
+        plan.SubjectKind.Should().Be(LaunchFixture.Kind);
+        plan.SubjectId.Should().Be("main");
         plan.Effects.Should().Contain(effect => effect.Kind == EffectKind.Process);
         plan.RequiredGrants.Should().Contain(EffectKind.Process);
         plan.Consent.Should().NotBeNullOrWhiteSpace();
@@ -335,6 +357,37 @@ public sealed class OverviewAndGamesApiTests
         events.Should().Contain(evt => evt is OperationFinishedEvent);
         events.Select(evt => evt.Sequence).Should().BeInAscendingOrder();
         runtime.State.Snapshot().Revision.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Launch_preview_surfaces_two_process_effects_when_a_hook_reuses_the_game_executable()
+    {
+        var fixture = await LaunchFixture.CreateAsync();
+        fixture.Runner.PostExitSameExecutable = true;
+        var game = new ApiFakeGame(ApiFixtures.Status());
+        var registry = new GameStatusRegistry();
+        registry.Add(game);
+        var runtime = ApplicationRuntime.Create(new ApplicationApiDependencies
+        {
+            Games = registry,
+            Targets = new GameTargetRegistry(registry),
+            Launch = fixture.Workflow,
+            CatalogGeneration = "gen-1",
+            CatalogDigest = "digest-1",
+            TrustMode = "permissive",
+            ModuleContractVersion = "4",
+        });
+
+        var plan = await runtime.Api.PreviewLaunchAsync(
+            new LaunchCommand("eco:test", "main", SubjectKind: LaunchFixture.Kind));
+
+        plan.CanApply.Should().BeTrue();
+        var processes = plan.Effects
+            .Where(effect => effect.Kind == EffectKind.Process)
+            .ToArray();
+        processes.Should().HaveCount(2);
+        processes.Select(effect => effect.Scope).Distinct().Should().ContainSingle();
+        plan.RequiredGrants.Should().Equal(EffectKind.Process);
     }
 
     [Fact]
@@ -530,6 +583,8 @@ public sealed class OverviewAndGamesApiTests
                 new InMemorySecretVault());
             host.AddPlugin(new PluginId("test.vocabulary"), new VocabularyPlugin(), TrustLevel.Trusted);
             host.AddPlugin(new PluginId("test.launch"), new LaunchPlugin(runner), TrustLevel.Signed);
+            host.AddPlugin(new PluginId("other.launch"),
+                new LaunchPlugin(new RecordingLaunch(), "eco:other/launch"), TrustLevel.Signed);
             await host.BuildAsync();
             var workspace = new KernelWorkspace(Path.Combine(
                 Path.GetTempPath(), $"re-api-launch-{Guid.NewGuid():N}"));
@@ -556,13 +611,13 @@ public sealed class OverviewAndGamesApiTests
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
-    private sealed class LaunchPlugin(RecordingLaunch runner) : IPlugin
+    private sealed class LaunchPlugin(RecordingLaunch runner, string kind = LaunchFixture.Kind) : IPlugin
     {
         public void Configure(IPluginBuilder builder)
         {
             builder.Contribute(
                 VocabularyPoints.SubjectKinds,
-                new SubjectKindDeclaration(LaunchFixture.Kind, [Aspects.Launchable], "Launch test"));
+                new SubjectKindDeclaration(kind, [Aspects.Launchable], "Launch test"));
             builder.Export<ILaunchable>(_ => runner);
             builder.Export<IStorageBoundaryProvider>(_ => new Boundaries());
         }
@@ -587,6 +642,8 @@ public sealed class OverviewAndGamesApiTests
 
         public int Starts { get; private set; }
 
+        public bool PostExitSameExecutable { get; set; }
+
         public Task<LaunchDescription> DescribeAsync(
             EntityRef subject, LaunchRequest request, CancellationToken ct) =>
             Task.FromResult(new LaunchDescription(
@@ -602,6 +659,15 @@ public sealed class OverviewAndGamesApiTests
                 {
                     ["RE_API_TEST"] = "1",
                 },
+                PostExit = PostExitSameExecutable
+                    ? [new LaunchHook(
+                        "Same-executable post-exit hook",
+                        Executable,
+                        [],
+                        subject.Id,
+                        new Dictionary<string, string>(),
+                        new Dictionary<string, string>())]
+                    : null,
             });
 
         public async Task<ProcessOutcome> StartAsync(

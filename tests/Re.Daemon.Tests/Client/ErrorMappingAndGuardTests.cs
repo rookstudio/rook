@@ -220,6 +220,8 @@ public sealed class ErrorMappingAndGuardTests
             nameof(RevokeModuleUnsandboxedCall),
             nameof(EditSurfaceCall),
             nameof(InstallSurfacePackageCall),
+            nameof(SubmitSurfaceFormCall),
+            nameof(SubmitSurfaceExchangeCall),
         });
     }
 

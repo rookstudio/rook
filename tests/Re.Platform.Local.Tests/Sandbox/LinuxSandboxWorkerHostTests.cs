@@ -314,6 +314,26 @@ public sealed class LinuxSandboxWorkerHostTests
         Assert.Equal(SandboxGuestOperations.Register, admission.WorkerOperation);
         Assert.NotNull(admission.HostCalls);
 
+        const int payloadBytes = 16 * 1024 * 1024;
+        var staged = host.Admit(request with
+        {
+            Operation = SandboxGuestOperations.Status,
+            StagedResponseBytes = payloadBytes,
+        });
+        Assert.True(staged.IsAllowed, Describe(staged.Refusals));
+        var stagedLimits = Assert.IsType<SandboxWorkerAdmission>(staged.Admission).Plan.Limits;
+        Assert.True(stagedLimits.OutputBytes > 4L * ((payloadBytes + 2) / 3));
+        Assert.True(admission.Plan.Limits.OutputBytes < payloadBytes);
+        Assert.True(stagedLimits.WallTime > admission.Plan.Limits.WallTime);
+        var launch = host.Admit(request with
+        {
+            Operation = SandboxGuestOperations.Status,
+            WaitForSession = true,
+        });
+        var launchLimits = Assert.IsType<SandboxWorkerAdmission>(launch.Admission).Plan.Limits;
+        Assert.True(launchLimits.WallTime > stagedLimits.WallTime);
+        Assert.Equal(admission.Plan.Limits.OutputBytes, launchLimits.OutputBytes);
+
         var call = new SandboxHostCall("guest.bootstrap", null, "{}");
         var reply = await admission.HostCalls!(call, CancellationToken.None);
         Assert.True(reply.Succeeded);

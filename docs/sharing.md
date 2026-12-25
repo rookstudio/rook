@@ -1,6 +1,6 @@
-# Shared game profiles
-
 Status: current · Owner: rook · Read next: [game-module.md](game-module.md)
+
+# Shared game profiles
 
 Game-neutral answer to a modpack code: capture a local target, send a compact code, and another
 launcher reproduces the build through that game's installer. The core owns identity, revisions,
@@ -64,11 +64,13 @@ publish refreshes first (`Refreshed: yes`) and never sends a stale revision.
 
 Schema 2 adds an optional content manifest (exact files/entries with stable id, hash, size,
 required); platform never parses game archives. This build accepts schema 2 only; schema 1 refused.
-`rl share preview` prints rows as `add`/`update`/`remove`/`keep`; desktop renders required locks,
-change kind, version, size and trust mark, re-previewing with `--skip` when an optional row is
-cleared so `planId` binds the selection. CLI `--only mods/sodium.jar,mods/iris.jar` / `--skip
+`rl share preview` prints rows as `add`/`update`/`remove`/`keep`/`preserve`; the desktop review
+renders each row with change kind, version, size and a required lock. Import applies the reviewed
+full plan; optional rows are omitted only through the CLI selection, which re-previews so `planId`
+binds the exact selection. CLI `--only mods/sodium.jar,mods/iris.jar` / `--skip
 mods/old.jar` are mutually exclusive, validated against the manifest before the adapter runs and
-retained on followed records. No manifest refuses both flags.
+retained on followed records. No manifest refuses both flags (`--skip` of a required row and
+`--only` that leaves one out are refused).
 
 `rl share code` prints a panel on a terminal; when stdout is redirected or `--out -` is given, only
 the bare code + newline goes to stdout and metadata moves to stderr, so `rl share code Coop >
@@ -85,6 +87,73 @@ preview and import refuses `share.plan-changed` before writes; preview is read-o
 in status/payload; exit 1 is a real failure (feed unreachable/unreadable, invalid code, different
 profile).
 
+## Desktop sharing
+
+The bundled Sharing view (trusted `Re.Module.Sharing.Desktop` companion, build-time referenced by
+the in-tree Desktop from the bundled Sharing module) renders the `sharing.status` route.
+When the native view is absent or declines the
+snapshot, the host-rendered data surface remains usable (local targets have the `Share via Rook`
+form, profiles remain listed, and no private exchange is required). If the connected daemon lacks
+the exchange capability, the native view reports it as unavailable instead of inventing data. The
+desktop management view shows `Received` and `My shares` scope segments with counts, per-profile
+cards, and explicit advanced settings per card. Its existing sidebar link shows the total
+shared-profile count as a badge and activity while loading, refreshing or running an explicit
+operation. The pending row appears only for explicit page operations (not passive loading,
+refresh or review-embedded imports), and empty hints stay steady while loading. Nothing starts or
+imports automatically.
+
+**Creating and publishing.** Creation is offered only as **Share via Rook** on a game's Sharing tab
+(reachable from the game workspace tab or the Library/Play game menu): one reviewed form names the
+profile and optionally includes user-owned config files (off). It captures a local record and
+never publishes. The management view has no create action; its `My shares` empty state opens
+Library, while profile rows can open the matching game workspace when a live game item exists.
+Owned profiles offer **Copy code** (copies the
+self-contained `RLSHARE1` code only after the direct reply succeeds), **Publish to file** (host save
+picker suggests `<name>.rlshare`, appends the extension when missing) and **Update** (republishes
+to the recorded destination without another picker). Publishing captures the current local target
+first when its fingerprint changed, increments the revision and reports that refresh; it writes
+atomically through the existing publish path and never invents a hosted feed. If export or capture
+fails nothing is copied.
+
+**Receiving.** On `Received`, paste only a code that starts with `RLSHARE1:` or an `http(s)` link,
+or choose **Browse file** for a local `.rlshare` file; a pasted file path is refused. The paste
+field accepts at most 128 Ki characters and 256 KiB UTF-8: a larger value is refused (never
+truncated) with the instruction to save it as a `.rlshare` file and use Browse. A link is read only
+through the network-declared feed preview after that effect is reviewed; a code or chosen file is
+previewed locally. Preview covers the exact revision and plan id, profile/game/size, warnings,
+declared download sources, per-file changes and required locks, plus follow/auto-apply choices for
+a file or link (both off by default; auto-apply exists only under Follow and a feed). A one-shot
+code cannot be followed. **Include shared configuration files** stays off unless the adapter
+declares user-data writes and the person explicitly checks it. Only the import review's **Add
+profile** submits, through a host-reviewed plan and explicit consent bound to that exact plan,
+revision, sources and effects; cancellation or a stale/changed plan writes nothing and refreshes
+the preview. Feed loading, the background timer and opening Sharing never write a profile.
+
+A missing game adapter is not an install grant: preview still names the game and shows a
+**Required integrations** box with the provider identifiers it can derive from the manifest or
+payload (bounded), stating that adding a profile will not install them, blocks Add profile, and
+offers **Manage modules**. Nothing installs from a code or profile. Import failures keep the
+previous generation. Received cards distinguish pinned snapshots (no feed) from tracked profiles
+and expose **Sync now** only for tracked feeds, an auto-apply toggle only when the target permits it,
+and **Keep my extra mods** only when the adapter declares safe preservation (below). Removing a
+record deletes only the shared record and unreferenced blobs; the local game target is untouched.
+
+**Private exchange and desktop limits.** The native view uses only the surface's declared private
+exchange actions over `DesktopSurfaceContext.ExchangeAsync`; it never shells out or calls the
+daemon directly. Declared actions are `list`, `preview` and `code` (read-only), `previewFeed`
+(`network`), `import` (`network`, `write`), `publish` (`write`), `sync` (`network`, `write`),
+`setAutoApply`, `setKeepLocalExtras` and `refresh` (`write`), and `remove` (`delete`). The host plans every effectful action
+and requires explicit consent; item actions carry the live profile's opaque item id and
+provider-owned write revision, and import also binds the preview plan id, revision id, sources and
+choices. The surface snapshot contains no codes, feed URLs, filesystem paths or raw adapter errors;
+direct replies are short-lived and only `code` returns a share code. Reply size is bounded by the
+exchange transport: a profile whose code is too large to copy through the exchange is refused with
+advice to publish a `.rlshare` file, and an oversized preview asks for the file picker instead;
+inputs are never silently cut. Desktop feed checks are the explicit **Sync now** action (after host
+consent, using the record's stored source/write/user-data/replace consent and stopping on local
+changes, new sources or preservation conflicts) or the daemon's tracked-profile timer; opening
+Sharing or previewing never applies a revision.
+
 ## Update policy and safety
 
 - **pinned** (default one-shot): reproduce exact revision once, never poll. **track** (`--follow` from file/folder/URL): records exact source prefixes granted at import; a later revision declaring a new prefix reports `consent-required`; one-shot code cannot be followed.
@@ -99,6 +168,29 @@ profile).
 - **Feed cannot change identity:** different profile id refused; switching game id or platform target kind (`instance`/`profile`/`global`) is `share.feed-identity-changed`; reused revision with different content is a conflict; lower revision is `feed-older` (sync does not apply). Explicit `import --force` downgrades a new revision, never a new identity.
 - **Consent is explicit and prefix-scoped:** `--yes` covers local writes; `--allow-sources` accepts exact preview prefixes (or `all`); undeclared prefixes refused; later prefixes need new grant; re-import from another feed resets inherited auto-apply/user-data/replace/prefix consent. Adapter keeps its own bounded installer/source declarations.
 - **No credentials travel:** adapters strip sessions/tokens/machine paths at capture; core has no secret field.
+
+### Keeping genuine local additions
+
+A followed profile can opt in per profile to **Keep my extra mods**
+(`ShareRecord.PreserveLocalAdditions`, off by default; toggled in desktop advanced settings or via
+`ShareManager.SetPreserveLocalAdditionsAsync`). Only adapters implementing
+`IShareGameLocalAdditions` with `SupportsLocalAdditions = true` may use it. Recipes profiles
+(including R.E.P.O. and other pack profiles) declare it; Minecraft and the other current adapters
+do not, so enabling it there is refused with `share.preserve-unsupported` and desktop does not
+offer the toggle. A different feed resets the opt-in; a same-feed re-import keeps it unless
+changed.
+
+Preservation keeps only genuine local extra packages: packages in the local profile that neither
+the previously applied generation nor the incoming one manages. Publisher-managed packages and
+config attachments remain exact. The update stops with `share.preserve-conflict` (check status
+`preserve-conflict`; the previous generation stays active) when a previously managed
+package/config was changed, deleted or made unreadable locally, when an extra package collides
+with a package or config path the incoming profile owns, or when the local target/profile is
+unknown or unreadable. `--force` never bypasses these refusals. Preservation does not relax source
+consent, required manifest entries, module availability or preview plan binding: new sources
+still need a fresh grant, required entries cannot be skipped, a missing adapter is never installed
+from code, and background apply runs only for opted-in auto-apply profiles whose target policy
+permits it.
 
 ## Adapters, storage and limits
 
@@ -131,3 +223,8 @@ code preview with sources/bytes, copy, join, check, rollback, publish. Join keep
 Auto-apply separate (`--auto-apply` only passed when Follow is enabled). `rl share sync --check` is
 the read-only status read; failed feed checks stay visible until next success. Daemon checks tracked
 profiles every 15 minutes and applies only auto-apply profiles; one-shot CLI schedules nothing.
+The desktop native view uses the surface's private exchange for the same operations plus explicit
+**Keep my extra mods**; link preview carries the network effect, and import, publish, sync and
+toggles use the private exchange's effect consent. Host pickers choose local `.rlshare` source and
+destination files; pasted text accepts only a code or `http(s)` link, and no local directory is
+scanned implicitly. Feed reads are explicit or the daemon's auto-apply timer.

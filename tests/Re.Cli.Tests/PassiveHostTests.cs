@@ -679,6 +679,47 @@ public sealed class PassiveHostTests
     }
 
     [Fact]
+    public async Task PassiveModuleInventoryStaleRevisionFallsThroughToActiveComposition()
+    {
+        using var layout = new Layout();
+        var now = DateTimeOffset.UtcNow;
+        var catalog = new ModuleCatalogStore(Path.Combine(layout.Paths.Data, "catalog"))
+            .Publish([], now, "gen-1");
+        var store = ModuleInventoryReadModelStore.ForPaths(layout.Paths);
+        store.Write(InventorySnapshot(layout.Paths, catalog.Generation));
+        ProductCatalogRevision.Bump(layout.Paths).Should().BeTrue();
+
+        var stale = await PassiveHost.TryRunAsync(
+            ["--no-color", "module", "list"], layout.Paths, Version);
+
+        stale.Should().BeNull(
+            "a same-generation module mutation makes the passive inventory stale and the next "
+            + "read must republish through the active composition");
+        var usage = await PassiveHost.TryRunAsync(
+            ["--no-color", "module", "show"], layout.Paths, Version);
+        usage.Should().Be(2, "a usage error stays on the passive path without loading modules");
+    }
+
+    [Fact]
+    public void CatalogInvalidationDropsInventoryWhenRevisionMarkerCannotBeWritten()
+    {
+        using var layout = new Layout();
+        var now = DateTimeOffset.UtcNow;
+        var catalog = new ModuleCatalogStore(Path.Combine(layout.Paths.Data, "catalog"))
+            .Publish([], now, "gen-1");
+        var store = ModuleInventoryReadModelStore.ForPaths(layout.Paths);
+        store.Write(InventorySnapshot(layout.Paths, catalog.Generation));
+        Directory.CreateDirectory(Path.GetDirectoryName(layout.Paths.Cache)!);
+        File.WriteAllText(layout.Paths.Cache, "not a directory");
+
+        ModuleManagementOperations.InvalidateCatalogReadModels(layout.Paths);
+
+        File.Exists(store.SnapshotPath).Should().BeFalse(
+            "when the revision marker cannot be written the stale inventory is dropped so the "
+            + "next passive read still republishes through active composition");
+    }
+
+    [Fact]
     public void InventoryRejectsMismatchedCompatibilityAndBundleRequiresFreshProfile()
     {
         var now = DateTimeOffset.UtcNow;
@@ -727,6 +768,41 @@ public sealed class PassiveHostTests
         });
         store.TryRead(expected, out _, out error).Should().BeFalse();
         error.Should().Contain("catalog generation");
+
+        var inventoryExpected = ReadModelCompatibilityContext.ForModuleInventory(profile.Paths)
+            with
+            {
+                CatalogRevision = "revision-2",
+                RequireCatalogRevision = true,
+            };
+        store.Write(snapshot with
+        {
+            ValidationContext = snapshot.ValidationContext with
+            {
+                CatalogRevision = "revision-1",
+            },
+        });
+        store.TryRead(inventoryExpected, out _, out error).Should().BeFalse();
+        error.Should().Contain("catalog revision");
+
+        store.Write(snapshot with
+        {
+            ValidationContext = snapshot.ValidationContext with
+            {
+                CatalogRevision = null,
+            },
+        });
+        store.TryRead(inventoryExpected, out _, out error).Should().BeFalse();
+        error.Should().Contain("catalog revision");
+        store.TryRead(
+                inventoryExpected with
+                {
+                    CatalogRevision = null,
+                    RequireCatalogRevision = false,
+                },
+                out _,
+                out _)
+            .Should().BeTrue("a reader that does not bind revision still reads the generation");
 
         using var release = new Layout();
         var bundleCatalog = new ModuleCatalogStore(Path.Combine(release.Root, "catalog"))

@@ -161,9 +161,23 @@ public sealed class GameTargetRegistry(IGameStatusRegistry games, IPlayStats? st
                 GameTargetErrorCodes.NoLifecycle,
                 $"'{game.DisplayName}' does not expose a target creation rule.");
         }
+        if (request.Source is { } source)
+        {
+            var target = await FindAsync(gameId, source.TargetId, ct).ConfigureAwait(false);
+            if (target is null || target.Id != source.TargetId || target.Kind != request.Kind
+                || source.Action is not (GameTargetCapabilities.Rename or GameTargetCapabilities.Duplicate)
+                || !target.HasCapability(source.Action) || request.ImportPath is not null
+                || request.Options is { Count: > 0 } || request.AllowDownload)
+                throw new GameTargetException(GameTargetErrorCodes.NoCreate,
+                    $"'{game.DisplayName}' does not support this change to '{source.TargetId}'.");
+        }
         try
         {
             var created = await lifecycle.CreateTargetAsync(request, ct).ConfigureAwait(false);
+            if (request.Source is { } original
+                && (original.Action == GameTargetCapabilities.Rename) != (created.Id == original.TargetId))
+                throw new GameTargetException(GameTargetErrorCodes.CreateFailed,
+                    $"'{game.DisplayName}' returned an unexpected target identity.");
             if (!string.Equals(created.GameId, game.Id, StringComparison.Ordinal))
             {
                 throw new GameTargetException(
@@ -239,6 +253,7 @@ public sealed class GameTargetRegistry(IGameStatusRegistry games, IPlayStats? st
         var capabilities = Capabilities(game, status);
         var rules = new GameTargetRules(
             CanSelect: status.SelectedSubject is not null || status.Instances.Count > 1,
+            CanCreate: game is IGameTargetLifecycle,
             AllowsAutoApply: status.Instances.Count > 0);
         if (status.Instances.Count > 0)
         {

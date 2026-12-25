@@ -71,6 +71,24 @@ public sealed class PendingPromptSummaryTests
     }
 
     [Fact]
+    public async Task Reconnecting_does_not_offer_consent_to_a_partial_package_scope()
+    {
+        var coordinator = new OperationCoordinator(new StateHub("gen-1", "digest-1", "permissive", "4"));
+        var handle = await coordinator.StartAsync("module.install", "install", "Install", "test",
+            async (context, ct) =>
+            {
+                var scope = "Files\n" + new string('a', OperationCoordinator.MaxPendingPromptLineUtf8Bytes) + "\nwrite";
+                var answer = await context.PromptAsync(new OperationPrompt(
+                    string.Empty, PromptKind.Confirm, "Allow access?", Lines: [scope]) { IsModuleAccess = true }, ct);
+                return OperationRunResult<bool>.Success(answer.Confirmed == true);
+            });
+        var summary = await WaitForSummaryAsync(coordinator, handle.OperationId, item => item.PendingPromptsTruncated);
+        summary.PendingPrompts.Should().BeEmpty();
+        await coordinator.CancelOperationAsync(handle.OperationId);
+        (await handle.WaitAsync().WaitAsync(TimeSpan.FromSeconds(5))).Status.Should().Be(OperationStatus.Canceled);
+    }
+
+    [Fact]
     public async Task Summary_pending_prompts_are_redacted_and_bounded()
     {
         var state = new StateHub("gen-1", "digest-1", "permissive", "4");

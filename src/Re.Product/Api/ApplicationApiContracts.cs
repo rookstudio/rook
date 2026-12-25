@@ -27,9 +27,12 @@ public static class ApplicationApiVersion
     /// <see cref="ISurfaceApi"/> edit capability; minor 7 adds optional package offers and
     /// <see cref="ISurfaceInstallApi"/> for reviewed installs; minor 8 adds side-by-side update
     /// and explicit removal metadata with distinct removal plans and the daemon's negotiated
-    /// removal capability.
+    /// removal capability; minor 9 adds optional provider-owned surface forms and
+    /// <see cref="ISurfaceFormApi"/> for reviewed plans and submissions; minor 10 adds optional
+    /// private surface exchange with direct short-lived results and
+    /// <see cref="ISurfaceExchangeApi"/>.
     /// All additions are wire-compatible with earlier minor readers.</summary>
-    public const int Minor = 8;
+    public const int Minor = 10;
 
     /// <summary>The stable contract id a daemon handshake carries.</summary>
     public const string Contract = "re.application";
@@ -508,6 +511,34 @@ public static class ApiRedaction
                         ? null
                         : RedactText(item.Package.UpdateFrom),
                 },
+            Form = item.Form is null ? null : Redact(item.Form),
+        };
+    }
+
+    /// <summary>Redacts a surface form's human-facing labels, defaults and enum choices while
+    /// preserving its canonical field names, types, revision and closed effect tokens.</summary>
+    public static SurfaceForm Redact(SurfaceForm form)
+    {
+        ArgumentNullException.ThrowIfNull(form);
+        return form with
+        {
+            Fields = form.Fields is null ? [] : form.Fields.Select(Redact).ToArray(),
+            Submit = form.Submit is null ? null : RedactText(form.Submit),
+        };
+    }
+
+    /// <summary>Redacts one setting field's label, default and enum choices without touching its
+    /// canonical field name, declared type or read-only flag.</summary>
+    public static Re.Vocab.Core.SettingField Redact(Re.Vocab.Core.SettingField field)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        return field with
+        {
+            Label = RedactText(field.Label),
+            Default = field.Default is null ? null : RedactText(field.Default),
+            Choices = field.Choices is null
+                ? null
+                : field.Choices.Select(RedactText).ToArray(),
         };
     }
 

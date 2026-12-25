@@ -35,6 +35,12 @@ public sealed class UiThreadGate : IDisposable
             action();
             return;
         }
+        Enqueue(action);
+    }
+
+    // Unlike Post, leave the current event stack even when Core notifies from a UI command.
+    internal void Enqueue(Action action)
+    {
         _post(() =>
         {
             if (!_disposed)

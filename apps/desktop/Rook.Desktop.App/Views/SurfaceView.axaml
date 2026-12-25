@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Rook.Desktop.App.ViewModels"
              xmlns:views="using:Rook.Desktop.App.Views"
+             xmlns:ui="using:Respect.Avalonia.UI"
              x:Class="Rook.Desktop.App.Views.SurfaceView"
              x:DataType="vm:SurfaceScreenViewModel"
              x:CompileBindings="True"
@@ -9,10 +10,10 @@
              FocusAdorner="{x:Null}">
   <ScrollViewer>
     <StackPanel Spacing="16">
-      <DockPanel>
-        <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
+      <ui:PageHeader>
         <TextBlock Text="{Binding Title}" Classes="page-title" TextWrapping="Wrap" />
-      </DockPanel>
+        <Button Content="Refresh" Command="{Binding RefreshCommand}" />
+      </ui:PageHeader>
       <Border Classes="subtle" IsVisible="{Binding IsUnavailable}">
         <StackPanel Spacing="8">
           <TextBlock Text="This module surface is no longer available." FontWeight="SemiBold" TextWrapping="Wrap" />

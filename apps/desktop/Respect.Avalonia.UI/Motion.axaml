@@ -3,6 +3,20 @@
   <Style Selector="ui|Glyph">
     <Setter Property="IsHitTestVisible" Value="False" />
     <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Variant" Value="{DynamicResource RespectGlyphVariant}" />
+    <Setter Property="Animated" Value="{DynamicResource RespectGlyphMotion}" />
+    <Setter Property="Accent" Value="{DynamicResource RespectAccentBrush}" />
+  </Style>
+  <Style Selector="ui|NavigationItem[IsCurrent=True] /template/ ui|Glyph, Button.primary ui|Glyph">
+    <Setter Property="Accent" Value="{x:Null}" />
+  </Style>
+  <Style Selector="Window.motion ui|NavigationItem[IsBusy=True] /template/ Panel#Activity">
+    <Style.Animations>
+      <Animation Duration="0:0:0.85" IterationCount="Infinite">
+        <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="RotateTransform.Angle" Value="360" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
   </Style>
   <Style Selector="Window.motion ui|Glyph, ContextMenu.motion ui|Glyph, Window.motion ui|NavigationItem /template/ ui|Glyph">
     <Setter Property="Transitions">
@@ -35,7 +49,8 @@
       </Transitions>
     </Setter>
   </Style>
-  <Style Selector="Window.motion ui|NavigationItem /template/ Border#Row, ContextMenu.motion MenuItem /template/ Border#PART_LayoutRoot, Window.motion MenuFlyoutPresenter MenuItem /template/ Border#PART_LayoutRoot">
+  <Style Selector="Window.motion ui|DetailCard /template/ ToggleButton#PART_Toggle /template/ Border#HitArea,
+                   Window.motion ui|NavigationItem /template/ Border#Row, ContextMenu.motion MenuItem /template/ Border#PART_LayoutRoot, Window.motion MenuFlyoutPresenter MenuItem /template/ Border#PART_LayoutRoot">
     <Setter Property="Transitions">
       <Transitions>
         <BrushTransition Property="Background" Duration="0:0:0.105" Easing="CubicEaseOut" />

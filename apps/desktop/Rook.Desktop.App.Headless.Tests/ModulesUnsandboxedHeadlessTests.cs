@@ -144,9 +144,13 @@ public sealed class ModulesUnsandboxedHeadlessTests
         });
     }
 
-    private static async Task<UiTestHost> OpenModulesAsync(ScriptedApplicationApi api)
+    private static async Task<UiTestHost> OpenModulesAsync(
+        ScriptedApplicationApi api,
+        bool detailed = true)
     {
         var host = await UiTestHost.CreateAsync(api);
+        if (detailed)
+            await host.EnableDetailedReviewAsync();
         host.ViewModel.NavigateModulesCommand.Execute(null);
         await host.AwaitProjectedAsync(
             host.Shell.LastModulesActivation,
@@ -643,7 +647,6 @@ public sealed class ModulesUnsandboxedHeadlessTests
             consentTexts.Should().Contain(ModuleErrorCodes.UnsandboxedForceGuest);
             consentTexts.Should().Contain("force-guest ignores grants");
             consentTexts.Should().Contain(ModuleErrorCodes.UnsandboxedRefused);
-            consentTexts.Should().Contain("The host reported that this plan cannot be applied.");
         }
         finally
         {
@@ -794,6 +797,81 @@ public sealed class ModulesUnsandboxedHeadlessTests
             dialog.ApplyCommand.CanExecute(null).Should().BeFalse();
             var consentTexts = RenderedTexts(FindConsentDialog(host));
             consentTexts.Should().Contain(ApiErrorCodes.CapabilityUnavailable);
+        }
+        finally
+        {
+            await host.DisposeAsync();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Simple_default_unsandboxed_grant_names_module_risk_permissions_and_requires_deliberate_confirm()
+    {
+        var api = new ScriptedApplicationApi();
+        var plan = Plan();
+        var outcome = Outcome();
+        var feed = new OperationFeed();
+        var grantCalls = 0;
+        ConsentGrant? capturedGrant = null;
+        ConfigureCatalog(api);
+        api.PlanModuleUnsandboxedGrant = (moduleId, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            moduleId.Should().Be("sample-game");
+            return Task.FromResult(plan);
+        };
+        api.GrantModuleUnsandboxed = (moduleId, grant, key, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            grantCalls++;
+            capturedGrant = grant;
+            return Task.FromResult(Handle(
+                "op-simple-unsandboxed",
+                (after, token) => feed.Watch("op-simple-unsandboxed", after, token)));
+        };
+        api.GetOperation = (id, _) => Task.FromResult<OperationSummary?>(
+            new OperationSummary(
+                id,
+                "Grant unsandboxed execution to sample-game",
+                "module.unsandboxed.grant",
+                OperationStatus.Running,
+                0,
+                null,
+                WorkspaceTestData.At,
+                null,
+                0));
+        api.WatchOperation = (id, after, ct) => feed.Watch(id, after, ct);
+        api.GetOutcome = (id, _) => Task.FromResult<object?>(
+            new OperationOutcome<ModuleUnsandboxedOutcome>(
+                id,
+                OperationStatus.Succeeded,
+                outcome,
+                null,
+                []));
+
+        await using var host = await OpenModulesAsync(api, detailed: false);
+        try
+        {
+            var dialog = await OpenUnsandboxedDialogAsync(host);
+            dialog.DetailedReview.Should().BeFalse();
+            dialog.ShowSimpleConfirmation.Should().BeTrue();
+            dialog.ShowSimpleError.Should().BeFalse();
+            dialog.SimpleActionLabel.Should().Be("Allow full access");
+            dialog.SimpleMessage.Should().Contain("sample-game")
+                .And.Contain("full access")
+                .And.Contain("change files and saved data")
+                .And.Contain("run its code")
+                .And.Contain(plan.Risks[0]);
+            dialog.SimpleConfirmCommand.CanExecute(null).Should().BeTrue();
+            grantCalls.Should().Be(0, "an unsandboxed grant is never direct");
+
+            await dialog.SimpleConfirmCommand.ExecuteAsync();
+            await host.PumpUntilAsync(() => host.ViewModel.ConsentDialog is null);
+            grantCalls.Should().Be(1);
+            capturedGrant.Should().NotBeNull();
+            capturedGrant!.PlanId.Should().Be(plan.PlanId);
+            capturedGrant.PlanHash.Should().Be(plan.PlanHash);
+            capturedGrant.Granted!.OrderBy(kind => kind).Should().Equal(EffectKind.Write, EffectKind.Execute);
         }
         finally
         {

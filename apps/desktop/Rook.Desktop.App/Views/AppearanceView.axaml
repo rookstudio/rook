@@ -1,0 +1,141 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:Respect.Avalonia.UI"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             x:Class="Rook.Desktop.App.Views.AppearanceView"
+             x:DataType="vm:ShellWindowViewModel" x:CompileBindings="True">
+  <UserControl.Styles>
+    <Style Selector="ListBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="5,0" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ItemsPanel"><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></Setter>
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Margin" Value="4,0" />
+      <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="Plate" CornerRadius="10" BorderThickness="1" BorderBrush="Transparent"
+                  Background="{DynamicResource RespectHoverBrush}" Padding="0,10">
+            <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ListBoxItem:pointerover /template/ Border#Plate">
+      <Setter Property="Background" Value="{DynamicResource RespectPressedBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ Border#Plate">
+      <Setter Property="Background" Value="{DynamicResource RespectAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:focus-visible /template/ Border#Plate">
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectTextBrush}" />
+    </Style>
+    <Style Selector="ListBox.swatches ListBoxItem">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <Border Name="Plate" Width="38" Height="38" CornerRadius="19" BorderThickness="2" Padding="3">
+              <Border CornerRadius="14" Background="{TemplateBinding Background}">
+                <ui:Glyph Kind="Check" IsVisible="{TemplateBinding IsSelected}" Width="17" Height="17"
+                          Variant="regular" Foreground="{DynamicResource RespectOnAccentBrush}" />
+              </Border>
+            </Border>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TextBlock.kicker"><Setter Property="Margin" Value="10,8,0,0" /></Style>
+    <Style Selector="ListBoxItem TextBlock"><Setter Property="HorizontalAlignment" Value="Center" /></Style>
+    <Style Selector="ListBoxItem ui|Glyph"><Setter Property="Width" Value="24" /><Setter Property="Height" Value="24" /></Style>
+    <Style Selector="Border.sample">
+      <Setter Property="Width" Value="54" /><Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="5" /><Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="#40889099" />
+      <Setter Property="Child">
+        <Template>
+          <Grid ColumnDefinitions="14,*" Margin="3">
+            <Border Background="#558690A0" CornerRadius="2" />
+            <Border Margin="3,4,3,0" Height="3" VerticalAlignment="Top" Background="{DynamicResource RespectAccentBrush}" CornerRadius="2" />
+            <Border Grid.Column="1" Background="#608690A0" CornerRadius="2" Margin="3,2,3,13" />
+            <Border Grid.Column="1" Background="#408690A0" CornerRadius="2" Margin="3,12,12,5" />
+          </Grid>
+        </Template>
+      </Setter>
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="8">
+    <TextBlock Text="Appearance" Margin="10,5,0,0" FontSize="18" FontWeight="SemiBold" />
+    <TextBlock Classes="kicker" Text="THEME" />
+    <ListBox AutomationProperties.Name="Theme" SelectionMode="AlwaysSelected"
+             SelectedValueBinding="{CompiledBinding Tag, DataType={x:Type ListBoxItem}}"
+             SelectedValue="{Binding SelectedTheme, Mode=TwoWay}">
+      <ListBoxItem Tag="system" AutomationProperties.Name="System">
+        <StackPanel Spacing="6">
+          <Border Classes="sample">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                <GradientStop Offset="0.5" Color="#F4F5F8" /><GradientStop Offset="0.5" Color="#1B1D24" />
+              </LinearGradientBrush>
+            </Border.Background>
+          </Border>
+          <TextBlock Text="System" />
+        </StackPanel>
+      </ListBoxItem>
+      <ListBoxItem Tag="light" AutomationProperties.Name="Light">
+        <StackPanel Spacing="6"><Border Classes="sample" Background="#F4F5F8" /><TextBlock Text="Light" /></StackPanel>
+      </ListBoxItem>
+      <ListBoxItem Tag="dark" AutomationProperties.Name="Dark">
+        <StackPanel Spacing="6"><Border Classes="sample" Background="#1B1D24" /><TextBlock Text="Dark" /></StackPanel>
+      </ListBoxItem>
+    </ListBox>
+    <TextBlock Classes="kicker" Text="ACCENT" />
+    <ListBox Classes="swatches" AutomationProperties.Name="Accent" SelectionMode="AlwaysSelected"
+             SelectedValueBinding="{CompiledBinding Tag, DataType={x:Type ListBoxItem}}"
+             SelectedValue="{Binding SelectedAccent, Mode=TwoWay}">
+      <ListBoxItem Tag="ember" AutomationProperties.Name="Ember" ToolTip.Tip="Ember" Background="{DynamicResource Swatch.ember}" />
+      <ListBoxItem Tag="rose" AutomationProperties.Name="Rose" ToolTip.Tip="Rose" Background="{DynamicResource Swatch.rose}" />
+      <ListBoxItem Tag="iris" AutomationProperties.Name="Iris" ToolTip.Tip="Iris" Background="{DynamicResource Swatch.iris}" />
+      <ListBoxItem Tag="sky" AutomationProperties.Name="Sky" ToolTip.Tip="Sky" Background="{DynamicResource Swatch.sky}" />
+      <ListBoxItem Tag="lagoon" AutomationProperties.Name="Lagoon" ToolTip.Tip="Lagoon" Background="{DynamicResource Swatch.lagoon}" />
+      <ListBoxItem Tag="moss" AutomationProperties.Name="Moss" ToolTip.Tip="Moss" Background="{DynamicResource Swatch.moss}" />
+    </ListBox>
+    <TextBlock Classes="kicker" Text="ICONS" />
+    <ListBox AutomationProperties.Name="Icons" SelectionMode="AlwaysSelected"
+             SelectedValueBinding="{CompiledBinding Tag, DataType={x:Type ListBoxItem}}"
+             SelectedValue="{Binding SelectedGlyphStyle, Mode=TwoWay}">
+      <ListBoxItem Tag="line" AutomationProperties.Name="Line">
+        <StackPanel Spacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+            <ui:Glyph Kind="Library" Variant="line" /><ui:Glyph Kind="Gamepad" Variant="line" />
+          </StackPanel>
+          <TextBlock Text="Line" />
+        </StackPanel>
+      </ListBoxItem>
+      <ListBoxItem Tag="regular" AutomationProperties.Name="Regular">
+        <StackPanel Spacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+            <ui:Glyph Kind="Library" Variant="regular" /><ui:Glyph Kind="Gamepad" Variant="regular" />
+          </StackPanel>
+          <TextBlock Text="Regular" />
+        </StackPanel>
+      </ListBoxItem>
+      <ListBoxItem Tag="duo" AutomationProperties.Name="Duotone">
+        <StackPanel Spacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+            <ui:Glyph Kind="Library" Variant="duo" /><ui:Glyph Kind="Gamepad" Variant="duo" />
+          </StackPanel>
+          <TextBlock Text="Duotone" />
+        </StackPanel>
+      </ListBoxItem>
+    </ListBox>
+    <CheckBox Classes="appearance" Content="Animate icons" IsChecked="{Binding AnimateGlyphs, Mode=TwoWay}" />
+  </StackPanel>
+</UserControl>

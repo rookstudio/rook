@@ -135,13 +135,22 @@ public sealed record TargetSelectCommand(
     string TargetId,
     ConsentGrant Consent);
 
-/// <summary>Request to create a game-owned target.</summary>
+/// <summary>Request to create a game-owned target. <see cref="ImportPath"/> names the exact
+/// user-selected local archive to import; the host derives download permission from the game's
+/// declared import format and the matching <see cref="EffectKind.Network"/> consent grant.</summary>
 public sealed record GameTargetCreateCommand(
     string GameId,
     string Name,
     GameTargetKind Kind = GameTargetKind.Profile,
     IReadOnlyDictionary<string, string>? Options = null,
-    ConsentGrant? Consent = null);
+    ConsentGrant? Consent = null)
+{
+    /// <summary>Exact absolute path of a selected local archive when importing, or null.</summary>
+    public string? ImportPath { get; init; }
+
+    /// <summary>Exact target and named operation; mutually exclusive with import and options.</summary>
+    public GameTargetSource? Source { get; init; }
+}
 
 /// <summary>Request to delete a game-owned target.</summary>
 public sealed record GameTargetDeleteCommand(

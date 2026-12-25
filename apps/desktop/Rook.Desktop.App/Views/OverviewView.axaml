@@ -7,10 +7,10 @@
              x:CompileBindings="True">
   <ScrollViewer>
     <StackPanel Spacing="16">
-      <DockPanel>
-        <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
+      <ui:PageHeader>
         <TextBlock Text="Overview" Classes="page-title" />
-      </DockPanel>
+        <Button Content="Refresh" Command="{Binding RefreshCommand}" />
+      </ui:PageHeader>
       <Border Classes="subtle" IsVisible="{Binding HasError}">
         <views:ErrorDetailView DataContext="{Binding Error}" />
       </Border>

@@ -54,6 +54,7 @@ public sealed class GuestPluginExportHostTests
         var plugin = registration.Snapshot.Plugins.Should().ContainSingle().Subject;
         plugin.Exports.Should().Equal(
             GuestPluginExportNames.StorageBoundary,
+            GuestPluginExportNames.Reconcilable,
             GuestPluginExportNames.Launchable,
             GuestPluginExportNames.Snapshotable,
             GuestPluginExportNames.Presentable);
@@ -86,6 +87,16 @@ public sealed class GuestPluginExportHostTests
             .Should().BeOfType<GuestPresentableProxy>().Subject;
 
         var subject = new EntityRef("eco:fixture-exports", "ok");
+        var planner = services.GetService(typeof(IReconcilable)).Should().BeAssignableTo<IReconcilable>().Subject;
+        var steps = await planner.PlanAsync(subject, CancellationToken.None);
+        steps.Should().HaveCount(512);
+        steps[^1].Expected["instance/assets/511"].Should().Be(Promise.Of([255]));
+        foreach (var id in new[] { "escape", "ungranted" })
+        {
+            var refused = await FluentActions.Awaiting(() => planner.PlanAsync(
+                new EntityRef(subject.Kind, id), CancellationToken.None)).Should().ThrowAsync<GuestModuleFailure>();
+            refused.Which.Code.Should().Be("guest.invalid-result");
+        }
         var boundary = await storage.DescribeAsync(subject, CancellationToken.None);
         boundary.WritableRoots.Should().ContainSingle(root =>
             root.Kind == "fs" && root.Target == state && root.Custody == Custody.Owned);
@@ -650,8 +661,8 @@ public sealed class GuestPluginExportHostTests
         var grants = new ModuleSandboxGrants(
             [new SandboxStorageGrant("state", 1 << 20)],
             [],
-            [new SandboxRootGrant("var", "runtime", "read")],
-            [],
+            [new SandboxRootGrant("var", "runtime", "read"), new SandboxRootGrant("kernel-world", "game", "write")],
+            [new SandboxOriginGrant("fixture", "fixture.example", 443, "/")],
             [],
             [],
             [],
@@ -659,6 +670,7 @@ public sealed class GuestPluginExportHostTests
         var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["var"] = "/var",
+            ["kernel-world"] = writableRoot,
         };
         var resolvedWritableRoots = new Dictionary<string, string>(StringComparer.Ordinal)
         {

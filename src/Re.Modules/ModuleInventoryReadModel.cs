@@ -116,6 +116,20 @@ internal sealed class ModuleInventoryReadModelStore
     internal bool HasCatalogState =>
         Directory.Exists(_catalogRoot) || File.Exists(SnapshotPath);
 
+    /// <summary>Drops the published inventory so a passive module read cannot serve an observation
+    /// older than a committed module mutation. The next active composition republishes it.</summary>
+    internal void Invalidate()
+    {
+        try
+        {
+            if (File.Exists(SnapshotPath))
+                File.Delete(SnapshotPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     /// <summary>Reads a snapshot only when the current catalog pointer exists and its generation
     /// matches the snapshot. A pointer mismatch reports stale/unknown rather than a bundled
     /// fallback.</summary>
@@ -507,7 +521,8 @@ internal static class ModuleInventoryProjection
             observed.ToUniversalTime(),
             ReadModelValidationContext.Current(
                 catalog.Generation,
-                deployment.TrustPolicy.Mode.ToString().ToLowerInvariant()),
+                deployment.TrustPolicy.Mode.ToString().ToLowerInvariant(),
+                ProductCatalogRevision.Read(paths)),
             userRoot,
             (deployment.BundledRoots ?? []).ToArray(),
             inventory,

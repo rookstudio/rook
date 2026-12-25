@@ -80,6 +80,10 @@ public sealed record LoadedModule(
     /// it in-process. A guest never authorizes a desktop companion.</summary>
     internal bool Guest { get; init; }
 
+    // A guest entry is a host shim. Only components actually admitted in this generation
+    // can establish ownership of their in-process sibling assemblies.
+    internal Assembly[] HostComponents { get; init; } = [];
+
     /// <summary>The manifest assembly admitted for this loaded generation.</summary>
     internal string ManifestAssembly { get; init; } = string.Empty;
 
@@ -198,6 +202,8 @@ public sealed class LauncherModuleSet : IDisposable
 
     /// <summary>Modules in their declared dependency order.</summary>
     public List<LoadedModule> Modules { get; } = [];
+
+    internal bool IsCommandSubset { get; set; }
 
     /// <summary>Every plugin contributed by a module, in load order.</summary>
     public List<(PluginId Id, IPlugin Plugin)> Plugins { get; } = [];
@@ -1041,6 +1047,17 @@ public static partial class LauncherModuleLoader
                 GarbageCollectSnapshotObjects(snapshotCacheRoot!);
             }
         }
+        // Only the writable deployment owns pause markers. Staging and bundled roots must
+        // never be able to opt out of validation or suppress a launcher-owned package.
+        if (roots.Count > 0)
+        {
+            var userRoot = roots[^1];
+            manifests.RemoveAll(manifest => !admittedHostEntries.ContainsKey(manifest.Id)
+                && (admittedAddonEntries.ContainsKey(manifest.Id)
+                    || string.Equals(Path.GetDirectoryName(manifest.Directory),
+                        Path.TrimEndingDirectorySeparator(userRoot), StringComparison.Ordinal))
+                && ModulePackageState.IsDisabled(userRoot, manifest.Id));
+        }
         if (manifests.Count == 0)
             return result;
         if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
@@ -1137,6 +1154,7 @@ public static partial class LauncherModuleLoader
         // live in contributes.games[].roots and contributes.commandRoots; unknown and platform
         // roots keep the full composition.
         var activeModuleIds = ActiveModuleIds(manifests, activeCommandRoot);
+        result.IsCommandSubset = activeModuleIds is not null;
         if (activeModuleIds is not null && StartupTrace.IsEnabled)
             StartupTrace.Mark($"loader: active modules {activeModuleIds.Count}");
 
@@ -1228,8 +1246,11 @@ public static partial class LauncherModuleLoader
         var cacheHits = 0;
         var cacheFills = 0;
         var probeErrors = snapshotCacheRoot is not null ? new List<string>() : null;
-        foreach (var manifest in ordered)
+        var snapshots = new string?[ordered.Count];
+        List<int>? misses = null;
+        for (var index = 0; index < ordered.Count; index++)
         {
+            var manifest = ordered[index];
             if (!paths.TryGetValue(manifest.Id, out var path))
                 continue;
             if (!File.Exists(path))
@@ -1252,12 +1273,10 @@ public static partial class LauncherModuleLoader
                     manifest, snapshotCacheRoot, probeErrors);
             }
 
-            string? snapshot;
-            bool persistent = snapshotCacheRoot is not null;
             if (readySnapshot is not null)
             {
                 cacheHits++;
-                snapshot = readySnapshot;
+                snapshots[index] = readySnapshot;
             }
             else
             {
@@ -1312,34 +1331,61 @@ public static partial class LauncherModuleLoader
 
                 if (snapshotCacheRoot is null)
                 {
-                    snapshot = EphemeralSnapshot(manifest, result.Errors);
+                    snapshots[index] = EphemeralSnapshot(manifest, result.Errors);
                 }
                 else
                 {
-                    // Re-fingerprint after the source checks so the snapshot key names the exact
-                    // source tree that passed them, not a tree inspected before verification.
-                    var fillMetadataSignature =
-                        ComputeSnapshotMetadataSignature(manifest.Directory);
-                    var fillFingerprint = ModuleFingerprint(
-                        manifest.Directory, result.Errors);
-                    if (fillFingerprint is null)
-                        continue;
-                    snapshot = FillPersistentSnapshot(
-                        manifest, snapshotCacheRoot, fillFingerprint, result.Errors, out var filled);
+                    (misses ??= []).Add(index);
+                }
+            }
+        }
+
+        // Only independent, already source-checked copies run concurrently. Trust keys,
+        // placement policy, diagnostics and assembly registration stay on the owner thread.
+        if (misses is not null)
+        {
+            var errors = new List<string>?[misses.Count];
+            void Fill(int slot)
+            {
+                var index = misses[slot];
+                var manifest = ordered[index];
+                var failures = new List<string>();
+                var signature = ComputeSnapshotMetadataSignature(manifest.Directory);
+                var fingerprint = ModuleFingerprint(manifest.Directory, failures);
+                if (fingerprint is not null)
+                {
+                    snapshots[index] = FillPersistentSnapshot(
+                        manifest, snapshotCacheRoot!, fingerprint, failures, out var filled);
                     if (filled)
                     {
-                        cacheFills++;
+                        Interlocked.Increment(ref cacheFills);
                         UpdateSnapshotFingerprintCache(
-                            snapshotCacheRoot,
-                            manifest.Id,
-                            manifest.Directory,
-                            fillMetadataSignature,
-                            fillFingerprint);
+                            snapshotCacheRoot!, manifest.Id, manifest.Directory, signature, fingerprint);
                     }
                 }
-                if (snapshot is null)
-                    continue;
+                if (failures.Count != 0)
+                    errors[slot] = failures;
             }
+            if (misses.Count == 1)
+                Fill(0);
+            else
+                Parallel.For(0, misses.Count, new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount),
+                }, Fill);
+            foreach (var failures in errors)
+                if (failures is not null)
+                    result.Errors.AddRange(failures);
+            if (cacheFills != 0)
+                GarbageCollectSnapshotObjects(snapshotCacheRoot!);
+        }
+
+        var persistent = snapshotCacheRoot is not null;
+        for (var index = 0; index < ordered.Count; index++)
+        {
+            if (snapshots[index] is not { } snapshot)
+                continue;
+            var manifest = ordered[index];
 
             var snapshotPath = Path.GetFullPath(
                 Path.Combine(snapshot, manifest.Assembly));
@@ -1662,7 +1708,8 @@ public static partial class LauncherModuleLoader
                             Path.GetDirectoryName(path)!,
                             path,
                             trust,
-                            result.GenerationId);
+                            result.GenerationId,
+                            result.StoreIntegrations);
                     }
                     catch (Exception exception) when (exception is not OutOfMemoryException)
                     {
@@ -2191,6 +2238,7 @@ public static partial class LauncherModuleLoader
                             GenerationId = result.GenerationId,
                             SnapshotPath = manifest.Directory,
                             Guest = admission.Guest,
+                            HostComponents = componentModules.Select(c => c.Module.GetType().Assembly).ToArray(),
                             ManifestAssembly = manifest.Assembly,
                             ManifestEntry = manifest.Entry,
                             ManifestKind = manifest.IsGame ? ModuleKinds.Game : ModuleKinds.Extension,
@@ -3245,10 +3293,6 @@ public static partial class LauncherModuleLoader
                     }
                 }
             }
-
-            var cacheRoot = Path.GetDirectoryName(moduleRoot);
-            if (cacheRoot is not null)
-                GarbageCollectSnapshotObjects(cacheRoot);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -3303,13 +3347,13 @@ public static partial class LauncherModuleLoader
                         FileMode.Open,
                         FileAccess.Read,
                         FileShare.Read,
-                        bufferSize: 4096,
+                        bufferSize: 1,
                         FileOptions.SequentialScan);
-                    var contentBuffer = ArrayPool<byte>.Shared.Rent(4096);
+                    var contentBuffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
                     try
                     {
                         int read;
-                        while ((read = content.Read(contentBuffer, 0, 4096)) > 0)
+                        while ((read = content.Read(contentBuffer)) > 0)
                             hash.AppendData(contentBuffer.AsSpan(0, read));
                     }
                     finally

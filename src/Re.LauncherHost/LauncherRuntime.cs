@@ -29,7 +29,7 @@ internal sealed class LauncherRuntime : IAsyncDisposable
     internal const int DefaultRetainedOperationLimit = 256;
 
     private readonly StoreOperationStore _operationStore;
-    private readonly Func<ModuleTrustPolicy, CancellationToken, Task<PendingGeneration>> _prepare;
+    private readonly Func<ModuleTrustPolicy, IGuestGrantConsent?, CancellationToken, Task<PendingGeneration>> _prepare;
     private readonly Func<long> _externalStateRevision;
     private int _historyLimit = DefaultEventHistoryLimit;
     private int _retention = DefaultRetainedOperationLimit;
@@ -48,8 +48,8 @@ internal sealed class LauncherRuntime : IAsyncDisposable
         _externalStateRevision = externalStateRevision;
         DaemonEpoch = Guid.NewGuid().ToString("n");
         _prepare = loader is null
-            ? (trust, ct) => LauncherGenerationFactory.PrepareAsync(Runtime, trust, Time, ct)
-            : (trust, ct) => loader(this, trust, ct);
+            ? (trust, consent, ct) => LauncherGenerationFactory.PrepareAsync(Runtime, trust, Time, null, ct, consent)
+            : (trust, _, ct) => loader(this, trust, ct);
     }
 
     internal HostRuntime Runtime { get; }
@@ -164,7 +164,7 @@ internal sealed class LauncherRuntime : IAsyncDisposable
             manager.AttachCore(Core);
             await Core.Operations.RecoverAsync(ct, recoveryDiagnostics).ConfigureAwait(false);
 
-            pending = await _prepare(initialTrust, ct).ConfigureAwait(false);
+            pending = await _prepare(initialTrust, null, ct).ConfigureAwait(false);
             await manager.InitializeAsync(pending, ct).ConfigureAwait(false);
             pending = null;
             CurrentTrust = manager.CurrentTrust;

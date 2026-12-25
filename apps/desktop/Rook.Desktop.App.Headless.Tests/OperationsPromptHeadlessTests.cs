@@ -1,3 +1,7 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.Headless.XUnit;
 using FluentAssertions;
 using Re.Application;
@@ -288,6 +292,53 @@ public sealed class OperationsPromptHeadlessTests
     }
 
     [AvaloniaFact]
+    public async Task Activity_separates_same_named_tasks_by_game_and_keeps_all_running_tasks_above_recent_history()
+    {
+        var feed = new OperationFeed();
+        var api = new ScriptedApplicationApi();
+        var tasks = Enumerable.Range(0, 7).Select(i => Summary($"live-{i}", "Update") with
+        {
+            GameId = $"game-{i}", TargetId = "North",
+        }).Append(Summary("done", "Update") with
+        {
+            GameId = "game-2", TargetId = "South", Status = OperationStatus.Succeeded,
+            CompletedAt = WorkspaceTestData.At.AddDays(1),
+        }).ToArray();
+        api.QueryOperations = (_, _) => Task.FromResult(WorkspaceTestData.Page<OperationSummary>(tasks, null, Stamp));
+        api.WatchOperation = (id, after, ct) => feed.Watch(id, after, ct);
+        await using var host = await OpenOperationsAsync(api);
+        var dock = host.ViewModel.OperationDock;
+        await host.PumpUntilAsync(() => dock.Items.Count == tasks.Length);
+        var window = host.Window!;
+        window.KeyPressQwerty(PhysicalKey.J, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
+        await host.PumpUntilAsync(() => dock.Activity.Count != 0);
+        dock.Activity.TakeWhile(row => row.Item.IsLive).Select(row => row.Scope)
+            .Should().BeEquivalentTo(Enumerable.Range(0, 7).Select(i => $"game-{i}  ·  North"));
+        dock.Activity.Last().Item.OperationId.Should().Be("done");
+        var flyout = window.GetVisualDescendants().OfType<Button>().Single(b => b.Flyout?.IsOpen == true).Flyout!;
+        var content = (StackPanel)((Flyout)flyout).Content!;
+        // A hidden button has no visual presenter. Inspect the declared content, not its template.
+        var gameLink = content.Children.OfType<Button>().Single(button => button.Content is Grid grid
+            && grid.Children.OfType<TextBlock>().Any(text => text.Text == "Open game page"));
+        gameLink.IsEffectivelyVisible.Should().BeFalse();
+        dock.Selected = dock.Activity[0];
+        await host.PumpAsync();
+        gameLink.IsEffectivelyVisible.Should().BeFalse("the game is absent from the library");
+        flyout.Hide();
+        await host.PumpUntilAsync(() => dock.Activity.Count == 0);
+        dock.LiveCount.Should().Be(7);
+        var history = host.ViewModel.Operations;
+        history.Search = " GAME-2 ";
+        history.Results.Select(row => row.OperationId).Should().BeEquivalentTo("live-2", "done");
+        history.Search = "south";
+        history.Results.Single().OperationId.Should().Be("done");
+        history.Search = "absent";
+        history.NoMatches.Should().BeTrue();
+        history.Search = "";
+        history.Results.Should().HaveCount(tasks.Length);
+    }
+
+    [AvaloniaFact]
     public async Task Operation_dock_shows_progress_logs_cancel_and_terminal_state()
     {
         var feed = new OperationFeed();
@@ -306,6 +357,9 @@ public sealed class OperationsPromptHeadlessTests
         {
             await host.PumpUntilAsync(() =>
                 host.ViewModel.OperationDock.Items.Any(item => item.OperationId == "op-dock"));
+            var starting = host.ViewModel.OperationDock.Items.Single(item => item.OperationId == "op-dock");
+            starting.Indeterminate.Should().BeTrue();
+            starting.ShowPercent.Should().BeFalse();
             feed.Emit(new OperationProgressEvent(
                 "op-dock", 1, WorkspaceTestData.At,
                 new OperationProgress(
@@ -321,6 +375,8 @@ public sealed class OperationsPromptHeadlessTests
             });
             var item = host.ViewModel.OperationDock.Items.Single(entry => entry.OperationId == "op-dock");
             item.FractionText.Should().Be("25%");
+            item.Indeterminate.Should().BeFalse();
+            item.ShowPercent.Should().BeTrue();
             item.StatusText.Should().Be("Running");
             item.Logs.Select(log => log.Message).Should().Equal("first line", "second line");
             item.CanCancel.Should().BeTrue();
@@ -348,6 +404,7 @@ public sealed class OperationsPromptHeadlessTests
             var finished = host.ViewModel.OperationDock.Items.Single(entry => entry.OperationId == "op-dock");
             finished.StatusText.Should().Be("Canceled");
             finished.CanCancel.Should().BeFalse();
+            host.ViewModel.Operations.Results.Single().StatusText.Should().Be("Canceled");
             host.Shell.Operations.PromptQueue.Count.Should().Be(0);
         }
         finally

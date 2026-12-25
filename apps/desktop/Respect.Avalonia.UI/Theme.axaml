@@ -14,6 +14,11 @@
       <Thickness x:Key="RespectMenuRowPadding">10,6</Thickness>
       <x:Double x:Key="RespectMenuMaxWidth">320</x:Double>
       <x:Double x:Key="RespectMenuMaxHeight">440</x:Double>
+      <SolidColorBrush x:Key="RespectAccentSoftBrush" Color="#FF793D" Opacity="0.10" />
+      <SolidColorBrush x:Key="RespectAccentTintBrush" Color="#FF793D" Opacity="0.16" />
+      <SolidColorBrush x:Key="RespectAccentPressedBrush" Color="#FF793D" Opacity="0.22" />
+      <x:String x:Key="RespectGlyphVariant">regular</x:String>
+      <x:Boolean x:Key="RespectGlyphMotion">True</x:Boolean>
     </ResourceDictionary>
   </Styles.Resources>
   <Style Selector="Window">
@@ -153,7 +158,7 @@
     <Setter Property="TextElement.Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
   </Style>
   <Style Selector="MenuItem:selected > Border.sourceMark, MenuItem:checked > Border.sourceMark">
-    <Setter Property="Background" Value="#26FF793D" />
+    <Setter Property="Background" Value="{DynamicResource RespectAccentTintBrush}" />
     <Setter Property="TextElement.Foreground" Value="{DynamicResource RespectAccentBrush}" />
   </Style>
   <Style Selector="MenuItem /template/ TextBlock#PART_InputGestureText">
@@ -170,7 +175,7 @@
     </Setter>
   </Style>
   <Style Selector="MenuItem:checked /template/ Border#PART_LayoutRoot">
-    <Setter Property="Background" Value="#13FF793D" />
+    <Setter Property="Background" Value="{DynamicResource RespectAccentSoftBrush}" />
   </Style>
   <Style Selector="MenuItem.section">
     <Setter Property="MinHeight" Value="0" />
@@ -182,8 +187,21 @@
     <Setter Property="Margin" Value="0,0,0,4" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="MinHeight" Value="0" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel Background="Transparent">
+          <ContentPresenter Name="PART_HeaderPresenter" Content="{TemplateBinding Header}"
+                            ContentTemplate="{TemplateBinding HeaderTemplate}" />
+          <Border Name="PreviewRing" CornerRadius="10" BorderThickness="2" IsHitTestVisible="False" />
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:selected /template/ Border#PreviewRing, ^:focus-visible /template/ Border#PreviewRing">
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
   </Style>
-  <Style Selector="MenuItem.section /template/ ContentPresenter#PART_HeaderPresenter, MenuItem.preview /template/ ContentPresenter#PART_HeaderPresenter">
+  <Style Selector="MenuItem.section /template/ ContentPresenter#PART_HeaderPresenter">
     <Setter Property="Grid.Column" Value="0" />
     <Setter Property="Grid.ColumnSpan" Value="5" />
   </Style>
@@ -204,10 +222,10 @@
     <Setter Property="Background" Value="{DynamicResource RespectPressedBrush}" />
   </Style>
   <Style Selector="MenuItem:pressed /template/ Border#PART_LayoutRoot:pointerover">
-    <Setter Property="Background" Value="#32FF793D" />
+    <Setter Property="Background" Value="{DynamicResource RespectAccentPressedBrush}" />
   </Style>
   <Style Selector="MenuItem:focus-visible /template/ Border#PART_LayoutRoot">
-    <Setter Property="BoxShadow" Value="inset 0 0 0 1.5 #E3FF8848" />
+    <Setter Property="BoxShadow" Value="inset 0 0 0 1.5 #88999CA9" />
   </Style>
   <Style Selector="MenuItem:selected /template/ ContentPresenter#PART_HeaderPresenter">
     <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
@@ -230,53 +248,24 @@
   <Style Selector="MenuItem ui|Glyph.apricot"><Setter Property="Foreground" Value="#D78750" /></Style>
   <Style Selector="MenuItem ui|Glyph.iris"><Setter Property="Foreground" Value="#9894DB" /></Style>
   <Style Selector="MenuItem ui|Glyph.mint"><Setter Property="Foreground" Value="#60AF9B" /></Style>
-  <Style Selector="MenuItem.preview:selected /template/ Border#PART_LayoutRoot">
-    <Setter Property="BoxShadow" Value="inset 0 0 0 2 #FFFF894C" />
-  </Style>
   <Style Selector="ContextMenu Separator, MenuFlyoutPresenter Separator">
     <Setter Property="Margin" Value="{DynamicResource RespectMenuRowPadding}" />
     <Setter Property="Height" Value="1" />
   </Style>
   <Style Selector="TextBlock.keycap">
-    <Setter Property="Margin" Value="{DynamicResource MenuFlyoutItemChevronMargin}" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
+  <Style Selector="MenuItem TextBlock.keycap">
+    <Setter Property="Margin" Value="{DynamicResource MenuFlyoutItemChevronMargin}" />
+  </Style>
   <Style Selector="ProgressBar">
     <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
     <Setter Property="Background" Value="{DynamicResource RespectPressedBrush}" />
   </Style>
-  <Style Selector="ListBox.choices">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="0" />
-  </Style>
-  <Style Selector="ListBox.choices ListBoxItem">
-    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
-    <Setter Property="Template">
-      <ControlTemplate>
-        <Border x:Name="Option" Background="Transparent" Padding="10,9" CornerRadius="{DynamicResource RespectRadiusMd}">
-          <DockPanel>
-            <ui:Glyph x:Name="Check" DockPanel.Dock="Right" Width="17" Height="17" IsVisible="False"
-                      Foreground="{DynamicResource RespectAccentBrush}" Kind="Check" />
-            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
-          </DockPanel>
-        </Border>
-      </ControlTemplate>
-    </Setter>
-    <Style Selector="^:selected /template/ ui|Glyph#Check">
-      <Setter Property="IsVisible" Value="True" />
-    </Style>
-    <Style Selector="^:selected /template/ Border#Option">
-      <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
-    </Style>
-    <Style Selector="^:pointerover /template/ Border#Option, ^:focus-visible /template/ Border#Option">
-      <Setter Property="Background" Value="{DynamicResource RespectPressedBrush}" />
-    </Style>
-  </Style>
-  <Style Selector="Button, ToggleButton, ComboBox">
+  <Style Selector="Button, ToggleButton">
     <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
     <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
@@ -308,6 +297,12 @@
     <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
+  <Style Selector="Button.quiet:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+  </Style>
+  <Style Selector="Button.quiet:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.icon:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource RespectPressedBrush}" />
+  </Style>
   <Style Selector="Button.primary /template/ ContentPresenter#PART_ContentPresenter, ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource RespectAccentBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource RespectOnAccentBrush}" />
@@ -322,10 +317,15 @@
   <Style Selector="Button:pressed, ToggleButton:pressed">
     <Setter Property="Opacity" Value="0.7" />
   </Style>
+  <!-- A full-width row is a stationary surface, not a raised action. -->
+  <Style Selector="Button[HorizontalAlignment=Stretch][HorizontalContentAlignment=Stretch]:pressed,
+                   ToggleButton[HorizontalAlignment=Stretch][HorizontalContentAlignment=Stretch]:pressed">
+    <Setter Property="RenderTransform" Value="none" />
+  </Style>
   <Style Selector="Button:disabled, ToggleButton:disabled">
     <Setter Property="Opacity" Value="0.5" />
   </Style>
-  <Style Selector="Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter">
+  <Style Selector="Button.quiet:disabled /template/ ContentPresenter#PART_ContentPresenter, Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
@@ -343,52 +343,13 @@
     <Setter Property="FontSize" Value="13.5" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
-  <Style Selector="Button.tab.active, Button.tab:pointerover">
+  <Style Selector="Button.tab:pointerover">
     <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
   </Style>
   <Style Selector="Button.tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="Transparent" />
   </Style>
-  <Style Selector="StackPanel.tabs ui|SelectionMarker">
-    <Setter Property="VerticalAlignment" Value="Bottom" />
-    <Setter Property="Height" Value="3" />
-    <Setter Property="CornerRadius" Value="1.5" />
-    <Setter Property="Background" Value="{DynamicResource RespectAccentBrush}" />
-  </Style>
-  <Style Selector="TextBlock.count">
-    <Setter Property="FontSize" Value="12" />
-    <Setter Property="VerticalAlignment" Value="Center" />
-    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
-  </Style>
-  <Style Selector="Button.tab.active TextBlock.count">
-    <Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" />
-  </Style>
-  <Style Selector="TextBox">
-    <Setter Property="MinHeight" Value="36" />
-    <Setter Property="Padding" Value="11,7" />
-    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
-    <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
-    <Setter Property="PlaceholderForeground" Value="{DynamicResource RespectMutedTextBrush}" />
-    <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusMd}" />
-  </Style>
-  <Style Selector="TextBox:not(:disabled) /template/ TextBlock#PART_Placeholder">
-    <Setter Property="Opacity" Value="1" />
-  </Style>
-  <Style Selector="TextBox.search">
-    <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="Padding" Value="8,0" />
-    <Setter Property="InnerLeftContent">
-      <Template>
-        <ui:Glyph Margin="10,0,0,0" Width="18" Height="18" Foreground="{DynamicResource RespectMutedTextBrush}"
-                  Kind="Search" />
-      </Template>
-    </Setter>
-  </Style>
-  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
-    <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
-  </Style>
+  <StyleInclude Source="avares://Respect.Avalonia.UI/Fields.axaml" />
   <Style Selector="ui|NavigationItem, Button.sideHint">
     <Setter Property="ToolTip.Placement" Value="Right" />
     <Setter Property="ToolTip.HorizontalOffset" Value="10" />
@@ -411,8 +372,8 @@
     <Setter Property="Template">
       <ControlTemplate>
         <Border x:Name="Row" Background="Transparent" CornerRadius="{DynamicResource RespectRadiusXl}">
-          <Grid ColumnDefinitions="44,*">
-            <Border x:Name="Tint" Grid.ColumnSpan="2" CornerRadius="{DynamicResource RespectRadiusXl}"
+          <Grid ColumnDefinitions="44,*,Auto">
+            <Border x:Name="Tint" Grid.ColumnSpan="3" CornerRadius="{DynamicResource RespectRadiusXl}"
                     Background="{DynamicResource RespectAccentBrush}" IsVisible="False" Opacity="0.15">
               <Border.OpacityMask>
                 <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,15%">
@@ -425,16 +386,36 @@
               <Panel>
                 <ui:SelectionMarker Active="{TemplateBinding IsCurrent}" CornerRadius="{Binding CornerRadius, ElementName=Glyph}"
                                     Background="{DynamicResource RespectAccentBrush}"
-                                    BoxShadow="inset 0 1 0 0 #52FFFFFF, 0 3 12 0 #18FF6823" />
-                <ui:Glyph Width="22" Height="22" Kind="{TemplateBinding Icon}" Artwork="{TemplateBinding Artwork}" />
+                                    BoxShadow="inset 0 1 0 0 #52FFFFFF, 0 3 10 0 #18000000" />
+                <ui:Glyph Name="Symbol" Width="22" Height="22" Kind="{TemplateBinding Icon}" Artwork="{TemplateBinding Artwork}" />
+                <Panel Name="Activity" Width="20" Height="20" IsVisible="{TemplateBinding IsBusy}"
+                       IsHitTestVisible="False" AutomationProperties.Name="Refreshing">
+                  <Ellipse Stroke="{Binding Foreground, ElementName=Symbol}" StrokeThickness="2" Opacity="0.22" Margin="1" />
+                  <Path Stroke="{Binding Foreground, ElementName=Symbol}" StrokeThickness="2" StrokeLineCap="Round"
+                        Data="M10 1 A9 9 0 0 1 18.45 13.08" />
+                </Panel>
               </Panel>
             </Border>
             <ContentPresenter x:Name="Label" Grid.Column="1" Margin="8,0" VerticalAlignment="Center" ClipToBounds="True"
                               Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+            <Border Name="BadgeBox" Grid.Column="2" Classes="badge" Padding="7,2" Margin="0,0,12,0"
+                    MaxWidth="80" MaxHeight="26" VerticalAlignment="Center" IsHitTestVisible="False">
+              <Border.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding Path="!IsCompact" RelativeSource="{RelativeSource TemplatedParent}" />
+                  <Binding Path="Badge" RelativeSource="{RelativeSource TemplatedParent}" Converter="{x:Static ObjectConverters.IsNotNull}" />
+                </MultiBinding>
+              </Border.IsVisible>
+              <ContentPresenter Content="{TemplateBinding Badge}" HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center" ClipToBounds="True" />
+            </Border>
           </Grid>
         </Border>
       </ControlTemplate>
     </Setter>
+    <Style Selector="^[IsBusy=True] /template/ ui|Glyph#Symbol">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <Style Selector="^[IsCurrent=True]">
       <Setter Property="FontWeight" Value="SemiBold" />
       <Style Selector="^ /template/ Border#Tint">
@@ -469,5 +450,6 @@
   <Style Selector="ui|NavigationItem /template/ ContentPresenter#Label TextBlock">
     <Setter Property="TextTrimming" Value="CharacterEllipsis" />
   </Style>
+  <StyleInclude Source="avares://Respect.Avalonia.UI/PageControls.axaml" />
   <StyleInclude Source="avares://Respect.Avalonia.UI/Motion.axaml" />
 </Styles>

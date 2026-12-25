@@ -41,6 +41,9 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
     private long _cardGeneration;
     private CancellationTokenSource? _cardCts;
     private string? _selectedTargetId;
+    private string? _pendingTargetId;
+    private string? _targetContentSyncId;
+    private bool _selectedTargetExplicit;
     private string? _selectedInstanceId;
     private ContentDeploymentState? _deployment;
     private PresentedError? _deploymentError;
@@ -63,6 +66,7 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
     private long _workspaceGeneration;
     private CancellationTokenSource? _workspaceCts;
     private TaskCompletionSource? _workspaceCompletion;
+    private TaskCompletionSource? _workspaceSignal;
     private Task _activeWorkspaceLoad = Task.CompletedTask;
     private bool _disposed;
 
@@ -144,6 +148,20 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         get { lock (_gate) return _workspaceLoaded; }
     }
 
+    /// <summary>Whether the initial target and content choices still have to be
+    /// resolved. Updates and deployment details do not block page navigation.</summary>
+    public bool IsPreparingNavigation
+    {
+        get
+        {
+            WorkspaceFeeds? feeds;
+            lock (_gate)
+                feeds = _workspaceCompletion is null || _gameError is not null ? null : _feeds;
+            return feeds is not null && (feeds.Targets.Stamp is null && feeds.Targets.Error is null
+                || feeds.ContentProfiles.Stamp is null && feeds.ContentProfiles.Error is null);
+        }
+    }
+
     /// <summary>Whether any workspace section is currently loading. False when no game is
     /// selected or the workspace has been disposed.</summary>
     public bool IsLoadingWorkspace
@@ -152,18 +170,63 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         {
             WorkspaceFeeds? feeds;
             bool cardLoading;
+            bool deploymentLoading;
             lock (_gate)
             {
                 if (_disposed || _feeds is null)
                     return false;
                 feeds = _feeds;
                 cardLoading = _isLoadingGame;
+                deploymentLoading = _isLoadingDeployment;
             }
             return cardLoading
+                || deploymentLoading
                 || feeds.Targets.IsLoading
                 || feeds.Checkpoints.IsLoading
                 || feeds.ContentProfiles.IsLoading
                 || feeds.ContentUpdates.IsLoading;
+        }
+    }
+
+    /// <summary>Whether the visible target/checkpoint snapshot is retained while a same-game
+    /// refresh or invalidation reload is still pending. Retained entries are display snapshots
+    /// only: callers must not start mutations from it until this is false.</summary>
+    public bool IsTargetSnapshotStale
+    {
+        get
+        {
+            var feeds = CurrentFeeds;
+            bool gameStale;
+            lock (_gate)
+            {
+                gameStale = _game is not null && (_isLoadingGame || _gameError is not null);
+            }
+            return gameStale
+                || (feeds?.Targets.IsSnapshotStale ?? false)
+                || (feeds?.Checkpoints.IsSnapshotStale ?? false);
+        }
+    }
+
+    /// <summary>Whether the visible content snapshot (profiles, updates or deployment) is
+    /// retained while a same-game refresh or invalidation reload is still pending. Retained
+    /// entries are display snapshots only and must not drive mutations until this is false.</summary>
+    public bool IsContentSnapshotStale
+    {
+        get
+        {
+            var feeds = CurrentFeeds;
+            bool gameStale;
+            bool deploymentStale;
+            lock (_gate)
+            {
+                gameStale = _game is not null && (_isLoadingGame || _gameError is not null);
+                deploymentStale = _deployment is not null
+                    && (_isLoadingDeployment || _deploymentNeedsReload || _deploymentError is not null);
+            }
+            return gameStale
+                || deploymentStale
+                || (feeds?.ContentProfiles.IsSnapshotStale ?? false)
+                || (feeds?.ContentUpdates.IsSnapshotStale ?? false);
         }
     }
 
@@ -524,6 +587,10 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                 _feeds = new WorkspaceFeeds(this, gameId);
                 _gameId = gameId;
                 ResetSelectionLocked();
+                _selectedTargetId = _pendingTargetId;
+                _targetContentSyncId = _pendingTargetId;
+                _selectedTargetExplicit = false;
+                _pendingTargetId = null;
                 started = PrepareWorkspaceLoadLocked(force: false, ct);
                 loadTask = started.Value.Completion.Task;
             }
@@ -584,6 +651,7 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
             _previewGeneration++;
             _feeds = null;
             _gameId = null;
+            _pendingTargetId = null;
             _workspaceCts = null;
             _workspaceCompletion = null;
             _activeWorkspaceLoad = Task.CompletedTask;
@@ -655,13 +723,34 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         await feed.LoadMoreAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>Selects a local target for the next game workspace load without persisting it.
+    /// The target is applied only when it exists in the loaded targets; otherwise the normal
+    /// active/first fallback applies.</summary>
+    public void PreselectTarget(string? targetId)
+    {
+        if (targetId is not null && string.IsNullOrWhiteSpace(targetId))
+            throw new ArgumentException("A target id must not be empty.", nameof(targetId));
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _pendingTargetId = targetId;
+        }
+    }
+
     /// <summary>Selects a target for the workspace and the default launch preview without
-    /// starting any operation.</summary>
+    /// starting any operation. When a loaded content profile has the same instance id as the
+    /// target, the content context, deployment state and diagnostics follow the target. A target
+    /// that is missing from the loaded targets is kept as the explicit request but never replaced
+    /// with another target or profile, and never produces a default launch command.</summary>
     public void SelectTarget(string? targetId)
     {
         if (targetId is not null && string.IsNullOrWhiteSpace(targetId))
             throw new ArgumentException("A target id must not be empty.", nameof(targetId));
         bool changed;
+        bool syncChanged;
+        WorkspaceFeeds? syncFeeds = null;
+        WorkspaceFeeds? startDeployment = null;
+        string? startInstance = null;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -669,11 +758,36 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
             if (changed)
             {
                 _selectedTargetId = targetId;
+                _selectedTargetExplicit = true;
+                _targetContentSyncId = targetId;
                 ClearPreviewLocked();
             }
+            else
+            {
+                _selectedTargetExplicit = true;
+            }
+            syncChanged = ApplyTargetContentSyncLocked(ref startDeployment, ref startInstance);
+            if (syncChanged)
+                syncFeeds = _feeds;
+            if (changed || syncChanged)
+                RefreshWorkspaceLoadedLocked();
         }
-        if (changed)
+        if (syncChanged && syncFeeds is not null)
+            ReloadContentUpdatesForSelection(syncFeeds);
+        if (startDeployment is not null && startInstance is not null)
+        {
+            _ = ObserveBackground(LoadDeploymentCoreAsync(
+                startDeployment,
+                startDeployment.GameId,
+                startInstance,
+                force: true,
+                CancellationToken.None));
+        }
+        if (changed || syncChanged)
+        {
+            SyncDiagnosticsTarget();
             RaiseChanged();
+        }
     }
 
     /// <summary>Selects a content profile instance and clears the previous deployment state and
@@ -683,11 +797,13 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         if (instanceId is not null && string.IsNullOrWhiteSpace(instanceId))
             throw new ArgumentException("An instance id must not be empty.", nameof(instanceId));
         bool changed;
+        WorkspaceFeeds? feeds = null;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (instanceId is not null && _feeds is null)
                 throw new InvalidOperationException("Select a game before selecting an instance.");
+            _targetContentSyncId = null;
             changed = !string.Equals(_selectedInstanceId, instanceId, StringComparison.Ordinal);
             if (changed)
             {
@@ -696,10 +812,13 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                 ClearPreviewLocked();
                 ClearDeploymentLocked(markNeedsReload: instanceId is not null);
                 RefreshWorkspaceLoadedLocked();
+                feeds = _feeds;
             }
         }
         if (changed)
         {
+            if (feeds is not null)
+                ReloadContentUpdatesForSelection(feeds);
             SyncDiagnosticsTarget();
             RaiseChanged();
         }
@@ -712,11 +831,13 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         ct.ThrowIfCancellationRequested();
         WorkspaceFeeds feeds;
         bool alreadyLoaded;
+        bool selectionChanged = false;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             feeds = _feeds ?? throw new InvalidOperationException(
                 "Select a game before selecting an instance.");
+            _targetContentSyncId = null;
             if (!string.Equals(_selectedInstanceId, instanceId, StringComparison.Ordinal))
             {
                 _selectedInstanceId = instanceId;
@@ -724,6 +845,7 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                 ClearPreviewLocked();
                 ClearDeploymentLocked(markNeedsReload: false);
                 RefreshWorkspaceLoadedLocked();
+                selectionChanged = true;
             }
             else
             {
@@ -733,6 +855,8 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                 && _deploymentError is null
                 && !_isLoadingDeployment;
         }
+        if (selectionChanged)
+            ReloadContentUpdatesForSelection(feeds);
         SyncDiagnosticsTarget();
         RaiseChanged();
         if (alreadyLoaded)
@@ -931,6 +1055,7 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
             _previewGeneration++;
             _feeds = null;
             _gameId = null;
+            _pendingTargetId = null;
             _workspaceCts = null;
             _workspaceCompletion = null;
             _activeWorkspaceLoad = Task.CompletedTask;
@@ -981,6 +1106,8 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         _hasLoadedGame = false;
         _workspaceLoaded = false;
         _selectedTargetId = null;
+        _targetContentSyncId = null;
+        _selectedTargetExplicit = false;
         _selectedInstanceId = null;
         _deployment = null;
         _deploymentError = null;
@@ -995,12 +1122,14 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         _isLoadingPreview = false;
         _previewStamp = null;
         _previewResetVersion = 0;
+        _workspaceSignal = null;
         _lastResetVersion = _state?.ResetVersion ?? -1;
     }
 
     private PendingWorkspace PrepareWorkspaceLoadLocked(bool force, CancellationToken ct)
     {
         CancelCts(_workspaceCts);
+        _workspaceSignal = null;
         _workspaceGeneration++;
         var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1050,10 +1179,15 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
             await Task.WhenAll(
                 pending.Feeds.Targets.LoadFirstAsync(token),
                 pending.Feeds.Checkpoints.LoadFirstAsync(token),
-                pending.Feeds.ContentProfiles.LoadFirstAsync(token),
-                pending.Feeds.ContentUpdates.LoadFirstAsync(token)).ConfigureAwait(false);
+                pending.Feeds.ContentProfiles.LoadFirstAsync(token)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            await LoadDeploymentAfterSectionsAsync(pending, token).ConfigureAwait(false);
+            // Content update cache entries are keyed by game and instance id. Resolve the
+            // selected content profile first so the first query carries the exact instance.
+            await Task.WhenAll(
+                pending.Feeds.ContentUpdates.LoadFirstAsync(token),
+                LoadDeploymentAfterSectionsAsync(pending, token)).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            await WaitForWorkspaceSettledAsync(pending, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -1093,17 +1227,108 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                 _workspaceCts = null;
                 _workspaceCompletion = null;
                 _activeWorkspaceLoad = Task.CompletedTask;
-                if (!canceled && failure is null && _game is not null && _gameError is null)
-                    _workspaceLoaded = true;
+                RefreshWorkspaceLoadedLocked();
             }
         }
         pending.Cts.Dispose();
-        if (current && (canceled || failure is not null))
+        if (current)
             RaiseChanged();
-        if (canceled && current)
+        if (canceled)
             pending.Completion.TrySetCanceled(CancellationToken.None);
         else
             pending.Completion.TrySetResult();
+    }
+
+    private async Task WaitForWorkspaceSettledAsync(PendingWorkspace pending, CancellationToken token)
+    {
+        while (true)
+        {
+            Task? signal = null;
+            WorkspaceFeeds? startDeployment = null;
+            string? startInstance = null;
+            lock (_gate)
+            {
+                if (_disposed
+                    || pending.Generation != _workspaceGeneration
+                    || !ReferenceEquals(_feeds, pending.Feeds)
+                    || !string.Equals(_gameId, pending.GameId, StringComparison.Ordinal))
+                {
+                    return;
+                }
+                if ((_gameError is not null && !_isLoadingGame)
+                    || IsWorkspaceSettledLocked())
+                {
+                    return;
+                }
+                if (_deploymentRequested
+                    && _deploymentNeedsReload
+                    && _selectedInstanceId is { } instance
+                    && IsFeedSettled(pending.Feeds.ContentProfiles)
+                    && pending.Feeds.ContentProfiles.Error is null
+                    && !_isLoadingDeployment)
+                {
+                    _deploymentNeedsReload = false;
+                    _isLoadingDeployment = true;
+                    startDeployment = pending.Feeds;
+                    startInstance = instance;
+                }
+                else
+                {
+                    _workspaceSignal ??= new TaskCompletionSource(
+                        TaskCreationOptions.RunContinuationsAsynchronously);
+                    signal = _workspaceSignal.Task;
+                }
+            }
+            if (startDeployment is not null && startInstance is not null)
+            {
+                await LoadDeploymentCoreAsync(
+                    startDeployment,
+                    startDeployment.GameId,
+                    startInstance,
+                    force: true,
+                    token).ConfigureAwait(false);
+                continue;
+            }
+            await signal!.WaitAsync(token).ConfigureAwait(false);
+        }
+    }
+
+    private static QueryDescriptor DeploymentDescriptor(string gameId, string instanceId) => new(
+        new QueryKey("game-deployment", $"{gameId}|{instanceId}"),
+        ["content", "games"],
+        GameId: gameId,
+        InstanceId: instanceId);
+
+    private void ReloadDeploymentForInvalidation(WorkspaceFeeds feeds)
+    {
+        string? startInstance = null;
+        lock (_gate)
+        {
+            if (_disposed
+                || !ReferenceEquals(_feeds, feeds)
+                || !_deploymentRequested
+                || _selectedInstanceId is not { } selected)
+            {
+                return;
+            }
+            if (_isLoadingDeployment)
+            {
+                _deploymentNeedsReload = true;
+                return;
+            }
+            _deploymentNeedsReload = false;
+            _isLoadingDeployment = true;
+            startInstance = selected;
+        }
+        if (startInstance is not null)
+        {
+            _ = ObserveBackground(LoadDeploymentCoreAsync(
+                feeds,
+                feeds.GameId,
+                startInstance,
+                force: true,
+                CancellationToken.None));
+        }
     }
 
     private async Task<bool> ReloadCardAsync(
@@ -1136,7 +1361,6 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         {
             var card = await LoadCardAsync(feeds, gameId, force, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            bool changed = false;
             lock (_gate)
             {
                 if (_disposed
@@ -1158,9 +1382,11 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                 if (ReferenceEquals(_cardCts, cts))
                     _cardCts = null;
                 RefreshWorkspaceLoadedLocked();
-                changed = true;
             }
-            if (changed)
+            // The target feed can finish before the game declares its preferred kind.
+            if (card.Capabilities?.Workspace is not null)
+                OnTargetsChanged(feeds);
+            else
                 RaiseChanged();
             return true;
         }
@@ -1212,7 +1438,10 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                     _gameError = ErrorPresenter.Present(exception);
                     _isLoadingGame = false;
                     _cardCts = null;
+                    _game = null;
+                    _gameStamp = null;
                     _hasLoadedGame = false;
+                    _workspaceLoaded = false;
                     RefreshWorkspaceLoadedLocked();
                 }
             }
@@ -1308,11 +1537,7 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var descriptor = new QueryDescriptor(
-            new QueryKey("game-deployment", $"{gameId}|{instanceId}"),
-            ["content", "games"],
-            GameId: gameId,
-            InstanceId: instanceId);
+        var descriptor = DeploymentDescriptor(gameId, instanceId);
         CancellationTokenSource? previous;
         CancellationTokenSource cts;
         long generation;
@@ -1461,34 +1686,113 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
             RaiseChanged();
     }
 
-    private void OnTargetsChanged(WorkspaceFeeds feeds)
+    private void OnContentUpdatesChanged(WorkspaceFeeds feeds)
     {
+        bool current;
+        bool staleScope = false;
+        lock (_gate)
+        {
+            current = !_disposed && ReferenceEquals(_feeds, feeds);
+            if (current)
+            {
+                RefreshWorkspaceLoadedLocked();
+                staleScope = !feeds.ContentUpdates.IsLoading
+                    && feeds.ContentUpdates.Stamp is not null
+                    && !string.Equals(
+                        feeds.ContentUpdates.CommittedTag as string ?? string.Empty,
+                        _selectedInstanceId ?? string.Empty,
+                        StringComparison.Ordinal);
+            }
+        }
+        if (!current)
+            return;
+        RaiseChanged();
+        if (staleScope)
+            feeds.ContentUpdates.Invalidate();
+    }
+
+    private void ReloadContentUpdatesForSelection(WorkspaceFeeds feeds)
+    {
+        bool invalidate;
+        bool load;
         lock (_gate)
         {
             if (_disposed || !ReferenceEquals(_feeds, feeds))
                 return;
-            if (feeds.Targets.Stamp is not null)
+            invalidate = feeds.ContentUpdates.Stamp is not null;
+            load = !invalidate
+                && (feeds.ContentUpdates.IsLoading || feeds.ContentUpdates.Error is not null);
+        }
+        if (invalidate)
+            feeds.ContentUpdates.Invalidate();
+        else if (load)
+            _ = ObserveBackground(feeds.ContentUpdates.LoadFirstAsync(CancellationToken.None));
+    }
+
+    private async Task<PagedPage<ContentUpdateStatus>> LoadContentUpdatesPageAsync(
+        string gameId,
+        PageRequest request,
+        CancellationToken ct)
+    {
+        string? instanceId;
+        lock (_gate)
+        {
+            instanceId = !_disposed
+                && _feeds is { } feeds
+                && string.Equals(feeds.GameId, gameId, StringComparison.Ordinal)
+                ? _selectedInstanceId
+                : null;
+        }
+        var page = await _api.QueryContentUpdatesAsync(
+            new ContentUpdatesQuery(gameId, instanceId, request),
+            ct).ConfigureAwait(false);
+        return new PagedPage<ContentUpdateStatus>(page, Tag: instanceId ?? string.Empty);
+    }
+
+    private void OnTargetsChanged(WorkspaceFeeds feeds)
+    {
+        WorkspaceFeeds? startDeployment = null;
+        string? startInstance = null;
+        bool selectionChanged = false;
+        lock (_gate)
+        {
+            if (_disposed || !ReferenceEquals(_feeds, feeds))
+                return;
+            if (feeds.Targets.Stamp is not null && _gameId is not null)
             {
-                var items = feeds.Targets.Items;
+                var layout = _game?.Capabilities?.Workspace;
+                var items = GameWorkspaceComposer.Shelf(layout, feeds.Targets.Items);
                 string? desired = _selectedTargetId;
-                if (items.Count == 0)
+                if (!_selectedTargetExplicit && !items.Any(target => target.Id == desired))
                 {
-                    desired = null;
-                }
-                else if (desired is null
-                    || !items.Any(target =>
-                        string.Equals(target.Id, desired, StringComparison.Ordinal)))
-                {
-                    desired = (items.FirstOrDefault(target => target.Active) ?? items[0]).Id;
+                    desired = items.Count == 0
+                        ? null
+                        : (items.FirstOrDefault(target => target.Active) ?? items[0]).Id;
                 }
                 if (!string.Equals(desired, _selectedTargetId, StringComparison.Ordinal))
                 {
                     _selectedTargetId = desired;
+                    _targetContentSyncId = layout is null ? null : desired;
+                    _selectedTargetExplicit = false;
                     ClearPreviewLocked();
                 }
+                selectionChanged = ApplyTargetContentSyncLocked(ref startDeployment, ref startInstance);
             }
             RefreshWorkspaceLoadedLocked();
         }
+        if (selectionChanged)
+            ReloadContentUpdatesForSelection(feeds);
+        if (startDeployment is not null && startInstance is not null)
+        {
+            var instance = startInstance;
+            _ = ObserveBackground(LoadDeploymentCoreAsync(
+                startDeployment,
+                startDeployment.GameId,
+                instance,
+                force: true,
+                CancellationToken.None));
+        }
+        SyncDiagnosticsTarget();
         RaiseChanged();
     }
 
@@ -1496,10 +1800,12 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
     {
         WorkspaceFeeds? startDeployment = null;
         string? startInstance = null;
+        bool selectionChanged = false;
         lock (_gate)
         {
             if (_disposed || !ReferenceEquals(_feeds, feeds))
                 return;
+            var previousInstance = _selectedInstanceId;
             if (feeds.ContentProfiles.Stamp is null)
             {
                 if (_deploymentRequested)
@@ -1531,15 +1837,23 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                     && _deploymentNeedsReload
                     && _selectedInstanceId is { } instance
                     && !_isLoadingDeployment
-                    && _workspaceCompletion is not { Task.IsCompleted: false })
+                    && _workspaceCompletion is not { Task.IsCompleted: false }
+                    && IsFeedSettled(feeds.ContentProfiles)
+                    && feeds.ContentProfiles.Error is null)
                 {
                     _deploymentNeedsReload = false;
+                    _isLoadingDeployment = true;
                     startDeployment = feeds;
                     startInstance = instance;
                 }
+                ApplyTargetContentSyncLocked(ref startDeployment, ref startInstance);
             }
+            selectionChanged = !string.Equals(
+                previousInstance, _selectedInstanceId, StringComparison.Ordinal);
             RefreshWorkspaceLoadedLocked();
         }
+        if (selectionChanged)
+            ReloadContentUpdatesForSelection(feeds);
         if (startDeployment is not null && startInstance is not null)
         {
             var instance = startInstance;
@@ -1554,38 +1868,143 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         RaiseChanged();
     }
 
+    /// <summary>Applies the one-shot content context request made by selecting a target. It only
+    /// moves the selected instance when the loaded target exists and a loaded content profile has
+    /// exactly the same instance id; a missing target or unavailable/unsatisfied profile feed
+    /// leaves the independent content selection untouched.</summary>
+    private bool ApplyTargetContentSyncLocked(
+        ref WorkspaceFeeds? startDeployment,
+        ref string? startInstance)
+    {
+        if (_targetContentSyncId is null || _feeds is not { } feeds || _gameId is null)
+            return false;
+        if (_selectedTargetId is null
+            || !string.Equals(_targetContentSyncId, _selectedTargetId, StringComparison.Ordinal))
+        {
+            _targetContentSyncId = null;
+            return false;
+        }
+        var targets = feeds.Targets;
+        if (targets.Stamp is null)
+        {
+            if (targets.Error is not null)
+                _targetContentSyncId = null;
+            return false;
+        }
+        if (targets.IsSnapshotStale)
+            return false;
+        if (FindLoadedTarget(feeds, _gameId, _selectedTargetId) is null)
+        {
+            if (!targets.HasMore || targets.Error is not null)
+                _targetContentSyncId = null;
+            return false;
+        }
+        var profiles = feeds.ContentProfiles;
+        if (profiles.Stamp is null)
+        {
+            if (profiles.Error is not null)
+                _targetContentSyncId = null;
+            return false;
+        }
+        if (profiles.IsSnapshotStale)
+            return false;
+        if (profiles.Error is not null)
+        {
+            _targetContentSyncId = null;
+            return false;
+        }
+        var match = profiles.Items.FirstOrDefault(profile =>
+            string.Equals(profile.GameId, _gameId, StringComparison.Ordinal)
+            && string.Equals(profile.InstanceId, _selectedTargetId, StringComparison.Ordinal));
+        if (match is null)
+        {
+            if (!profiles.HasMore)
+                _targetContentSyncId = null;
+            return false;
+        }
+        _targetContentSyncId = null;
+        if (string.Equals(_selectedInstanceId, match.InstanceId, StringComparison.Ordinal))
+        {
+            _deploymentRequested = true;
+            return false;
+        }
+        startDeployment = null;
+        startInstance = null;
+        _selectedInstanceId = match.InstanceId;
+        _deploymentRequested = true;
+        ClearPreviewLocked();
+        ClearDeploymentLocked(markNeedsReload: true);
+        if (_workspaceCompletion is not { Task.IsCompleted: false }
+            && IsFeedSettled(profiles)
+            && !_isLoadingDeployment
+            && profiles.Error is null)
+        {
+            _deploymentNeedsReload = false;
+            _isLoadingDeployment = true;
+            startDeployment = feeds;
+            startInstance = match.InstanceId;
+        }
+        RefreshWorkspaceLoadedLocked();
+        return true;
+    }
+
+    private static GameTarget? FindLoadedTarget(
+        WorkspaceFeeds feeds,
+        string gameId,
+        string? targetId) =>
+        targetId is null
+            ? null
+            : feeds.Targets.Items.FirstOrDefault(target =>
+                string.Equals(target.Id, targetId, StringComparison.Ordinal)
+                && string.Equals(target.GameId, gameId, StringComparison.Ordinal));
+
     private void OnCatalogChanged(CatalogChangedEvent _) => HandleStateInvalidation(dedupeReset: true);
 
     private void OnResyncRequired(ResyncRequiredEvent _) => HandleStateInvalidation(dedupeReset: true);
 
     private void OnDomainInvalidated(DomainChangedEvent change)
     {
-        bool matches;
+        WorkspaceFeeds? feeds = null;
+        bool cardMatches = false;
+        bool deploymentMatches = false;
         lock (_gate)
         {
             if (_disposed || _feeds is null || _gameId is null)
                 return;
             if (_game is null && _isLoadingGame)
                 return;
-            matches = _feeds.CardDescriptor.Matches(change);
+            feeds = _feeds;
+            cardMatches = feeds.CardDescriptor.Matches(change);
+            deploymentMatches = _deploymentRequested
+                && _selectedInstanceId is { } instance
+                && DeploymentDescriptor(_gameId, instance).Matches(change);
         }
-        if (matches)
+        if (cardMatches)
             InvalidateCardAndReload();
+        if (deploymentMatches && feeds is not null)
+            ReloadDeploymentForInvalidation(feeds);
     }
 
     private void OnStampChanged(StateStamp stamp)
     {
         bool invalidate;
         bool hasPreview;
+        WorkspaceFeeds? feeds = null;
         lock (_gate)
         {
             if (_disposed)
                 return;
             invalidate = _gameStamp is { } loaded && !loaded.SameEpoch(stamp);
             hasPreview = _launchPreview is not null || _isLoadingPreview;
+            if (invalidate)
+                feeds = _feeds;
         }
         if (invalidate)
+        {
             InvalidateCardAndReload();
+            if (feeds is not null)
+                ReloadDeploymentForInvalidation(feeds);
+        }
         else if (hasPreview)
             RaiseChanged();
     }
@@ -1616,21 +2035,21 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
             }
             if (invalidate)
             {
-                _game = null;
-                _gameStamp = null;
                 _gameError = null;
-                _hasLoadedGame = false;
                 _workspaceLoaded = false;
-                _gameError = null;
             }
         }
         if (invalidate)
-            InvalidateCardAndReload(alreadyCleared: true);
+        {
+            InvalidateCardAndReload();
+            if (CurrentFeeds is { } feeds)
+                ReloadDeploymentForInvalidation(feeds);
+        }
         else if (_launchPreview is not null)
             RaiseChanged();
     }
 
-    private void InvalidateCardAndReload(bool alreadyCleared = false)
+    private void InvalidateCardAndReload()
     {
         WorkspaceFeeds? feeds;
         lock (_gate)
@@ -1638,18 +2057,13 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
             if (_disposed || _feeds is null || _gameId is null)
                 return;
             feeds = _feeds;
-            if (!alreadyCleared)
-            {
-                _game = null;
-                _gameStamp = null;
-                _gameError = null;
-                _hasLoadedGame = false;
-                _workspaceLoaded = false;
-            }
+            _gameError = null;
+            _workspaceLoaded = false;
             CancelCts(_cardCts);
             _cardGeneration++;
             _cardCts = null;
-            _isLoadingGame = false;
+            _isLoadingGame = true;
+            SignalWorkspaceChangedLocked();
         }
         RaiseChanged();
         _ = ObserveBackground(ReloadCardAsync(
@@ -1675,23 +2089,28 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
 
     private void RefreshWorkspaceLoadedLocked()
     {
+        SignalWorkspaceChangedLocked();
         if (_disposed)
         {
             _workspaceLoaded = false;
             return;
         }
-        if (_feeds is not { } feeds || _gameId is null)
+        if (_feeds is null || _gameId is null)
         {
             _workspaceLoaded = false;
             return;
         }
         if (_workspaceCompletion is { Task.IsCompleted: false })
             return;
-        if (_game is null || _gameError is not null)
-        {
-            _workspaceLoaded = false;
-            return;
-        }
+        _workspaceLoaded = IsWorkspaceSettledLocked();
+    }
+
+    private bool IsWorkspaceSettledLocked()
+    {
+        if (_disposed || _feeds is not { } feeds || _gameId is null)
+            return false;
+        if (_game is null || _gameError is not null || _isLoadingGame)
+            return false;
         var settled = IsFeedSettled(feeds.Targets)
             && IsFeedSettled(feeds.Checkpoints)
             && IsFeedSettled(feeds.ContentProfiles)
@@ -1710,12 +2129,20 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                 settled = false;
             }
         }
-        _workspaceLoaded = settled;
+        return settled;
+    }
+
+    private void SignalWorkspaceChangedLocked()
+    {
+        var signal = _workspaceSignal;
+        _workspaceSignal = null;
+        signal?.TrySetResult();
     }
 
     private static bool IsFeedSettled<T>(PagedFeed<T> feed) =>
         !feed.IsLoading
         && !feed.IsLoadingMore
+        && (feed.Error is not null || !feed.IsSnapshotStale)
         && (feed.Stamp is not null || feed.Error is not null);
 
     private void ClearDeploymentLocked(bool markNeedsReload)
@@ -1753,10 +2180,17 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
     {
         if (_gameId is null || _selectedTargetId is null)
             return null;
+        if (_feeds is { } feeds && feeds.Targets.Stamp is not null)
+        {
+            var target = FindLoadedTarget(feeds, _gameId, _selectedTargetId);
+            if (target is null || !GameWorkspaceComposer.CanPlay(_game?.Capabilities?.Workspace, target))
+                return null;
+            return GameWorkspaceComposer.Command(target, _game);
+        }
         return new LaunchCommand(
             _gameId,
             _selectedTargetId,
-            IdentityId: _game?.SelectedIdentity?.Id);
+            IdentityId: _game?.SelectedIdentity is { Kind: not LauncherIdentityKinds.Profile } account ? account.Id : null);
     }
 
     private void CancelAllLoadsLocked()
@@ -1786,7 +2220,9 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         or ApiErrorCodes.CapabilityUnavailable;
 
     private static bool IsContentUpdatesUnavailableError(string? code) =>
-        code == ApiErrorCodes.CapabilityUnavailable;
+        code is ApiErrorCodes.CapabilityUnavailable
+            or ContentUpdateErrorCodes.NoCapability
+            or ContentUpdateErrorCodes.NotOwned;
 
     private static bool IsDeploymentUnavailableError(string? code) => code is
         ContentDeploymentErrorCodes.NoCapability
@@ -1840,7 +2276,8 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                 owner._state,
                 new QueryDescriptor(
                     new QueryKey("game-targets", gameId),
-                    ["targets"],
+                    // A module can summarize enabled content in the target picker and shelf.
+                    ["targets", "content"],
                     GameId: gameId));
             Checkpoints = new PagedFeed<GameTargetCheckpoint>(
                 (request, ct) => owner._api.QueryCheckpointsAsync(
@@ -1865,9 +2302,7 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                     ["content"],
                     GameId: gameId));
             ContentUpdates = new PagedFeed<ContentUpdateStatus>(
-                (request, ct) => owner._api.QueryContentUpdatesAsync(
-                    new ContentUpdatesQuery(GameId: gameId, Page: request),
-                    ct),
+                (request, ct) => owner.LoadContentUpdatesPageAsync(gameId, request, ct),
                 status => $"{status.GameId}|{status.InstanceId ?? string.Empty}",
                 owner._pageSize,
                 owner._state,
@@ -1878,7 +2313,7 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
             Targets.Changed += () => owner.OnTargetsChanged(this);
             Checkpoints.Changed += () => owner.OnFeedChanged(this);
             ContentProfiles.Changed += () => owner.OnContentProfilesChanged(this);
-            ContentUpdates.Changed += () => owner.OnFeedChanged(this);
+            ContentUpdates.Changed += () => owner.OnContentUpdatesChanged(this);
         }
 
         public string GameId { get; }

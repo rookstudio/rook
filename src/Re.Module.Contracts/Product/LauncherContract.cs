@@ -557,6 +557,10 @@ public sealed record GameCapabilities
     /// instance-like objects are game-owned and are reached through its commands.</summary>
     public bool ContributesInstances { get; init; }
 
+    /// <summary>Optional presentation for this game's targets, including before first creation.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GameWorkspaceLayout? Workspace { get; init; }
+
     /// <summary>Whether the module consumes the shared account broker and its consumer binding.</summary>
     public bool UsesAccounts { get; init; }
 

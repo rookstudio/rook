@@ -9,7 +9,7 @@ namespace Rook.Desktop.Core.Tests.Support;
 /// <summary>Minimal hand-written IApplicationApi double for coordinator unit tests. Only the
 /// delegates assigned by a test are meaningful; every other API call throws so a test cannot pass
 /// by accidentally exercising an unconfigured path.</summary>
-internal sealed class ScriptedApplicationApi : IApplicationApi, ISurfaceInstallApi
+internal sealed class ScriptedApplicationApi : IApplicationApi, ISurfaceInstallApi, ISurfaceFormApi, ISurfaceExchangeApi
 {
     public Func<StateCursor, StateQuery?, CancellationToken, IAsyncEnumerable<StateEvent>>? WatchState { get; set; }
     public Func<string, long, CancellationToken, IAsyncEnumerable<OperationEvent>>? WatchOperation { get; set; }
@@ -24,6 +24,11 @@ internal sealed class ScriptedApplicationApi : IApplicationApi, ISurfaceInstallA
     public Func<bool, CancellationToken, Task<ApplicationInstallTriggerSnapshot>>? QueryApplicationInstallTriggers { get; set; }
     public Func<SurfaceInstallRequest, CancellationToken, Task<EffectPlanView>>? PlanSurfaceInstall { get; set; }
     public Func<SurfaceInstallRequest, ConsentGrant, string?, CancellationToken, Task<OperationHandle<bool>>>? InstallSurfacePackage { get; set; }
+    public Func<SurfaceFormRequest, CancellationToken, Task<EffectPlanView>>? PlanSurfaceForm { get; set; }
+    public Func<SurfaceFormRequest, ConsentGrant, string?, CancellationToken, Task<OperationHandle<bool>>>? SubmitSurfaceForm { get; set; }
+    public Func<SurfaceExchangeRequest, CancellationToken, Task<SurfaceExchangeResult>>? ExchangeSurface { get; set; }
+    public Func<SurfaceExchangeRequest, CancellationToken, Task<EffectPlanView>>? PlanSurfaceExchange { get; set; }
+    public Func<SurfaceExchangeRequest, ConsentGrant, CancellationToken, Task<SurfaceExchangeResult>>? SubmitSurfaceExchange { get; set; }
     public Func<ModuleInstallRequest, CancellationToken, Task<ModuleInstallPlanView>>? PlanModuleInstall { get; set; }
     public Func<ModuleInstallRequest, ConsentGrant, string?, CancellationToken, Task<OperationHandle<ModuleInstallOutcome>>>? InstallModule { get; set; }
     public Func<string, CancellationToken, Task<ModuleUnsandboxedPlanView>>? PlanModuleUnsandboxedGrant { get; set; }
@@ -442,6 +447,56 @@ internal sealed class ScriptedApplicationApi : IApplicationApi, ISurfaceInstallA
         CancellationToken ct = default) =>
         InstallSurfacePackage?.Invoke(request, consent, idempotencyKey, ct)
         ?? throw SurfaceInstallUnavailable();
+
+    public Task<EffectPlanView> PlanSurfaceFormAsync(
+        SurfaceFormRequest request, CancellationToken ct = default) =>
+        PlanSurfaceForm?.Invoke(request, ct)
+        ?? throw SurfaceFormUnavailable();
+
+    public Task<OperationHandle<bool>> SubmitSurfaceFormAsync(
+        SurfaceFormRequest request,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default) =>
+        SubmitSurfaceForm?.Invoke(request, consent, idempotencyKey, ct)
+        ?? throw SurfaceFormUnavailable();
+
+    public Task<SurfaceExchangeResult> ExchangeSurfaceAsync(
+        SurfaceExchangeRequest request, CancellationToken ct = default) =>
+        ExchangeSurface?.Invoke(request, ct)
+        ?? throw SurfaceExchangeUnavailable();
+
+    public Task<EffectPlanView> PlanSurfaceExchangeAsync(
+        SurfaceExchangeRequest request, CancellationToken ct = default) =>
+        PlanSurfaceExchange?.Invoke(request, ct)
+        ?? throw SurfaceExchangeUnavailable();
+
+    public Task<SurfaceExchangeResult> SubmitSurfaceExchangeAsync(
+        SurfaceExchangeRequest request,
+        ConsentGrant consent,
+        CancellationToken ct = default) =>
+        SubmitSurfaceExchange?.Invoke(request, consent, ct)
+        ?? throw SurfaceExchangeUnavailable();
+
+    private static ApiException SurfaceExchangeUnavailable() =>
+        new(new ApiError(
+            ApiErrorCodes.CapabilityUnavailable,
+            "Surface exchange is not provided by this scripted application API.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["capability"] = "surface.exchange",
+                ["missingApi"] = nameof(ISurfaceExchangeApi),
+            }));
+
+    private static ApiException SurfaceFormUnavailable() =>
+        new(new ApiError(
+            ApiErrorCodes.CapabilityUnavailable,
+            "Surface form submission is not provided by this scripted application API.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["operation"] = "surface.form",
+                ["missingApi"] = nameof(ISurfaceFormApi),
+            }));
 
     private static ApiException SurfaceInstallUnavailable() =>
         new(new ApiError(

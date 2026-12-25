@@ -1812,6 +1812,12 @@ public sealed class OperationCoordinator : IOperationsApi
                 truncated = true;
                 break;
             }
+            // Never replace a complete permission prompt with an approvable partial scope.
+            if (redacted.IsModuleAccess && (fieldTruncated || fitTruncated))
+            {
+                truncated = true;
+                continue;
+            }
             var bytes = JsonPromptBytes(fitted);
             if (bytes > remaining)
             {

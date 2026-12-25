@@ -14,6 +14,19 @@ namespace Re.Cli.Tests;
 public class FetchPageRendererTests
 {
     [Fact]
+    public void GuestStatusRoundTripsMulticolourArt()
+    {
+        var view = SampleView() with
+        {
+            Art = new FetchArt([new FetchArtLine([new FetchArtRun("▀", "#abc") { Background = "#def" },
+                new FetchArtRun("X")])]),
+        };
+        var options = JsonSerializerOptions.Web;
+        var reply = JsonSerializer.Deserialize<FetchView>(JsonSerializer.Serialize(view, options), options);
+        reply!.Art.Should().BeEquivalentTo(view.Art);
+    }
+
+    [Fact]
     public void Render_DrawsHeadingSectionsFactsAndNext()
     {
         var written = Capture(console => FetchPageRenderer.Render(console, SampleView()));

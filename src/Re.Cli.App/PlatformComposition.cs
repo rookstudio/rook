@@ -8,6 +8,7 @@ using Re.Application.Doctor;
 using Re.Application.GameUpdates;
 using Re.Cli;
 using Re.Cli.Commands;
+using Re.Cli.Commands.Product;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
 using Re.GameKit;
@@ -17,6 +18,7 @@ using Re.LauncherHost;
 using Re.Module.Sdk;
 using Re.Modules.Management;
 using Re.Platform;
+using Re.Platform.Local;
 using Re.Product;
 
 namespace Re.Cli.App;
@@ -49,18 +51,16 @@ internal static class PlatformComposition
         }
     }
 
-    private static void RegisterActive(LauncherComposition composition)
+    internal static async Task<ProductCommandResult> ReadDaemonStatusAsync(
+        ProductPaths paths, IExecutionContext context, CancellationToken ct)
     {
-        var services = composition.Services
-            ?? throw new InvalidOperationException("The active CLI composition has no module services.");
-        var modules = composition.Modules
-            ?? throw new InvalidOperationException("The active CLI composition has no loaded modules.");
-        var paths = composition.Paths;
-        var settings = composition.Settings;
-        var playStats = composition.PlayStats;
-        var http = composition.Http;
-        var feedHttp = composition.FeedHttp;
-        var daemon = new DaemonClient(new DaemonClientOptions
+        await using var daemon = CreateDaemonClient(paths);
+        var command = new DaemonStatusCommand(new DaemonOperationsAdapter(daemon, daemon, machineReadable: false));
+        return await command.HandleAsync(new DaemonStatusInput(), context, ct).ConfigureAwait(false);
+    }
+
+    private static DaemonClient CreateDaemonClient(ProductPaths paths) =>
+        new(new DaemonClientOptions
         {
             Paths = paths.DaemonEndpointInfo,
             ClientId = "rl",
@@ -78,6 +78,19 @@ internal static class PlatformComposition
                 paths.ProfileRoot),
             AutoStart = false,
         });
+
+    private static void RegisterActive(LauncherComposition composition)
+    {
+        var services = composition.Services
+            ?? throw new InvalidOperationException("The active CLI composition has no module services.");
+        var modules = composition.Modules
+            ?? throw new InvalidOperationException("The active CLI composition has no loaded modules.");
+        var paths = composition.Paths;
+        var settings = composition.Settings;
+        var playStats = composition.PlayStats;
+        var http = composition.Http;
+        var feedHttp = composition.FeedHttp;
+        var daemon = CreateDaemonClient(paths);
         services.Provide<IDaemonReloadNotifier>(new DaemonReloadNotifier(daemon));
         var gameStatuses = services.Require<IGameStatusRegistry>();
         var operationProgress = composition.OperationProgress;

@@ -165,10 +165,14 @@ public sealed class GuestBroadCapabilityShimTests
                 .Method.Should().Be("deep");
             (await Fresh(() => deployment.PlanAsync("default", "copy")))
                 .Method.Should().Be("copy");
+            var beforeApply = await broad.InspectAsync();
             (await Fresh(() => deployment.ApplyAsync(
                     new ContentDeploymentRequest("default", Confirmed: true, ExpectedPlanHash: "plan-hash-1"),
                     progress: null)))
                 .Applied.Should().BeTrue();
+            var afterApply = await Fresh(() => broad.InspectAsync());
+            afterApply.Should().NotBeSameAs(beforeApply);
+            (await broad.InspectAsync()).Should().BeSameAs(afterApply);
             (await Fresh(() => deployment.RecoverAsync("default")))
                 .Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.None);
             (await Fresh(() => deployment.PurgeAsync(
@@ -228,6 +232,9 @@ public sealed class GuestBroadCapabilityShimTests
                     }))))
                 .Detail.Should().Be("mode=fast");
             await FreshAction(() => targets.DeleteTargetAsync("old-target"));
+            var refreshed = await Fresh(() => broad.InspectAsync());
+            refreshed.Id.Should().Be(broad.Id);
+            (await broad.InspectAsync()).Should().BeSameAs(refreshed);
 
             (await Fresh(() => ((IGameVersions)broad).ListAsync("default")))
                 .Should().HaveCount(2);
@@ -703,6 +710,14 @@ public sealed class GuestBroadCapabilityShimTests
                     var reply = GuestHostReplyCodec.Serialize(
                         new GuestHostCallReply(true, value));
                     return SandboxModuleDispatchResult.Completed(reply);
+                }
+                case "status":
+                {
+                    var gameId = spec.GetProperty("request").GetProperty("gameId").GetString()!;
+                    var status = await runtime.InspectGameAsync(gameId, ct);
+                    var value = JsonSerializer.SerializeToElement(status, GuestModuleSession.JsonOptions);
+                    return SandboxModuleDispatchResult.Completed(
+                        GuestHostReplyCodec.Serialize(new GuestHostCallReply(true, value)));
                 }
                 case "game-capability":
                 {

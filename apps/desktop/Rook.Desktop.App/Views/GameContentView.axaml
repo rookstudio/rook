@@ -1,0 +1,428 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels" xmlns:views="using:Rook.Desktop.App.Views" xmlns:ui="using:Respect.Avalonia.UI"
+             xmlns:product="using:Re.Product"
+             x:Class="Rook.Desktop.App.Views.GameContentView" x:DataType="vm:GameWorkspaceScreenViewModel" x:CompileBindings="True">
+  <UserControl.Resources>
+    <DataTemplate x:Key="PackageActions" x:DataType="vm:CatalogChoice">
+      <StackPanel Orientation="Horizontal" Spacing="5">
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding Installed}" VerticalAlignment="Center">
+          <ui:Glyph Kind="Check" Foreground="{DynamicResource RespectPositiveBrush}" Width="15" Height="15" />
+          <TextBlock Text="Installed" Classes="detail" />
+        </StackPanel>
+        <StackPanel IsVisible="{Binding !Installed}" Orientation="Horizontal" Spacing="6" IsEnabled="{Binding $parent[views:GameContentView].DataContext.Basket.Editing}">
+        <Button Classes="quiet icon" Click="PickPackage" ToolTip.Tip="Select for batch installation"
+                IsVisible="{Binding !$parent[views:GameContentView].DataContext.Basket.HasPicks}">
+          <ui:Glyph Kind="Plus" Width="16" Height="16" />
+        </Button>
+        <Button Click="Install" Content="Install" IsVisible="{Binding !$parent[views:GameContentView].DataContext.Basket.HasPicks}" />
+        <Button Click="PickPackage" Classes.primary="{Binding Chosen}" IsVisible="{Binding $parent[views:GameContentView].DataContext.Basket.HasPicks}">
+          <Panel>
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding Chosen}">
+              <ui:Glyph Kind="Check" Width="14" Height="14" /><TextBlock Text="Selected" />
+            </StackPanel>
+            <TextBlock Text="Add" IsVisible="{Binding !Chosen}" />
+          </Panel>
+        </Button>
+        </StackPanel>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="product:ContentBadge" x:DataType="product:ContentBadge">
+      <Border HorizontalAlignment="Left" Background="{DynamicResource RespectHoverBrush}" CornerRadius="7" Padding="8,4" ToolTip.Tip="{Binding Description}">
+        <TextBlock Classes="classification" Text="{Binding Label}" FontSize="12" FontWeight="SemiBold" MaxWidth="118" TextTrimming="CharacterEllipsis"
+                   Classes.caution="{Binding Tone, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static product:ContentBadgeTone.Caution}}"
+                   Classes.positive="{Binding Tone, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static product:ContentBadgeTone.Positive}}" />
+      </Border>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+  <UserControl.Styles>
+    <Style Selector="TextBlock.classification.caution"><Setter Property="Foreground" Value="{DynamicResource RespectWarningBrush}" /></Style>
+    <Style Selector="Border.sheet.chosen">
+      <Setter Property="Background" Value="{DynamicResource RespectAccentTintBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.classification.positive"><Setter Property="Foreground" Value="{DynamicResource RespectPositiveBrush}" /></Style>
+    <Style Selector="TextBlock.inactive"><Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" /></Style>
+    <Style Selector="Button.project">
+      <Setter Property="HorizontalContentAlignment" Value="Left" /><Setter Property="Padding" Value="2,1" />
+      <Setter Property="MinHeight" Value="22" /><Setter Property="Margin" Value="-3,0,0,0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.project:pointerover TextBlock"><Setter Property="Foreground" Value="{DynamicResource RespectAccentBrush}" /></Style>
+    <Style Selector="Button.power">
+      <Setter Property="Padding" Value="6,8" /><Setter Property="CornerRadius" Value="14" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+    <Style Selector="Button.power Border.track"><Setter Property="Background" Value="{DynamicResource RespectBorderBrush}" /></Style>
+    <Style Selector="Button.power.on Border.track"><Setter Property="Background" Value="{DynamicResource RespectAccentBrush}" /></Style>
+    <Style Selector="Button.power Border.knob"><Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="Background" Value="{DynamicResource RespectTextBrush}" /></Style>
+    <Style Selector="Button.power.on Border.knob"><Setter Property="HorizontalAlignment" Value="Right" /><Setter Property="Background" Value="{DynamicResource RespectOnAccentBrush}" /></Style>
+    <Style Selector="Button.filter"><Setter Property="CornerRadius" Value="14" /><Setter Property="FontSize" Value="12" /><Setter Property="Padding" Value="10,5" /></Style>
+    <Style Selector="CheckBox.pick">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent" Width="26" MinHeight="32">
+            <Border Width="19" Height="19" CornerRadius="5" BorderThickness="1" BorderBrush="{DynamicResource RespectMutedTextBrush}"
+                    Background="{TemplateBinding Background}">
+              <ui:Glyph Kind="Check" Width="14" Height="14" Foreground="{DynamicResource RespectOnAccentBrush}"
+                        IsVisible="{TemplateBinding IsChecked}" />
+            </Border>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="CheckBox.pick:checked"><Setter Property="Background" Value="{DynamicResource RespectAccentBrush}" /></Style>
+  </UserControl.Styles>
+  <Panel>
+  <Border Classes="sheet" IsVisible="{Binding HasExternalContent}" VerticalAlignment="Top" Padding="24">
+    <WrapPanel ItemSpacing="28" LineSpacing="16">
+      <StackPanel Spacing="6" MaxWidth="490">
+        <TextBlock FontSize="20" FontWeight="SemiBold" Text="{Binding BuildName}" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="21" Text="{Binding ExternalContentDetail}" />
+      </StackPanel>
+      <Button Classes="primary" Click="OpenManager" VerticalAlignment="Center" ToolTip.Tip="{Binding ExternalContentUrl}"
+              Content="Manage subscriptions ↗" />
+    </WrapPanel>
+  </Border>
+  <StackPanel IsVisible="{Binding NeedsModProfile}" HorizontalAlignment="Left" VerticalAlignment="Top" Spacing="12" Margin="0,18,0,0">
+    <TextBlock FontSize="20" FontWeight="SemiBold" Text="Choose a profile for mods" />
+    <TextBlock Classes="detail" TextWrapping="Wrap" Text="Vanilla stays separate. Choose a profile above or create one to manage mods." />
+    <Button Classes="primary" Content="{Binding CreateLabel}" Click="AddProfile" IsVisible="{Binding CanCreateBuild}" />
+    <Border IsVisible="{Binding HasContentError}"><views:ErrorDetailView DataContext="{Binding ContentError}" /></Border>
+  </StackPanel>
+  <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10" IsVisible="{Binding ShowContentList}">
+    <Grid ColumnDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding HasProfiles}">
+        <Button Click="Profiles" Margin="0,0,10,0" ToolTip.Tip="Choose content profile" IsVisible="{Binding ShowProfileChoice}">
+          <Grid ColumnDefinitions="*,Auto" MaxWidth="230" ColumnSpacing="10">
+            <TextBlock Text="{Binding ProfileLabel}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+            <ui:Glyph Grid.Column="1" Kind="ChevronDown" Width="14" Height="14" />
+          </Grid>
+        </Button>
+        <TextBox Grid.Column="1" Classes="search" Text="{Binding ContentSearch, Mode=TwoWay}" PlaceholderText="{Binding FindLabel}" IsVisible="{Binding !EmptyCategory}" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" Margin="6,0">
+          <Button Classes="quiet icon" Click="Filters" ToolTip.Tip="Filter content" IsVisible="{Binding !EmptyCategory}"><ui:Glyph Kind="Filter" /></Button>
+          <Button Classes="quiet" Click="Updates" IsVisible="{Binding ShowUpdateMenu}">
+            <StackPanel Orientation="Horizontal" Spacing="7"><ui:Glyph Kind="Refresh" Width="16" Height="16" /><TextBlock Text="{Binding UpdateMenuLabel}" /></StackPanel>
+          </Button>
+        </StackPanel>
+        <Button Grid.Column="3" Classes="primary" IsVisible="{Binding ShowAddContent}" Click="Browse">
+          <StackPanel Orientation="Horizontal" Spacing="8"><ui:Glyph Kind="Plus" Width="15" Height="15" /><TextBlock Text="{Binding BrowseLabel}" FontWeight="SemiBold" /></StackPanel>
+        </Button>
+    </Grid>
+    <StackPanel Grid.Row="1" Spacing="6">
+      <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding ShowManagement}">
+        <Button Classes="quiet" FontSize="13" Click="SelectShown" Padding="6,5" IsVisible="{Binding !!VisibleEntries.Count}" ToolTip.Tip="Ctrl+A · Select all shown">
+          <StackPanel Orientation="Horizontal" Spacing="8"><ui:Glyph Kind="List" Width="16" Height="16" /><TextBlock Text="Select all" /></StackPanel>
+        </Button>
+        <TextBlock Text="{Binding ContentCountLabel}" Classes="detail" VerticalAlignment="Center" Margin="0,0,12,0" />
+        <ItemsControl ItemsSource="{Binding Classifications}" IsVisible="{Binding BadgeFilter, Converter={x:Static StringConverters.IsNullOrEmpty}}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ContentFacet">
+              <Button Classes="filter" Click="Classify" ToolTip.Tip="{Binding Badge.Description}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="{Binding Badge.Label}" FontWeight="Medium" Classes="classification" FontSize="12"
+                             Classes.caution="{Binding Badge.Tone, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static product:ContentBadgeTone.Caution}}"
+                             Classes.positive="{Binding Badge.Tone, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static product:ContentBadgeTone.Positive}}" />
+                  <TextBlock Classes="detail" Text="{Binding Count}" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Classes="filter" IsVisible="{Binding EnabledOnly}" Content="Enabled  ×" Click="ClearEnabled" />
+        <Button Classes="filter" IsVisible="{Binding DisabledOnly}" Content="Disabled  ×" Click="ClearDisabled" />
+        <Button Classes="filter" IsVisible="{Binding IssuesOnly}" Content="Issues  ×" Click="ClearIssues" />
+        <Button Classes="filter" IsVisible="{Binding PinnedOnly}" Content="Pinned  ×" Click="ClearPinned" />
+        <Button Classes="filter" IsVisible="{Binding BadgeFilter, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Click="ClearBadge">
+          <TextBlock FontSize="12"><Run Text="{Binding BadgeFilter}" />  ×</TextBlock>
+        </Button>
+        <Button Classes="filter" IsVisible="{Binding TraceLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Click="ClearTrace">
+          <Grid ColumnDefinitions="*,Auto" MaxWidth="240" ColumnSpacing="8">
+            <TextBlock FontSize="12" Text="{Binding TraceLabel}" TextTrimming="CharacterEllipsis" />
+            <ui:Glyph Grid.Column="1" Kind="Close" Width="12" Height="12" />
+          </Grid>
+        </Button>
+        <Button Classes="quiet" Padding="8,5" FontSize="13" Click="Sort" IsVisible="{Binding CanSort}" Content="Auto-sort" />
+        <Button Classes="quiet" Padding="8,5" FontSize="13" IsVisible="{Binding HasIssues}" Click="Issues" Content="Review issues" Foreground="{DynamicResource RespectWarningBrush}" />
+        <Button Classes="primary" Padding="12,6" FontSize="13" IsVisible="{Binding RequiresDeployment}" Click="Deploy" Content="Apply changes" ToolTip.Tip="Update game files to match this profile" />
+        <Button Content="Load more profiles" Command="{Binding LoadMoreContentProfilesCommand}" IsVisible="{Binding ContentProfilesHasMore}" />
+      </WrapPanel>
+      <TextBlock Classes="detail" Text="{Binding OrderDescription}" TextWrapping="Wrap" IsVisible="{Binding HasOrderDescription}" Margin="6,2" />
+      <Border Height="1" Background="{DynamicResource RespectBorderBrush}" IsVisible="{Binding !EmptyCategory}" />
+    </StackPanel>
+    <Grid Grid.Row="2" x:Name="Collection" ColumnDefinitions="*,Auto" RowDefinitions="*,Auto" IsVisible="{Binding HasProfiles}">
+      <ListBox x:Name="Entries" ItemsSource="{Binding VisibleEntries}" SelectionMode="Multiple" SelectionChanged="SelectionChanged"
+               Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.Styles>
+          <Style Selector="ListBoxItem">
+            <Setter Property="Padding" Value="9,9" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="CornerRadius" Value="10" /><Setter Property="Margin" Value="0,1" />
+          </Style>
+          <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource RespectAccentTintBrush}" />
+          </Style>
+        </ListBox.Styles>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:WorkspaceContentEntryViewModel">
+            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
+              <CheckBox Classes="pick" IsChecked="{Binding $parent[ListBoxItem].IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Background="Transparent" MinWidth="30" CornerRadius="6" IsVisible="{Binding HasOrder}" Cursor="SizeNorthSouth"
+                      IsEnabled="{Binding CanMove}" ToolTip.Tip="Drag to change position" PointerPressed="BeginOrderDrag"
+                      PointerMoved="MoveOrderDrag" PointerReleased="EndOrderDrag" PointerCaptureLost="LoseOrderDrag">
+                <StackPanel VerticalAlignment="Center" Spacing="2">
+                  <Border Height="1" Width="14" Background="{DynamicResource RespectBorderBrush}" />
+                  <TextBlock Classes="detail" Text="{Binding OrderText}" TextAlignment="Center" />
+                  <Border Height="1" Width="14" Background="{DynamicResource RespectBorderBrush}" />
+                </StackPanel>
+              </Border>
+              <views:InstanceEmblem Grid.Column="2" Width="38" Height="38" VerticalAlignment="Center" Emblem="{Binding $parent[views:GameContentView].DataContext.Emblem}" />
+              <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="3">
+                <TextBlock Text="{Binding Name}" Classes.inactive="{Binding !Enabled}" TextTrimming="CharacterEllipsis" FontSize="15" FontWeight="SemiBold" ToolTip.Tip="{Binding Name}" />
+                <TextBlock Text="{Binding Presentation.Caption}" Classes="detail" TextTrimming="CharacterEllipsis" IsVisible="{Binding Presentation.Caption, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="{Binding Issue}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Issue}" IsVisible="{Binding HasIssue}" Foreground="{DynamicResource RespectWarningBrush}" />
+              </StackPanel>
+              <ui:Glyph Grid.Column="4" Kind="Pin" Width="14" Height="14" ToolTip.Tip="Version pinned" IsVisible="{Binding Pinned}" Foreground="{DynamicResource RespectMutedTextBrush}" />
+              <ContentControl Grid.Column="5" Content="{Binding Badge}" VerticalAlignment="Center"
+                              IsVisible="{Binding !!$parent[views:GameContentView].DataContext.Classifications.Count}" />
+              <Panel Grid.Column="6" Width="68" VerticalAlignment="Center">
+                <Button Classes="quiet power" Classes.on="{Binding Enabled}" ToolTip.Tip="{Binding ToggleLabel}" AutomationProperties.Name="{Binding ToggleLabel}" Click="Toggle" IsVisible="{Binding CanToggle}">
+                  <Border Classes="track" Width="39" Height="22" CornerRadius="11" Padding="3"><Border Classes="knob" CornerRadius="8" Width="16" Height="16" /></Border>
+                </Button>
+                <TextBlock Text="{Binding StateLabel}" Classes="detail" HorizontalAlignment="Center" ToolTip.Tip="{Binding Presentation.ReadOnlyReason}" IsVisible="{Binding !CanToggle}" />
+              </Panel>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <Border x:Name="DropLine" IsVisible="False" IsHitTestVisible="False" VerticalAlignment="Top" Height="3"
+              CornerRadius="2" Background="{DynamicResource RespectAccentBrush}" />
+      <ScrollViewer IsVisible="{Binding !VisibleEntries.Count}" VerticalAlignment="Center" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="14" HorizontalAlignment="Center" MaxWidth="450" Margin="12,6">
+          <Border Width="62" Height="62" CornerRadius="20" Background="{DynamicResource RespectAccentTintBrush}">
+            <ui:Glyph Kind="Modules" Width="30" Height="30" HorizontalAlignment="Center" Foreground="{DynamicResource RespectAccentBrush}" />
+          </Border>
+          <TextBlock Text="{Binding ContentEmptyLabel}" FontSize="21" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
+          <Button Content="Clear filters" Click="ResetFilters" HorizontalAlignment="Center" IsVisible="{Binding HasFilters}" />
+          <StackPanel Spacing="19" IsVisible="{Binding EmptyCategory}">
+            <TextBlock Text="{Binding EmptyHelp}" Classes="muted" TextAlignment="Center" TextWrapping="Wrap" LineHeight="21" />
+            <Button Classes="primary" Content="{Binding BrowseLabel}" IsVisible="{Binding SourceAvailable}" Click="Browse" HorizontalAlignment="Center" Padding="18,10" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+      <Border Grid.Column="1" x:Name="Inspector" Classes="sheet" Padding="18" IsVisible="False" VerticalAlignment="Top">
+        <Grid RowDefinitions="Auto,*" RowSpacing="12">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="SelectedCount" Classes="detail" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="quiet icon" Click="ClearSelection" ToolTip.Tip="Clear selection"><ui:Glyph Kind="Close" Width="16" Height="16" /></Button>
+            </Grid>
+          <ScrollViewer Grid.Row="1" x:Name="InspectorScroll" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="14" Margin="0,0,8,0">
+            <StackPanel x:Name="SingleEntry" x:DataType="vm:WorkspaceContentEntryViewModel" Spacing="13">
+              <StackPanel Spacing="5">
+                <TextBlock Text="{Binding Name}" Classes="section" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Presentation.Description}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding Presentation.Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="{Binding Presentation.ReadOnlyReason}" Classes="detail" TextWrapping="Wrap" IsVisible="{Binding Presentation.ReadOnlyReason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <Button Click="ProjectLink" IsVisible="{Binding Presentation.ProjectUrl, Converter={x:Static ObjectConverters.IsNotNull}}" Content="Project page ↗" />
+              </StackPanel>
+              <StackPanel Spacing="7" IsVisible="{Binding Badge, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <ContentControl Content="{Binding Badge}" HorizontalAlignment="Left" />
+                <TextBlock Text="{Binding Badge.Description}" Classes="detail" TextWrapping="Wrap" />
+              </StackPanel>
+              <TextBlock Text="{Binding Issue}" IsVisible="{Binding HasIssue}" TextWrapping="Wrap" Foreground="{DynamicResource RespectWarningBrush}" />
+              <StackPanel Spacing="5" IsVisible="{Binding Requires, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="Requires" FontWeight="SemiBold" />
+                <SelectableTextBlock Text="{Binding Requires}" TextWrapping="Wrap" Classes="muted" />
+                <Button Content="Show dependency chain" Click="TraceRequirements" />
+              </StackPanel>
+              <StackPanel Spacing="5" IsVisible="{Binding RequiredBy, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="Required by" FontWeight="SemiBold" />
+                <SelectableTextBlock Text="{Binding RequiredBy}" TextWrapping="Wrap" Classes="muted" />
+                <Button Content="Show affected entries" Click="TraceDependents" />
+              </StackPanel>
+              <StackPanel Spacing="7" IsVisible="{Binding CanMove}">
+                <TextBlock Text="Position in active order" FontWeight="SemiBold" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Classes="icon" ToolTip.Tip="Move earlier" Click="MoveUp" IsEnabled="{Binding CanMoveUp}"><ui:Glyph Kind="ChevronDown" RenderTransform="rotate(180deg)" /></Button>
+                  <Button Classes="icon" ToolTip.Tip="Move later" Click="MoveDown" IsEnabled="{Binding CanMoveDown}"><ui:Glyph Kind="ChevronDown" /></Button>
+                  <TextBox x:Name="Position" Width="58" MaxLength="6" Text="{Binding OrderText, Mode=OneWay}" />
+                  <Button Content="Move" Click="MoveTo" x:Name="MoveButton" />
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+            <StackPanel x:Name="Batch" Spacing="12">
+              <TextBlock x:Name="BatchSummary" TextWrapping="Wrap" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="EnableBatch" Click="EnableSelected" />
+                <Button x:Name="DisableBatch" Click="DisableSelected" />
+              </StackPanel>
+              <TextBlock x:Name="Excluded" TextWrapping="Wrap" Classes="detail" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
+    <ScrollViewer Grid.Row="2" IsVisible="{Binding !HasProfiles}">
+      <StackPanel Spacing="8">
+      <ItemsControl ItemsSource="{Binding ContentUpdates}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:WorkspaceContentUpdateViewModel">
+            <Border Classes="sheet" Margin="0,0,0,10">
+              <StackPanel Spacing="5">
+                <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" Foreground="{DynamicResource RespectWarningBrush}" IsVisible="{Binding Warning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+        <Button Content="Load more updates" Command="{Binding LoadMoreContentUpdatesCommand}" IsVisible="{Binding ContentUpdatesHasMore}" />
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="3" IsVisible="{Binding HasDeploymentError}"><views:ErrorDetailView DataContext="{Binding DeploymentError}" /></Border>
+  </Grid>
+  <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" IsVisible="{Binding BrowsingCatalog}" KeyDown="CatalogKey">
+    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="9">
+      <Button Classes="quiet" Click="Back">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <ui:Glyph Kind="ChevronRight" RenderTransform="rotate(180deg)" Width="14" Height="14" />
+          <TextBlock Text="{Binding CategoryTitle}" FontWeight="SemiBold" />
+        </StackPanel>
+      </Button>
+      <Panel Grid.Column="1" VerticalAlignment="Center">
+        <Button Click="Sources" IsVisible="{Binding HasSourceChoice}">
+          <StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Text="{Binding Source.Title}" FontWeight="SemiBold" /><ui:Glyph Kind="ChevronDown" Width="13" Height="13" /></StackPanel>
+        </Button>
+        <TextBlock IsVisible="{Binding HasSingleSource}" Text="{Binding Source.Title}" Classes="detail" MaxWidth="136" TextTrimming="CharacterEllipsis" />
+      </Panel>
+      <TextBox Grid.Column="2" x:Name="Query" Classes="search" PlaceholderText="{Binding CatalogHint}" Text="{Binding CatalogQuery, Mode=TwoWay}" IsEnabled="{Binding SourceAvailable}" />
+      <Button Grid.Column="3" Classes="primary" Content="Search" Click="Search" IsEnabled="{Binding SourceAvailable}" />
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+      <Button Click="CatalogFilters" IsVisible="{Binding HasCatalogBadges}" ToolTip.Tip="Filter loaded results by type">
+        <StackPanel Orientation="Horizontal" Spacing="8"><ui:Glyph Kind="Filter" Width="15" Height="15" /><TextBlock Text="{Binding CatalogFilterLabel}" /></StackPanel>
+      </Button>
+      <StackPanel Grid.Column="1" VerticalAlignment="Center">
+        <TextBlock Classes="detail" Text="Searching…" IsVisible="{Binding CatalogBusy}" />
+        <TextBlock Classes="detail" Text="{Binding CatalogMessage}" IsVisible="{Binding CatalogMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" />
+        <TextBlock Classes="detail" Text="{Binding Source.UnavailableReason}" IsVisible="{Binding !SourceAvailable}" TextWrapping="Wrap" />
+      </StackPanel>
+    </Grid>
+    <Grid Grid.Row="2" x:Name="CatalogArea" ColumnDefinitions="*,Auto" RowDefinitions="*,Auto">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="12">
+        <ItemsControl ItemsSource="{Binding CatalogCards}" Classes.compact="{Binding CompactCatalog}">
+          <ItemsControl.Styles>
+            <Style Selector="ItemsControl">
+              <Setter Property="ItemsPanel"><ItemsPanelTemplate><views:ShelfPanel MinimumTileWidth="332" TileHeight="182" /></ItemsPanelTemplate></Setter>
+            </Style>
+            <Style Selector="ItemsControl.compact">
+              <Setter Property="ItemsPanel"><ItemsPanelTemplate><views:ShelfPanel MinimumTileWidth="520" TileHeight="116" /></ItemsPanelTemplate></Setter>
+              <Setter Property="ItemTemplate">
+                <DataTemplate x:DataType="vm:CatalogChoice">
+                  <Border Classes="sheet" Padding="16,10" Margin="5" Classes.chosen="{Binding Chosen}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                      <views:InstanceEmblem DataContext="{Binding Package}" Width="38" Height="38" VerticalAlignment="Center" Emblem="{Binding $parent[views:GameContentView].DataContext.Emblem}" />
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                        <Button Classes="quiet project" Click="Details" ToolTip.Tip="View details">
+                          <TextBlock Text="{Binding Package.Name}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        </Button>
+                        <TextBlock Text="{Binding Package.Summary}" Classes="detail" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Package.Summary}" />
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                          <ContentControl Content="{Binding Package.Badge}" />
+                          <TextBlock Grid.Column="1" Text="{Binding Presentation.Caption}" Classes="detail" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                      </StackPanel>
+                      <ContentControl Grid.Column="2" VerticalAlignment="Center" Content="{Binding}" ContentTemplate="{StaticResource PackageActions}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </Setter>
+            </Style>
+          </ItemsControl.Styles>
+          <ItemsControl.DataTemplates>
+            <DataTemplate DataType="vm:CatalogChoice" x:DataType="vm:CatalogChoice">
+              <Border Classes="sheet" Padding="16" Margin="5" Classes.chosen="{Binding Chosen}">
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,*,Auto" ColumnSpacing="12" RowSpacing="8">
+                  <views:InstanceEmblem DataContext="{Binding Package}" Width="36" Height="36" Emblem="{Binding $parent[views:GameContentView].DataContext.Emblem}" />
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <Button Classes="quiet project" Click="Details" ToolTip.Tip="View details">
+                      <TextBlock Text="{Binding Package.Name}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    </Button>
+                    <TextBlock Text="{Binding Presentation.Caption}" Classes="detail" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Presentation.Caption}" IsVisible="{Binding Presentation.Caption, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  </StackPanel>
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Package.Summary}" Classes="detail" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                  <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <ContentControl Content="{Binding Package.Badge}" VerticalAlignment="Center" />
+                    <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource PackageActions}" />
+                  </Grid>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.DataTemplates>
+        </ItemsControl>
+        <Button Content="Show more" HorizontalAlignment="Center" Click="More" IsVisible="{Binding CatalogHasMore}" IsEnabled="{Binding !CatalogBusy}" />
+      </StackPanel>
+    </ScrollViewer>
+    <Border x:Name="SelectionPanel" Grid.Column="1" Classes="sheet" Padding="18" VerticalAlignment="Top"
+            DataContext="{Binding Basket}" IsVisible="{Binding HasPicks}">
+      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3">
+            <TextBlock Text="{Binding Heading}" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding Destination}" Classes="detail" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="quiet" Content="Clear" Click="ClearPicks" IsEnabled="{Binding Editing}" />
+        </Grid>
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="10">
+            <ItemsControl ItemsSource="{Binding Notices}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding}" Foreground="{DynamicResource RespectWarningBrush}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Spacing="8" IsVisible="{Binding Blocked}">
+              <TextBlock Text="{Binding ConflictHint}" Classes="detail" TextWrapping="Wrap" />
+              <Button Click="RemoveConflict" IsVisible="{Binding Alternative, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <TextBlock Text="{Binding AlternativeLabel}" TextWrapping="Wrap" />
+              </Button>
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding Picks}" IsEnabled="{Binding Editing}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="product:ContentPackage">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9" Margin="0,4">
+                    <views:InstanceEmblem Width="26" Height="26" Emblem="{Binding $parent[views:GameContentView].DataContext.Emblem}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button Grid.Column="2" Classes="quiet icon" Click="RemovePackage" ToolTip.Tip="Remove from selection">
+                      <ui:Glyph Kind="Close" Width="14" Height="14" />
+                    </Button>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel IsVisible="{Binding !!Additional.Count}" Spacing="8">
+              <Border Height="1" Background="{DynamicResource RespectBorderBrush}" Margin="0,4" />
+              <TextBlock Text="Also required" Classes="detail" />
+              <ItemsControl ItemsSource="{Binding Additional}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="product:ContentPackage">
+                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" Margin="0,4" ToolTip.Tip="{Binding Version}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+        <Button Grid.Row="2" Classes="primary" Content="{Binding InstallLabel}" IsEnabled="{Binding CanInstall}"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="InstallSelected" />
+      </Grid>
+    </Border>
+    </Grid>
+  </Grid>
+  </Panel>
+</UserControl>

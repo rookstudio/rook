@@ -38,6 +38,7 @@ public sealed class GuestPluginExportRuntimeTests
             && contribution.Aspects.SequenceEqual(
                 new[]
                 {
+                    Aspects.Reconcilable.Value,
                     Aspects.Launchable.Value,
                     Aspects.Snapshotable.Value,
                     Aspects.Presentable.Value,
@@ -48,6 +49,7 @@ public sealed class GuestPluginExportRuntimeTests
             && contribution.Purpose == "Fixture source");
         plugin.Exports.Should().Equal(
             GuestPluginExportNames.StorageBoundary,
+            GuestPluginExportNames.Reconcilable,
             GuestPluginExportNames.Launchable,
             GuestPluginExportNames.Snapshotable,
             GuestPluginExportNames.Presentable);

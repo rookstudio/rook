@@ -9,9 +9,6 @@ namespace Re.Modules.Management;
 /// install path.</summary>
 internal sealed partial class ModuleManagementOperations
 {
-    /// <summary>Returns the installed module versions observed across every deployment load root.</summary>
-    internal Dictionary<string, string> InstalledVersionsForApi() => InstalledVersions();
-
     /// <summary>Loads and verifies the revocation feed for an install decision.</summary>
     internal Task<ModuleRevocationFeedResult> LoadRevocationFeedForApiAsync(CancellationToken ct) =>
         RevocationFeedAsync(deployment.TrustPolicy, ct);
@@ -29,14 +26,15 @@ internal sealed partial class ModuleManagementOperations
         bool requireSignedProvenance,
         bool requireSignedPackages,
         CancellationToken ct,
-        IReadOnlyDictionary<string, (string Version, string PackageSha256)>? expectedResolution = null)
+        IReadOnlyDictionary<string, (string Version, string PackageSha256)>? expectedResolution = null,
+        bool switchVersion = false)
     {
         var input = new ModuleRegistryInstallInput(
             id,
             Registry: null,
             Range: range,
             With: null,
-            Replace: false,
+            Replace: switchVersion,
             Refresh: false);
         var loader = new ModuleRegistryLoader(deployment, services);
         var load = await loader.LoadAsync(null, false, ct).ConfigureAwait(false);
@@ -110,7 +108,7 @@ internal sealed partial class ModuleManagementOperations
                             }
                         }
                     }
-                    return null;
+                    return new ModulePackageState(deployment).ValidateResolution(resolution);
                 },
                 requireSignedProvenance: requireSignedProvenance,
                 requireSignedPackages: requireSignedPackages)

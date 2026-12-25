@@ -130,14 +130,17 @@ internal sealed partial class ModuleManagementOperations(
             if (!readOnly)
             {
                 result = RefreshLock(operation, result);
-                result = await NotifyDaemonOfChangeAsync(operation, result, ct).ConfigureAwait(false);
-                if (result.Succeeded && MutatesCatalog(operation))
+                if (result.Succeeded
+                    && MutatesCatalog(operation)
+                    && CatalogMutationChanged(operation, result))
                 {
-                    // A module add/remove/rebuild changes commands that no stable file timestamp
-                    // necessarily covers (module code can register dynamic commands). The marker
-                    // makes the next completion miss and rebuild instead of serving the old surface.
-                    ProductCatalogRevision.Bump(services.Find<ProductPaths>());
+                    // A module add/remove/rebuild changes commands and the passive inventory that
+                    // no stable file timestamp necessarily covers (module code can register
+                    // dynamic commands). Invalidate before notifying a daemon so the reload's
+                    // published generation and inventory carry the committed revision.
+                    InvalidateCatalogReadModels(services.Find<ProductPaths>());
                 }
+                result = await NotifyDaemonOfChangeAsync(operation, result, ct).ConfigureAwait(false);
             }
             return result;
         }
@@ -264,6 +267,38 @@ internal sealed partial class ModuleManagementOperations(
         or "module.registry.update" or "module.restore" or "module.trust.accept"
         or "module.official.refresh" or "module.unsandboxed.grant"
         or "module.unsandboxed.revoke";
+
+    /// <summary>True only when a catalog-mutating operation actually committed a changed module
+    /// set. A no-op registry install/update or an asset-only install leaves passive snapshots
+    /// valid and must not force the next read through an active composition.</summary>
+    private static bool CatalogMutationChanged(
+        string operation,
+        ProductCommandResult result) => operation switch
+    {
+        "module.registry.install" or "module.restore" =>
+            result.Payload is ModuleRegistryInstallView { Packages.Count: > 0 },
+        "module.registry.update" =>
+            result.Payload is ModuleRegistryUpdateView view
+            && view.Modules.Any(row =>
+                string.Equals(row.Status, "updated", StringComparison.Ordinal)),
+        "module.index.install" =>
+            result.Payload is ModuleIndexInstallView { Packages.Count: > 0 },
+        "module.cleanup" =>
+            result.Payload is ModuleCleanupView { Moved: true },
+        _ => true,
+    };
+
+    /// <summary>Marks passive command and inventory snapshots stale for a committed module
+    /// mutation. If the cache revision marker cannot be written, dropping the inventory snapshot
+    /// still forces the next passive module read through active composition.</summary>
+    internal static void InvalidateCatalogReadModels(ProductPaths? paths)
+    {
+        if (paths is null)
+            return;
+        if (ProductCatalogRevision.Bump(paths))
+            return;
+        ModuleInventoryReadModelStore.ForPaths(paths).Invalidate();
+    }
 
     private ProductCommandResult RefreshLock(string operation, ProductCommandResult result)
     {
@@ -1354,7 +1389,7 @@ internal sealed partial class ModuleManagementOperations(
 
     private async Task<ProductCommandResult> RollbackAsync(
         ModuleRollbackInput input,
-        CancellationToken ct)
+        CancellationToken ct, ModuleInstallObservation? expected = null)
     {
         if (!IsSafeModuleId(input.Id))
         {
@@ -1376,7 +1411,7 @@ internal sealed partial class ModuleManagementOperations(
                 officialActiveError ?? $"Official add-on '{input.Id}' active record is invalid.");
         }
         if (officialActive is not null || IsOfficialAddonId(input.Id))
-            return await RollbackOfficialAddonAsync(input, officialActive, ct).ConfigureAwait(false);
+            return await RollbackOfficialAddonAsync(input, officialActive, ct, expected).ConfigureAwait(false);
         var target = Path.Combine(root, input.Id);
         if (!PathExists(target))
         {
@@ -1384,12 +1419,7 @@ internal sealed partial class ModuleManagementOperations(
                 $"Module '{input.Id}' is not installed at '{target}'; there is nothing to roll back.");
         }
 
-        var backupRoot = Path.Combine(root, BackupDirectoryName, input.Id);
-        var backup = Directory.Exists(backupRoot)
-            ? Directory.EnumerateDirectories(backupRoot)
-                .OrderBy(path => Path.GetFileName(path), StringComparer.Ordinal)
-                .LastOrDefault()
-            : null;
+        var backup = LatestBackup(root, input.Id);
         if (backup is null)
         {
             return ProductCommandResult.Failure(
@@ -1436,6 +1466,9 @@ internal sealed partial class ModuleManagementOperations(
             }
             var trustEntry = audit.Modules
                 .FirstOrDefault(entry => string.Equals(entry.Id, input.Id, StringComparison.Ordinal));
+            if (expected is not null && (trustEntry?.Verification != ModuleVerification.Signed
+                || manifest.Version != expected.ResolvedVersion || ManifestDigest(staged) != expected.PackageSha256))
+                return ProductCommandResult.Failure("The retained package is unsigned or changed since review.");
             var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
 
             var receiptTarget = ModuleReceiptStore.PathFor(root, input.Id);
@@ -1460,6 +1493,8 @@ internal sealed partial class ModuleManagementOperations(
                        ModuleReceiptStore.TransactionDirectoryFor(root),
                        "module-rollback"))
             {
+                if (ValidateRollback(input.Id, manifest, backupReceipt, expected) is { } refusal)
+                    return ProductCommandResult.Failure(refusal);
                 transaction.Plan(target, staged, aside);
                 transaction.Plan(receiptTarget, stagedReceipt, receiptBackup);
                 transaction.Commit();
@@ -3024,6 +3059,7 @@ internal sealed partial class ModuleManagementOperations(
         RemoveWithTombstone(root, Path.Combine(root, BackupDirectoryName, input.Id));
         TryDeleteEmptyDirectory(Path.Combine(root, BackupDirectoryName));
         TryDeletePath(ModuleReceiptStore.PathFor(root, input.Id));
+        ModulePackageState.SetDisabled(root, input.Id, false);
         TryDeleteEmptyDirectory(ModuleReceiptStore.DirectoryFor(root));
 
         return new ProductCommandResult(

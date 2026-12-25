@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using FluentAssertions;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
+using Re.Product;
 using Re.Product.Api;
 
 namespace Re.Daemon.Tests.Client;
@@ -166,6 +167,38 @@ public sealed class MultiplexingAndCancellationTests
 
         var fast = await client.GetSettingAsync("fast").WaitAsync(Timeout);
         fast.Value.Should().Be("ok");
+    }
+
+    [Fact]
+    public async Task Surface_transfer_waits_for_commit_beyond_the_unary_deadline()
+    {
+        await using var daemon = new TestDaemon();
+        var started = new TaskCompletionSource<uint>(TaskCreationOptions.RunContinuationsAsynchronously);
+        daemon.CallHandler = (_, call, id, _) =>
+        {
+            if (call is SubmitSurfaceExchangeCall) started.TrySetResult(id);
+            return Task.CompletedTask;
+        };
+        await using var client = new DaemonClient(daemon.CreateOptions() with
+        {
+            CallTimeout = TimeSpan.FromMilliseconds(100),
+        });
+        using var stop = new CancellationTokenSource(Timeout);
+        var transfer = client.SubmitSurfaceExchangeAsync(Protocol.ProtocolTestData.SurfaceExchange(),
+            new ConsentGrant("plan", "hash", [EffectKind.Write, EffectKind.Network]), stop.Token);
+        if (await Task.WhenAny(transfer, started.Task) == transfer)
+        {
+            await transfer;
+            Assert.Fail("The transfer returned before the daemon replied.");
+        }
+        var correlation = await started.Task.WaitAsync(stop.Token);
+        // The later read must time out before the transfer receives its one reply.
+        var error = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.GetSettingAsync("slow", stop.Token));
+        error.Error.Details!["timeoutMs"].Should().Be("100");
+        await daemon.Connections.Single().SendReplyAsync(correlation,
+            new SurfaceExchangeReply(new SurfaceExchangeResult("created")), stop.Token);
+        (await transfer).Output.Should().Be("created");
     }
 
     [Fact]

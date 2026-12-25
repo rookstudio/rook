@@ -21,6 +21,8 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
     private OperationViewState _state;
     private readonly string _title;
     private readonly string _kind;
+    private string? _gameId;
+    private string? _targetId;
     private readonly DateTimeOffset _createdAt;
     private DateTimeOffset _completedAt;
     private bool _faulted;
@@ -38,6 +40,8 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
         string operationId,
         string title,
         string kind,
+        string? gameId,
+        string? targetId,
         bool alreadyRunning,
         string? idempotencyKey,
         Func<CancellationToken, Task<object?>>? typedOutcomeReader,
@@ -50,6 +54,8 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
         OperationId = operationId;
         _title = title;
         _kind = kind;
+        _gameId = gameId;
+        _targetId = targetId;
         AlreadyRunning = alreadyRunning;
         IdempotencyKey = idempotencyKey;
         _createdAt = options.TimeProvider.GetUtcNow();
@@ -78,6 +84,19 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
     public string Kind
     {
         get { lock (_gate) return _kind; }
+    }
+
+    /// <summary>Game id reported by the host summary when the operation is scoped to a game.</summary>
+    public string? GameId
+    {
+        get { lock (_gate) return _gameId; }
+    }
+
+    /// <summary>Target id reported by the host summary when the operation is scoped to a game
+    /// target. It is null for unscoped or game-wide operations.</summary>
+    public string? TargetId
+    {
+        get { lock (_gate) return _targetId; }
     }
 
     /// <summary>Current immutable reducer snapshot.</summary>
@@ -155,8 +174,11 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
 
     internal bool IsTerminalOrFaulted => Finished || IsFaulted;
 
-    internal DateTimeOffset RetainedAt =>
-        _completedAt != default ? _completedAt : _createdAt;
+    /// <summary>Completion time when known, otherwise the time this client began tracking the operation.</summary>
+    public DateTimeOffset RetainedAt
+    {
+        get { lock (_gate) return _completedAt != default ? _completedAt : _createdAt; }
+    }
 
     /// <summary>Completes when the operation reaches a terminal event or the watcher faults,
     /// including the post-terminal typed outcome read attempt.</summary>
@@ -167,17 +189,37 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(summary);
         bool stateChanged;
+        bool metadataChanged;
         lock (_gate)
         {
+            metadataChanged = AdoptSummaryMetadataLocked(summary);
             var next = OperationEventReducer.ApplyPendingPrompts(_state, summary, _options.Limits);
             stateChanged = !ReferenceEquals(next, _state);
             if (stateChanged)
                 _state = next;
         }
         var queueChanged = SyncPromptQueue(summary.LastSequence);
-        if (stateChanged || queueChanged)
+        if (stateChanged || queueChanged || metadataChanged)
             RaiseChanged();
-        return stateChanged || queueChanged;
+        return stateChanged || queueChanged || metadataChanged;
+    }
+
+    private bool AdoptSummaryMetadataLocked(OperationSummary summary)
+    {
+        var changed = false;
+        if (!string.IsNullOrWhiteSpace(summary.GameId)
+            && !string.Equals(_gameId, summary.GameId, StringComparison.Ordinal))
+        {
+            _gameId = summary.GameId;
+            changed = true;
+        }
+        if (!string.IsNullOrWhiteSpace(summary.TargetId)
+            && !string.Equals(_targetId, summary.TargetId, StringComparison.Ordinal))
+        {
+            _targetId = summary.TargetId;
+            changed = true;
+        }
+        return changed;
     }
 
     /// <summary>Upgrades the session with a typed outcome reader when the session was first
@@ -473,8 +515,10 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
     {
         bool terminal;
         bool stateChanged;
+        bool metadataChanged;
         lock (_gate)
         {
+            metadataChanged = AdoptSummaryMetadataLocked(summary);
             var next = OperationEventReducer.ApplySummary(
                 _state,
                 summary,
@@ -486,7 +530,7 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
             terminal = next.Finished;
         }
         var queueChanged = SyncPromptQueue(summary.LastSequence);
-        if (stateChanged || queueChanged)
+        if (stateChanged || queueChanged || metadataChanged)
             RaiseChanged();
         if (terminal)
             await FinishTerminalAsync(ct).ConfigureAwait(false);
@@ -498,8 +542,11 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
             return;
         try
         {
-            if (_completedAt == default)
-                _completedAt = _options.TimeProvider.GetUtcNow();
+            lock (_gate)
+            {
+                if (_completedAt == default)
+                    _completedAt = _options.TimeProvider.GetUtcNow();
+            }
             NotifySafely(() => _board.PromptQueue.RemoveOperation(OperationId));
             RaiseChanged();
             NotifySafely(() => _board.NotifyTerminal(this));

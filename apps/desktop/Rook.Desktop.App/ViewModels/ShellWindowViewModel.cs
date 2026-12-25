@@ -1,7 +1,9 @@
 using System.ComponentModel;
+using System.Text;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Re.Application;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
@@ -10,6 +12,7 @@ using Re.Product.Api;
 using Rook.Desktop.App.Platform;
 using Rook.Desktop.App.Theme;
 using Rook.Desktop.App.Threading;
+using Rook.Desktop.Core.Consent;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Library;
 using Rook.Desktop.Core.Modules;
@@ -25,7 +28,7 @@ namespace Rook.Desktop.App.ViewModels;
 /// marshaled through <see cref="UiThreadGate"/>; views bind only to App projection properties and
 /// commands, never to Core view models or background-raised Core events. The adapter forwards
 /// user intent to Core and keeps all consent, plan and prompt validation in Core.</summary>
-public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibraryNavigation, IDiscoverNavigation
+public sealed partial class ShellWindowViewModel : ObservableObject, IDisposable, ILibraryNavigation, IDiscoverNavigation
 {
     private readonly ShellViewModel _shell;
     private readonly IDesktopPreferencesStore _preferencesStore;
@@ -35,9 +38,19 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     private readonly object _saveLock = new();
     private ShellRoute _observedRoute = new LibraryRoute();
     private string? _gameParentSurfaceId;
-    private readonly Dictionary<string, OperationSession> _observedSessions = new(StringComparer.Ordinal);
     private Task _saveTail = Task.CompletedTask;
     private DesktopPreferences _preferences;
+    private bool _detailedReview;
+    [Flags]
+    private enum Pending
+    {
+        Shell = 1, Overview = 2, Workspace = 4, Library = 8, Modules = 16,
+        Operations = 32, Settings = 64, Doctor = 128,
+        All = Shell | Overview | Workspace | Library | Modules | Operations | Settings | Doctor,
+    }
+
+    private int _pending;
+    internal event Action? LayoutChanged;
     private int _refreshQueued;
     private int _refreshing;
     private volatile bool _disposed;
@@ -70,8 +83,6 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     private string _presentationMode = ShellPresentationModes.Desktop;
     private bool _showLibraryManagement;
     private ModuleSurface? _lastCatalogSurface;
-    private ModuleSurface? _projectedSurface;
-    private ModuleSurface? _catalogProjected;
     private bool _isModulesActive;
     private bool _isOperationsActive;
     private bool _isSettingsActive;
@@ -81,8 +92,11 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     private bool _hasErrorBanner;
     private bool _hasConsentDialog;
     private bool _hasPromptDialog;
-    private bool _isOperationDockOpen = true;
     private string _selectedTheme = "system";
+    private string _selectedGlyphStyle = ShellAppearance.RegularGlyphStyle;
+    private bool _animateGlyphs = true;
+    private string _selectedAccent = ShellAppearance.EmberAccent;
+    private LayoutPreferences _layout = new();
     private int _windowWidth = 1280;
     private int _windowHeight = 800;
     private string _windowStateToken = "normal";
@@ -93,6 +107,16 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     private Control? _nativeSurfaceView;
     private IDesktopSurface? _nativeSurfaceFactory;
     private ModuleSurface? _nativeSurfaceSnapshot;
+    private SurfaceFormViewModel? _surfaceForm;
+    private bool _hasSurfaceForm;
+    private Control? _reviewContent;
+    private bool _hasReview;
+    private CancellationTokenSource? _reviewCancellation;
+    private readonly SemaphoreSlim _reviewGate = new(1, 1);
+    private readonly IDesktopReviewHost _reviewHost;
+    private bool _exchangeConsentActive;
+    private TaskCompletionSource<SurfaceExchangeResult?>? _exchangeCompletion;
+    private bool _nativeSurfaceSyncDeferred;
 
     /// <summary>Creates the root adapter and starts observing Core notifications through the gate.</summary>
     public ShellWindowViewModel(
@@ -113,16 +137,21 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         _shell = shell;
         _preferencesStore = preferencesStore;
         _preferences = initialPreferences;
+        _detailedReview = initialPreferences.DetailedReview;
         _theme = theme;
         _gate = gate;
         _links = externalLinks;
         _desktopSurfaces = desktopSurfaces?.ToArray() ?? [];
+        _reviewHost = new ReviewHost(this);
         DesktopViews = new DesktopViewSession(shell, _desktopSurfaces, id => Navigate(new SurfaceRoute(id)));
         _selectedTheme = ThemeService.Normalize(initialPreferences.ThemeId);
+        _selectedGlyphStyle = ShellAppearance.NormalizeGlyphStyle(initialPreferences.SelectedGlyphStyle);
+        _animateGlyphs = initialPreferences.AnimateGlyphs;
+        _selectedAccent = ShellAppearance.NormalizeAccent(initialPreferences.SelectedAccent);
+        _layout = initialPreferences.Layout;
         _windowWidth = initialPreferences.WindowWidth;
         _windowHeight = initialPreferences.WindowHeight;
         _windowStateToken = initialPreferences.WindowState;
-        _isOperationDockOpen = initialPreferences.OperationDockOpen;
         _presentationMode = string.Equals(initialPreferences.LastRoute, "play", StringComparison.Ordinal)
             ? ShellPresentationModes.Play
             : ShellPresentationModes.Normalize(initialPreferences.PresentationMode);
@@ -148,11 +177,13 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             CreateError);
         Modules = new ModulesScreenViewModel(
             shell.Modules,
+            shell.Library,
             ScheduleRefresh,
             ReportErrorAsync,
             CreateError,
             moduleId => _shell.Modules.RequestUnsandboxedGrant(moduleId),
-            moduleId => _shell.Modules.RequestUnsandboxedRevoke(moduleId));
+            moduleId => _shell.Modules.RequestUnsandboxedRevoke(moduleId),
+            InstallOffer, ChangePackage);
         Library = new LibraryScreenViewModel(
             shell.Library,
             OpenLibraryRow,
@@ -164,17 +195,39 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             ScheduleRefresh,
             ReportErrorAsync,
             CreateError);
+        Workspace.Actions = new WorkspaceActions(
+            Workspace,
+            shell,
+            _gate,
+            CreateError,
+            dialog =>
+            {
+                if (_disposed || ConsentDialog is not null || HasPromptDialog)
+                    return false;
+                ShowConsentDialog(dialog);
+                return ReferenceEquals(ConsentDialog, dialog);
+            },
+            ScheduleRefresh);
         Discover = new DiscoverScreenViewModel(
             shell.Library,
             OpenLibraryRow,
             () => _shell.RefreshCurrentRouteAsync(),
             ScheduleRefresh,
             ReportErrorAsync,
-            CreateError);
+            CreateError,
+            InstallOffer,
+            OpenLibraryManagement,
+            query =>
+            {
+                Modules.SearchText = query;
+                Navigate(new ModulesRoute());
+                _ = Modules.SelectTabAsync(ModulesTab.Registry);
+            },
+            AddLocalGameAsync);
         Presentation = new Rook.Desktop.Play.PlayModule(
-            new LibraryPresentationContext(Library, shell.GameActions.LaunchTargets, ShowLaunchPlan));
-        Surface = new SurfaceScreenViewModel(OpenGame, RefreshCurrentRouteAsync);
-        CatalogSections = new SurfaceScreenViewModel(OpenGame, RefreshCurrentRouteAsync);
+            new LibraryPresentationContext(Library, shell.GameActions.LaunchTargets, QuickPlay, AddFirstInstance));
+        Surface = new SurfaceScreenViewModel(OpenGame, RefreshCurrentRouteAsync, OpenSurfaceForm);
+        CatalogSections = new SurfaceScreenViewModel(OpenGame, RefreshCurrentRouteAsync, OpenSurfaceForm);
         Library.PropertyChanged += OnLibraryPropertyChanged;
         Settings = new SettingsScreenViewModel(
             shell.Settings,
@@ -186,14 +239,17 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             ScheduleRefresh,
             ReportErrorAsync,
             CreateError);
+        Operations.Names = new OperationNames
+        {
+            Game = game => Library.Shortcuts.FirstOrDefault(row => row.NavigationId == game),
+            Target = (game, target) => Workspace.GameId == game
+                ? Workspace.Targets.FirstOrDefault(row => row.Id == target)?.Name : null,
+        };
         OperationDock = new OperationDockViewModel(
             shell.Operations,
             externalLinks,
             ReportErrorAsync,
-            ScheduleRefresh)
-        {
-            IsOpen = _isOperationDockOpen,
-        };
+            ScheduleRefresh) { Names = Operations.Names };
         _promptDialog = new PromptDialogViewModel(AnswerPromptAsync, CreateError);
 
         NavigateOverviewCommand = new RelayCommand(() => Navigate(new OverviewRoute()));
@@ -205,7 +261,6 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         NavigateModulesCommand = new RelayCommand(() => Navigate(new ModulesRoute()));
         NavigateSettingsCommand = new RelayCommand(() => Navigate(new SettingsRoute()));
         NavigateDiagnosticsCommand = new RelayCommand(() => Navigate(new DiagnosticsRoute()));
-        ToggleCatalogModeCommand = new RelayCommand(ToggleCatalogMode);
         TogglePresentationModeCommand = new RelayCommand(() => _ = TogglePresentationModeAsync());
         BackCommand = new RelayCommand(() => NavigateAction(_shell.Back), () => CanGoBack);
         ForwardCommand = new RelayCommand(() => NavigateAction(_shell.Forward), () => CanGoForward);
@@ -213,34 +268,22 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         StartDaemonCommand = new AsyncRelayCommand(StartDaemonAsync, () => CanStartDaemon);
         RestartDaemonCommand = new AsyncRelayCommand(RestartDaemonAsync, () => CanRestartDaemon);
         RetryConnectionCommand = new AsyncRelayCommand(RetryConnectionAsync, () => CanRetryConnection);
-        ToggleOperationDockCommand = new RelayCommand(() =>
-        {
-            if (OperationDock.HasOperations)
-                _ = SetOperationDockOpenAsync(!IsOperationDockOpen);
-            else
-                Navigate(new OperationsRoute());
-        });
 
         shell.PropertyChanged += OnShellPropertyChanged;
-        shell.Overview.Changed += OnCoreChanged;
-        shell.GameWorkspace.Changed += OnCoreChanged;
-        shell.Library.Changed += OnCoreChanged;
+        shell.Overview.Changed += OnOverviewChanged;
+        shell.GameWorkspace.Changed += OnWorkspaceChanged;
+        shell.Library.Changed += OnLibraryChanged;
         shell.Library.InstallRequested += OnLibraryInstallRequested;
-        shell.Modules.Changed += OnCoreChanged;
+        shell.Modules.Changed += OnModulesChanged;
         shell.Modules.UnsandboxedRequested += OnModuleUnsandboxedRequested;
-        shell.OperationsList.Changed += OnCoreChanged;
-        shell.Settings.Changed += OnCoreChanged;
-        shell.Doctor.Changed += OnCoreChanged;
-        shell.Doctor.Diagnostics.Changed += OnCoreChanged;
+        shell.OperationsList.Changed += OnOperationsChanged;
+        shell.Settings.Changed += OnSettingsChanged;
+        shell.Doctor.Changed += OnDoctorChanged;
+        shell.Doctor.Diagnostics.Changed += OnDoctorChanged;
         shell.Navigation.Changed += OnCoreChanged;
         shell.Session.Changed += OnCoreChanged;
         shell.Session.StateChanged += OnSessionStateChanged;
         shell.PromptQueue.Changed += OnCoreChanged;
-        shell.Operations.SessionChanged += OnBoardSessionChanged;
-        shell.Operations.PromptAvailable += OnBoardPromptAvailable;
-        shell.Operations.PromptResolved += OnBoardPromptResolved;
-        shell.Operations.Terminal += OnBoardTerminal;
-        shell.Operations.Faulted += OnBoardFaulted;
         if (shell.State is { } state)
         {
             state.StatusChanged += OnStateStatusChanged;
@@ -266,6 +309,64 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
 
     /// <summary>Installed-only library screen adapter.</summary>
     public LibraryScreenViewModel Library { get; }
+
+    /// <summary>Persisted shell layout customization, independent of Library view preferences.</summary>
+    public LayoutPreferences LayoutPreferences => _layout;
+
+    /// <summary>Whether shell-triggered effectful actions show the technical detailed review
+    /// instead of the default plain confirmation. Off by default and persisted locally.</summary>
+    public bool DetailedReview => _detailedReview;
+
+    /// <summary>Persists the detailed review opt-in and updates any open consent dialog.</summary>
+    public async Task SetDetailedReviewAsync(bool detailed)
+    {
+        if (_disposed)
+            return;
+        if (_detailedReview != detailed)
+        {
+            _detailedReview = detailed;
+            _preferences = _preferences with { DetailedReview = detailed };
+            OnPropertyChanged(nameof(DetailedReview));
+            ConsentDialog?.SetDetailedReview(detailed);
+        }
+        await EnqueuePreferenceUpdateAsync(
+            current => current with { DetailedReview = detailed }).ConfigureAwait(true);
+    }
+
+    /// <summary>Persists customized shell visibility overrides and placement order.</summary>
+    public void CustomizeLayout(string[] visibility, string[] order)
+    {
+        ArgumentNullException.ThrowIfNull(visibility);
+        ArgumentNullException.ThrowIfNull(order);
+        SaveLayout(_layout with { VisibilityOverrides = visibility, PlacementOrder = order });
+    }
+
+    /// <summary>Clears shell layout customization while preserving Library view preferences.</summary>
+    public void ResetLayout() =>
+        SaveLayout(_layout with { VisibilityOverrides = [], PlacementOrder = [], FoldedGroups = [] });
+
+    /// <summary>Toggles a module group's folded state in the expanded rail.</summary>
+    public void FoldGroup(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return;
+        var groups = _layout.FoldedGroups;
+        SaveLayout(_layout with
+        {
+            FoldedGroups = groups.Contains(key)
+                ? groups.Where(item => item != key).ToArray()
+                : [.. groups, key],
+        });
+    }
+
+    private void SaveLayout(LayoutPreferences next)
+    {
+        var changed = !_layout.Equals(next);
+        _layout = next;
+        if (changed)
+            OnPropertyChanged(nameof(LayoutPreferences));
+        _ = EnqueuePreferenceUpdateAsync(current => current with { Layout = next });
+    }
 
     internal IDesktopPresentation Presentation { get; }
     private bool _gameFromPlay;
@@ -344,6 +445,63 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     /// <summary>Whether a native surface view owns the routed surface content.</summary>
     public bool HasNativeSurface => _nativeSurfaceView is not null;
 
+    /// <summary>Active host form or read-only item details, or null when closed.</summary>
+    public SurfaceFormViewModel? SurfaceForm
+    {
+        get => _surfaceForm;
+        private set
+        {
+            if (ReferenceEquals(_surfaceForm, value))
+                return;
+            if (_surfaceForm is not null)
+            {
+                _surfaceForm.ReviewRequested -= OnSurfaceFormReviewRequested;
+                _surfaceForm.Cancelled -= OnSurfaceFormCancelled;
+            }
+            _surfaceForm = value;
+            if (value is not null)
+            {
+                value.ReviewRequested += OnSurfaceFormReviewRequested;
+                value.Cancelled += OnSurfaceFormCancelled;
+            }
+            OnPropertyChanged();
+            HasSurfaceForm = value is not null;
+        }
+    }
+
+    /// <summary>Whether the shell form overlay is open.</summary>
+    public bool HasSurfaceForm
+    {
+        get => _hasSurfaceForm;
+        private set => SetProperty(ref _hasSurfaceForm, value);
+    }
+
+    /// <summary>Module-authored review content shown by a trusted companion through the host
+    /// overlay, or null when no review is pending.</summary>
+    public Control? ReviewContent
+    {
+        get => _reviewContent;
+        private set => SetProperty(ref _reviewContent, value);
+    }
+
+    /// <summary>Whether the host review overlay is open.</summary>
+    public bool HasReview
+    {
+        get => _hasReview;
+        private set => SetProperty(ref _hasReview, value);
+    }
+
+    /// <summary>Dismisses the active module review without approving its content.</summary>
+    public void CancelReview()
+    {
+        if (!_gate.CheckAccess)
+        {
+            _gate.Post(CancelReview);
+            return;
+        }
+        _reviewCancellation?.Cancel();
+    }
+
     /// <summary>Sections supplied alongside the catalog surface, rendered in Library.</summary>
     public SurfaceScreenViewModel CatalogSections { get; }
 
@@ -352,14 +510,6 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
 
     /// <summary>Whether the shell has a module-supplied catalog mapped to Library/Play.</summary>
     public bool HasCatalogSurface => CatalogSurface is not null;
-
-    /// <summary>Whether the Library/Play presentation switch is available on the Library route.
-    /// Legacy Library routes stay usable without a catalog surface and keep the existing rail.</summary>
-    public bool IsCatalogModeAvailable =>
-        !IsDaemonUnavailable && HasCatalogSurface && IsLibraryRouteActive;
-
-    /// <summary>Label for switching between Library management and Play presentation.</summary>
-    public string CatalogModeLabel => IsPlayActive ? "Manage library" : "Presentation";
 
     /// <summary>Discover screen adapter over signed registry offers and advisory suggestions.</summary>
     public DiscoverScreenViewModel Discover { get; }
@@ -599,6 +749,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     /// <summary>Whether the library owns the current route.</summary>
     public bool InLibrary => IsLibraryActive || IsDiscoverActive || IsGameActive;
 
+    internal string? ContentRouteInstance => (_shell.CurrentRoute as GameContentRoute)?.InstanceId;
+
     /// <summary>Game workspaces select their own pin rather than the library.</summary>
     public bool LibraryRootSelected => IsDiscoverActive || IsLibraryActive && Library.AllSelected;
 
@@ -625,7 +777,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     {
         SurfaceRoute => "Surface",
         LibraryRoute or GameRoute or GameContentRoute => "Library",
-        DiscoverRoute => "Discover",
+        DiscoverRoute => "Add games",
         ModulesRoute => "Modules",
         OperationsRoute => "Operations",
         SettingsRoute => "Settings",
@@ -662,12 +814,13 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         }
         if (changed)
         {
-            SurfaceScreens = screens
-                .Select(screen => new SurfaceNavItem(screen, id => Navigate(new SurfaceRoute(id)))
-                {
-                    Companion = Companion(screen.Id),
-                })
-                .ToArray();
+            var previous = SurfaceScreens;
+            SurfaceScreens = screens.Select(screen =>
+            {
+                var companion = Companion(screen.Id);
+                return previous.FirstOrDefault(item => ReferenceEquals(item.Companion, companion) && item.Matches(screen))
+                    ?? new SurfaceNavItem(screen, id => Navigate(new SurfaceRoute(id))) { Companion = companion };
+            }).ToArray();
             OnPropertyChanged(nameof(SurfaceScreens));
         }
         foreach (var entry in SurfaceScreens)
@@ -688,13 +841,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             var active = SurfaceRouting.FindScreen(surfaces, activeRoute.SurfaceId);
             if (active is not null)
             {
-                if (!ReferenceEquals(_projectedSurface, active)
-                    || !Surface.IsActive
-                    || !string.Equals(Surface.SurfaceId, active.Id, StringComparison.Ordinal))
-                {
-                    Surface.Project(active, active: true);
-                    _projectedSurface = active;
-                }
+                Surface.Project(active, active: true);
                 if (_surfaceTarget is { } target && active.Id == target.Surface)
                 {
                     _surfaceTarget = null;
@@ -706,13 +853,11 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             else if (_shell.Library.HasLoaded)
             {
                 Surface.ShowUnavailable(activeRoute.SurfaceId);
-                _projectedSurface = null;
                 DetachNativeSurface();
             }
             else
             {
                 Surface.ShowLoading(activeRoute.SurfaceId);
-                _projectedSurface = null;
                 DetachNativeSurface();
             }
         }
@@ -724,21 +869,11 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         }
 
         if (catalog is not null && IsLibraryActive)
-        {
-            if (!ReferenceEquals(_catalogProjected, catalog)
-                || !CatalogSections.IsActive
-                || !string.Equals(CatalogSections.SurfaceId, catalog.Id, StringComparison.Ordinal))
-            {
-                CatalogSections.Project(catalog, active: true);
-                _catalogProjected = catalog;
-            }
-        }
+            CatalogSections.Project(catalog, active: true);
         else
         {
             CatalogSections.Deactivate();
         }
-        OnPropertyChanged(nameof(IsCatalogModeAvailable));
-        OnPropertyChanged(nameof(CatalogModeLabel));
     }
 
     private void SyncNativeSurface(ModuleSurface surface)
@@ -746,6 +881,11 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         var factory = FindDesktopSurface(surface);
         if (factory is null)
         {
+            if (_nativeSurfaceView is not null && HasLiveModalReview)
+            {
+                _nativeSurfaceSyncDeferred = true;
+                return;
+            }
             DetachNativeSurface();
             return;
         }
@@ -754,22 +894,15 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         {
             return;
         }
+        if (_nativeSurfaceView is not null && HasLiveModalReview)
+        {
+            _nativeSurfaceSyncDeferred = true;
+            return;
+        }
         DetachNativeSurface();
         try
         {
-            var view = factory.CreateView(new DesktopSurfaceContext(
-                surface,
-                itemId => RequestSurfaceInstall(surface.Id, itemId),
-                () => _ = RefreshCurrentRouteAsync(),
-                () =>
-                {
-                    if (_shell.Navigation.CanGoBack)
-                        NavigateAction(_shell.Back);
-                },
-                _shell.Navigation.CanGoBack)
-            {
-                RequestRemove = itemId => RequestSurfaceRemove(surface.Id, itemId),
-            });
+            var view = factory.CreateView(CreateSurfaceContext(surface, factory));
             _nativeSurfaceFactory = factory;
             _nativeSurfaceSnapshot = surface;
             if (view is not null)
@@ -781,6 +914,160 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             _nativeSurfaceSnapshot = surface;
             _shell.ShowError(exception);
         }
+    }
+
+    private bool HasLiveModalReview =>
+        _reviewContent is not null || _exchangeConsentActive;
+
+    private DesktopSurfaceContext CreateSurfaceContext(ModuleSurface surface, IDesktopSurface factory)
+    {
+        var trusted = IsBundledSurface(factory);
+        var profiles = trusted ? CreateLiveProfileExchange() : null;
+        return BuildSurfaceContext(surface, trusted, profiles);
+    }
+
+    private readonly Dictionary<SurfaceExchangeRequest, (Task<SurfaceExchangeResult> Read, CancellationTokenSource Lifetime)> _tabReads = [];
+
+    internal void ResetTabReads()
+    {
+        foreach (var (_, lifetime) in _tabReads.Values)
+        {
+            lifetime.Cancel();
+            lifetime.Dispose();
+        }
+        _tabReads.Clear();
+    }
+
+    internal async Task PrepareTabReadAsync(string surfaceId, string itemId)
+    {
+        if (Companion(surfaceId) is not IDesktopGameTab tab || !IsBundledSurface(tab)
+            || tab.InitialReadAction is not { Length: > 0 } action
+            || _shell.Session.Api is not ISurfaceExchangeApi api) return;
+        var request = new SurfaceExchangeRequest(surfaceId, action, itemId);
+        if (_tabReads.ContainsKey(request)) return;
+        var lifetime = new CancellationTokenSource();
+        // The read-only endpoint rejects effectful actions before invoking the provider.
+        // Observe faults even if the user never opens the tab.
+        var read = api.ExchangeSurfaceAsync(request, lifetime.Token);
+        _tabReads.Add(request, (read, lifetime));
+        await ((Task)read).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    private async Task<SurfaceExchangeResult> ReadTabAsync(ISurfaceExchangeApi api, SurfaceExchangeRequest request, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_tabReads.Remove(request, out var prepared))
+        {
+            using var lifetime = prepared.Lifetime;
+            if (!prepared.Read.IsCanceled && !prepared.Read.IsFaulted)
+            {
+                using var registration = ct.Register(lifetime.Cancel);
+                return await prepared.Read.WaitAsync(ct).ConfigureAwait(false);
+            }
+        }
+        return await api.ExchangeSurfaceAsync(request, ct).ConfigureAwait(false);
+    }
+
+    internal DesktopSurfaceContext CreateGameTabContext(ModuleSurface surface, IDesktopGameTab factory,
+        string gameId, string targetId)
+    {
+        var trusted = IsBundledSurface(factory);
+        return BuildSurfaceContext(surface, trusted, profiles: null) with
+        {
+            RefreshAsync = () => Task.WhenAll(_shell.Library.RefreshGamesAsync(), RefreshCurrentRouteAsync()),
+            ExchangeAsync = (request, ct) =>
+            {
+                if (!IsGameActive || Workspace.GameId != gameId || Workspace.SelectedTargetId != targetId
+                    || !surface.Sections.Any(section => section.Items.Any(item =>
+                        item.GameId == gameId && item.TargetId == targetId && item.Id == request.ItemId)))
+                    throw new OperationCanceledException("The selected instance changed.", ct);
+                if (trusted && request.SurfaceId == surface.Id && request.Action == factory.InitialReadAction
+                    && _shell.Session.Api is ISurfaceExchangeApi reader)
+                    return ReadTabAsync(reader, request, ct);
+                return RunSurfaceExchangeAsync(surface.Id, request, ct, trusted && !_detailedReview);
+            },
+        };
+    }
+
+    private DesktopSurfaceContext BuildSurfaceContext(
+        ModuleSurface surface,
+        bool trusted,
+        IDesktopProfileExchange? profiles) =>
+        new(
+            surface,
+            itemId => RequestSurfaceInstall(surface.Id, itemId),
+            () => _ = RefreshCurrentRouteAsync(),
+            () =>
+            {
+                if (_shell.Navigation.CanGoBack)
+                    NavigateAction(_shell.Back);
+            },
+            _shell.Navigation.CanGoBack)
+        {
+            RefreshAsync = RefreshCurrentRouteAsync,
+            RequestRemove = itemId => RequestSurfaceRemove(surface.Id, itemId),
+            RequestForm = itemId => OpenSurfaceForm(surface.Id, itemId),
+            ExchangeAsync = (request, ct) => RunSurfaceExchangeAsync(surface.Id, request, ct),
+            OpenGame = itemId => OpenGameFromSnapshot(surface, itemId, targetId: null),
+            OpenGameAtTarget = (itemId, targetId) => OpenGameFromSnapshot(surface, itemId, targetId),
+            OpenModules = () => _gate.Post(() => Navigate(new ModulesRoute())),
+            OpenLibrary = () => _gate.Post(OpenLibraryManagement),
+            Profiles = trusted ? profiles : null,
+            ReviewHost = trusted ? _reviewHost : null,
+        };
+
+    private bool IsBundledSurface(IDesktopSurface factory)
+    {
+        foreach (var bundled in _desktopSurfaces)
+        {
+            if (ReferenceEquals(bundled, factory))
+                return true;
+        }
+        return false;
+    }
+
+    private IDesktopProfileExchange? CreateLiveProfileExchange()
+    {
+        if (_disposed)
+            return null;
+        foreach (var surface in _desktopSurfaces)
+        {
+            if (surface is not IDesktopProfileExchangeFactory factory)
+                continue;
+            var live = SurfaceRouting.FindScreen(_shell.Library.Surfaces, surface.SurfaceId);
+            if (live is null)
+                continue;
+            try
+            {
+                if (!surface.CanRender(live))
+                    continue;
+                return factory.CreateProfileExchange(BuildSurfaceContext(live, trusted: true, profiles: null));
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                _shell.ShowError(exception);
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private void ReconcileDeferredNativeSurface()
+    {
+        if (!_nativeSurfaceSyncDeferred || HasLiveModalReview || _disposed)
+            return;
+        _nativeSurfaceSyncDeferred = false;
+        _gate.Post(() =>
+        {
+            if (_disposed)
+                return;
+            if (HasLiveModalReview)
+            {
+                _nativeSurfaceSyncDeferred = true;
+                return;
+            }
+            RefreshNow();
+        });
     }
 
     internal void ReportPlacementFailure(Exception error) => _shell.ShowError(error);
@@ -814,6 +1101,11 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         {
             if (ReferenceEquals(surface, _nativeSurfaceSnapshot))
                 return;
+        }
+        if (HasLiveModalReview)
+        {
+            _nativeSurfaceSyncDeferred = true;
+            return;
         }
         DetachNativeSurface();
     }
@@ -876,20 +1168,6 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             Navigate(new LibraryRoute());
         else
             ScheduleRefresh();
-    }
-
-    private void ToggleCatalogMode()
-    {
-        if (IsPlayActive)
-        {
-            _showLibraryManagement = true;
-            ScheduleRefresh();
-            return;
-        }
-        _showLibraryManagement = false;
-        if (!IsPlayMode)
-            ApplyPresentationMode(ShellPresentationModes.Play);
-        ScheduleRefresh();
     }
 
     private void ReturnToShelf()
@@ -987,6 +1265,44 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         }
     }
 
+    /// <summary>Selected glyph style token; writes normalize, notify and persist.</summary>
+    public string SelectedGlyphStyle
+    {
+        get => _selectedGlyphStyle;
+        set
+        {
+            var normalized = ShellAppearance.NormalizeGlyphStyle(value);
+            if (!SetProperty(ref _selectedGlyphStyle, normalized))
+                return;
+            _ = EnqueuePreferenceUpdateAsync(current => current with { SelectedGlyphStyle = normalized });
+        }
+    }
+
+    /// <summary>Whether glyph transitions animate; writes notify and persist.</summary>
+    public bool AnimateGlyphs
+    {
+        get => _animateGlyphs;
+        set
+        {
+            if (!SetProperty(ref _animateGlyphs, value))
+                return;
+            _ = EnqueuePreferenceUpdateAsync(current => current with { AnimateGlyphs = value });
+        }
+    }
+
+    /// <summary>Selected accent token; writes normalize, notify and persist.</summary>
+    public string SelectedAccent
+    {
+        get => _selectedAccent;
+        set
+        {
+            var normalized = ShellAppearance.NormalizeAccent(value);
+            if (!SetProperty(ref _selectedAccent, normalized))
+                return;
+            _ = EnqueuePreferenceUpdateAsync(current => current with { SelectedAccent = normalized });
+        }
+    }
+
     /// <summary>Persisted window width.</summary>
     public int WindowWidth
     {
@@ -1006,17 +1322,6 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     {
         get => _windowStateToken;
         private set => SetProperty(ref _windowStateToken, value);
-    }
-
-    /// <summary>Whether the operation dock is open.</summary>
-    public bool IsOperationDockOpen
-    {
-        get => _isOperationDockOpen;
-        private set
-        {
-            if (SetProperty(ref _isOperationDockOpen, value))
-                OperationDock.IsOpen = value;
-        }
     }
 
     /// <summary>State watch status text.</summary>
@@ -1070,10 +1375,6 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     /// <summary>Diagnostics route command.</summary>
     public RelayCommand NavigateDiagnosticsCommand { get; }
 
-    /// <summary>Switches between Library management and Play shelf presentation without changing
-    /// the persistent Desktop/Play mode or navigation history.</summary>
-    public RelayCommand ToggleCatalogModeCommand { get; }
-
     /// <summary>Explicitly toggles the persistent Desktop/Play presentation mode without changing
     /// the current route, history, parent shelf, selection or query.</summary>
     public RelayCommand TogglePresentationModeCommand { get; }
@@ -1113,9 +1414,6 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     /// <summary>Explicit connection retry command.</summary>
     public AsyncRelayCommand RetryConnectionCommand { get; }
 
-    /// <summary>Toggle dock visibility command.</summary>
-    public RelayCommand ToggleOperationDockCommand { get; }
-
     /// <summary>Last preferences write task.</summary>
     public Task LastPreferenceSave
     {
@@ -1138,20 +1436,28 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     {
         if (_disposed)
             return;
-        if (_gate.CheckAccess)
-        {
-            RefreshNow();
-            return;
-        }
+        if (_gate.CheckAccess && _refreshing == 0)
+            RefreshPending(Pending.Shell);
+        else
+            QueueRefresh(Pending.Shell);
+    }
+
+    // A single navigation raises route, selection and feed events on the calling thread.
+    // Project the final state, not every intermediate combination. Commands can drain these
+    // flags synchronously; the posted callback then only handles later arrivals.
+    private void QueueRefresh(Pending changes)
+    {
+        if (_disposed) return;
+        Interlocked.Or(ref _pending, (int)changes);
         if (Interlocked.Exchange(ref _refreshQueued, 1) == 0)
-        {
-            _gate.Post(() =>
-            {
-                Interlocked.Exchange(ref _refreshQueued, 0);
-                if (!_disposed)
-                    RefreshNow();
-            });
-        }
+            _gate.Enqueue(DrainRefresh);
+    }
+
+    private void DrainRefresh()
+    {
+        Interlocked.Exchange(ref _refreshQueued, 0);
+        if (Volatile.Read(ref _pending) != 0)
+            RefreshPending(0);
     }
 
     /// <summary>Reports an exception in the shell error banner on the UI thread.</summary>
@@ -1184,11 +1490,346 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         ScheduleRefresh();
     }
 
+    // History can be the restored startup page, before any catalog-backed route has opened.
+    internal void LoadActivityGames()
+    {
+        if (!IsDaemonUnavailable && _shell.Library is { HasLoaded: false, IsLoading: false, Error: null }
+            && OperationDock.Items.Any(item => item.GameId is not null))
+            _ = _shell.Library.EnsureLoadedAsync();
+    }
+
+    internal string? PendingInstanceGame { get; set; }
+
+    private void AddFirstInstance(string gameId)
+    {
+        PendingInstanceGame = gameId;
+        OpenGame(gameId);
+    }
+
     /// <summary>Opens a game workspace route through Core overview selection.</summary>
     public void OpenGame(string gameId)
     {
         _shell.Overview.OpenGame(gameId);
         ScheduleRefresh();
+    }
+
+    private void OpenGameFromSnapshot(ModuleSurface surface, string itemId, string? targetId)
+    {
+        if (_disposed)
+            return;
+        if (!_gate.CheckAccess)
+        {
+            _gate.Post(() => OpenGameFromSnapshot(surface, itemId, targetId));
+            return;
+        }
+        if (!TryResolveGameItem(surface, itemId, out var gameId))
+        {
+            _shell.ShowError(new ApiError(
+                ApiErrorCodes.NotFound,
+                "The selected game item is no longer available; refresh and try again."));
+            ScheduleRefresh();
+            return;
+        }
+        var target = string.IsNullOrWhiteSpace(targetId) ? null : targetId.Trim();
+        if (target is null)
+        {
+            OpenGame(gameId);
+            return;
+        }
+        var sameGame = string.Equals(_shell.GameWorkspace.GameId, gameId, StringComparison.Ordinal);
+        if (sameGame)
+        {
+            if (!_shell.GameWorkspace.HasLoadedTargets
+                || Workspace.Targets.Any(row => string.Equals(row.Id, target, StringComparison.Ordinal)))
+            {
+                Workspace.SelectTarget(target);
+            }
+            OpenGame(gameId);
+            return;
+        }
+        _shell.GameWorkspace.PreselectTarget(target);
+        OpenGame(gameId);
+    }
+
+    private static bool TryResolveGameItem(ModuleSurface surface, string itemId, out string gameId)
+    {
+        gameId = string.Empty;
+        if (string.IsNullOrWhiteSpace(itemId))
+            return false;
+        SurfaceItem? match = null;
+        var matches = 0;
+        foreach (var section in surface.Sections ?? [])
+        {
+            if (section?.Items is null)
+                continue;
+            foreach (var item in section.Items)
+            {
+                if (item is null || !string.Equals(item.Id, itemId, StringComparison.Ordinal))
+                    continue;
+                match = item;
+                matches++;
+            }
+        }
+        if (matches != 1 || string.IsNullOrWhiteSpace(match?.GameId))
+            return false;
+        gameId = match.GameId;
+        return true;
+    }
+
+    private sealed class ReviewHost(ShellWindowViewModel owner) : IDesktopReviewHost
+    {
+        public Task<bool> ShowReviewAsync(Control content, Task<bool> decision, CancellationToken ct = default) =>
+            owner.ShowReviewCoreAsync(content, decision, ct);
+    }
+
+    private async Task<bool> ShowReviewCoreAsync(Control content, Task<bool> decision, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(decision);
+        if (!_gate.CheckAccess)
+            return await OnUiThreadAsync(() => ShowReviewCoreAsync(content, decision, ct)).ConfigureAwait(false);
+        if (_disposed)
+            return false;
+        try
+        {
+            await _reviewGate.WaitAsync(ct).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+        try
+        {
+            if (_disposed)
+                return false;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            _reviewCancellation = cancellation;
+            ReviewContent = content;
+            HasReview = true;
+            var accepted = false;
+            try
+            {
+                var canceled = Task.Delay(Timeout.InfiniteTimeSpan, cancellation.Token);
+                var finished = await Task.WhenAny(decision, canceled).ConfigureAwait(true);
+                if (ReferenceEquals(finished, decision) && decision.Status == TaskStatus.RanToCompletion)
+                    accepted = decision.Result;
+            }
+            finally
+            {
+                if (ReferenceEquals(_reviewCancellation, cancellation))
+                    _reviewCancellation = null;
+                try
+                {
+                    cancellation.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+                ClearReviewCore();
+                ReconcileDeferredNativeSurface();
+            }
+            return accepted;
+        }
+        finally
+        {
+            try
+            {
+                _reviewGate.Release();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+    }
+
+    private void ClearReviewCore()
+    {
+        if (_reviewContent is null && !_hasReview)
+            return;
+        ReviewContent = null;
+        HasReview = false;
+    }
+
+    private async Task<SurfaceExchangeResult> RunSurfaceExchangeAsync(
+        string surfaceId,
+        SurfaceExchangeRequest request,
+        CancellationToken ct,
+        bool directGameAction = false)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        if (_disposed)
+            throw new OperationCanceledException("The window closed before the action was reviewed.", ct);
+        if (!string.Equals(request.SurfaceId, surfaceId, StringComparison.Ordinal))
+        {
+            throw new ApiException(new ApiError(
+                ApiErrorCodes.ArgumentInvalid,
+                "The exchange request does not belong to this surface."));
+        }
+        if (_shell.Session.Api is not ISurfaceExchangeApi api)
+        {
+            throw new ApiException(new ApiError(
+                ApiErrorCodes.CapabilityUnavailable,
+                "Surface exchange is unavailable in this session."));
+        }
+        var plan = await api.PlanSurfaceExchangeAsync(request, ct).ConfigureAwait(false);
+        if (plan.RequiredGrants is not { Count: > 0 })
+            return await api.ExchangeSurfaceAsync(request, ct).ConfigureAwait(false);
+        if (!plan.CanApply)
+        {
+            var diagnostic = plan.Diagnostics?.FirstOrDefault(item => item.Severity == ApiSeverity.Error);
+            throw new ApiException(new ApiError(
+                ApiErrorCodes.PlanNotApplicable,
+                diagnostic?.Message ?? "The host cannot apply this exchange plan right now.",
+                Diagnostics: plan.Diagnostics));
+        }
+        if (directGameAction && SimpleConsentPolicy.CanApplyDirectly(plan,
+                [EffectKind.Write, EffectKind.Network], requiresPlanHashAcknowledgement: false))
+        {
+            var grant = new ConsentGrant(plan.PlanId, plan.PlanHash, plan.RequiredGrants);
+            return await api.SubmitSurfaceExchangeAsync(request, grant, ct).ConfigureAwait(false);
+        }
+        return await OnUiThreadAsync(() => PresentExchangeConsentAsync(api, request, plan, ct)).ConfigureAwait(false);
+    }
+
+    private async Task<SurfaceExchangeResult> PresentExchangeConsentAsync(
+        ISurfaceExchangeApi api,
+        SurfaceExchangeRequest request,
+        EffectPlanView plan,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_disposed)
+            throw new OperationCanceledException("The window closed before the action was reviewed.", ct);
+        if (_consentDialog is not null || HasPromptDialog)
+        {
+            throw new ApiException(new ApiError(
+                ApiErrorCodes.ConsentRequired,
+                "Another review is already open. Finish or cancel it before applying this exchange."));
+        }
+        var action = new SurfaceExchangeActionViewModel(api, request, plan, ct);
+        var dialog = ConsentDialogViewModel.ForSurfaceExchange(action, _gate, CreateError);
+        dialog.UseSimpleConfirmation(
+            "Allow",
+            "A feature on this page wants permission to continue. Allow it to make this change?");
+        var completion = new TaskCompletionSource<SurfaceExchangeResult?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationTokenRegistration registration = default;
+        void OnActionChanged()
+        {
+            if (!ct.IsCancellationRequested)
+                return;
+            ScheduleCloseExchangeDialog(dialog);
+        }
+        void OnClosed()
+        {
+            action.Changed -= OnActionChanged;
+            registration.Dispose();
+            _exchangeConsentActive = false;
+            if (ReferenceEquals(_exchangeCompletion, completion))
+                _exchangeCompletion = null;
+            if (action.Result is { } result)
+                completion.TrySetResult(result);
+            else if (action.Refusal is { } refusal)
+                completion.TrySetException(refusal);
+            else if (action.Failure is { } failure)
+            {
+                completion.TrySetException(new ApiException(new ApiError(
+                    failure.Code,
+                    failure.Message,
+                    failure.Details)));
+            }
+            else if (ct.IsCancellationRequested)
+                completion.TrySetCanceled(ct);
+            else
+                completion.TrySetCanceled();
+            ReconcileDeferredNativeSurface();
+        }
+        action.Changed += OnActionChanged;
+        dialog.Closed += OnClosed;
+        _exchangeConsentActive = true;
+        _exchangeCompletion = completion;
+        registration = ct.Register(() =>
+        {
+            _gate.Post(() =>
+            {
+                if (!ct.IsCancellationRequested)
+                    return;
+                ScheduleCloseExchangeDialog(dialog);
+                completion.TrySetCanceled(ct);
+            });
+        });
+        ShowConsentDialog(dialog);
+        if (!ReferenceEquals(_consentDialog, dialog))
+        {
+            action.Changed -= OnActionChanged;
+            dialog.Closed -= OnClosed;
+            registration.Dispose();
+            _exchangeConsentActive = false;
+            if (ReferenceEquals(_exchangeCompletion, completion))
+                _exchangeCompletion = null;
+            dialog.Dispose();
+            throw new ApiException(new ApiError(
+                ApiErrorCodes.ConsentRequired,
+                "Another review is already open. Finish or cancel it before applying this exchange."));
+        }
+        var result = await completion.Task.ConfigureAwait(true);
+        return result ?? throw new OperationCanceledException();
+    }
+
+    private void ScheduleCloseExchangeDialog(ConsentDialogViewModel dialog)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(_consentDialog, dialog) && dialog.CanClose)
+                dialog.Close();
+        }, DispatcherPriority.Background);
+    }
+
+    private Task<T> OnUiThreadAsync<T>(Func<Task<T>> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        if (_gate.CheckAccess)
+            return action();
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_gate.IsDisposed || _disposed)
+        {
+            completion.TrySetCanceled();
+            return completion.Task;
+        }
+        _gate.Post(() =>
+        {
+            try
+            {
+                var task = action();
+                _ = ForwardAsync(task, completion);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                completion.TrySetException(exception);
+            }
+        });
+        return completion.Task;
+
+        static async Task ForwardAsync(Task<T> task, TaskCompletionSource<T> completion)
+        {
+            try
+            {
+                completion.TrySetResult(await task.ConfigureAwait(false));
+            }
+            catch (OperationCanceledException exception)
+            {
+                completion.TrySetCanceled(exception.CancellationToken);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                completion.TrySetException(exception);
+            }
+        }
     }
 
     internal bool SidebarCollapsed => _preferences.SidebarCollapsed;
@@ -1226,24 +1867,106 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         });
     }
 
-    private void ShowLibraryInstall(LibraryInstallRequest request)
+    private async Task AddLocalGameAsync(string name, string path, string? runner)
     {
-        if (_disposed || ConsentDialog is not null)
-            return;
-        var action = _shell.CreateLibraryInstall(request);
-        var dialog = ConsentDialogViewModel.ForPlanned(
-            action,
-            _gate,
-            CreateError,
-            title: $"Install {request.DisplayName}",
-            description: "Review the signed module install plan and confirm each required effect explicitly before applying.");
+        await LocalGameAdder.AddAsync(_shell.Session.Api, name, path, runner, CancellationToken.None);
+        if (_disposed) return;
+        await RefreshSurfaceAfterMutationAsync();
+        if (!_disposed && IsDiscoverActive) ShowAllGames();
+    }
+
+    private void ShowAllGames()
+    {
+        ((ILibraryCatalog)Library).ShowLibrary(string.Empty);
+        OpenLibraryManagement();
+    }
+
+    internal string MissingRequirements(ModuleOffer offer) =>
+        string.Join(", ", _shell.Library.Catalog?.MissingRequirements(offer) ?? []);
+
+    internal void InstallIntegration(ModuleOffer offer)
+    {
+        if (IsGameActive && Workspace.Integrations.Contains(offer) && (!offer.Installed || offer.UpdateAvailable))
+            InstallOffer(offer);
+    }
+
+    private void InstallOffer(ModuleOffer offer) => ShowLibraryInstall(
+        new LibraryInstallRequest("offer:" + offer.Id, offer.Id, null, offer, false));
+
+    private void ShowLibraryInstall(LibraryInstallRequest request) =>
+        ShowPackage(new ModuleInstallRequest(request.ModuleId, request.Version), request.DisplayName, request);
+
+    private void ChangePackage(ModuleInstallRequest request, string name) => ShowPackage(request, name, null);
+
+    private void ShowPackage(ModuleInstallRequest request, string name, LibraryInstallRequest? library)
+    {
+        if (_disposed || ConsentDialog is not null) return;
+        var action = library is null ? _shell.ModuleActions.CreateInstall(request) : _shell.CreateLibraryInstall(library);
+        var (verb, description) = request.Action switch
+        {
+            ModulePackageAction.Remove => ("Remove", $"Remove {name} {request.Version} from this profile? Games and saves are kept."),
+            ModulePackageAction.Disable => ("Disable", $"Stop using {name} without removing its files."),
+            ModulePackageAction.Enable => ("Enable", $"Start {name} {request.Version} in this profile."),
+            ModulePackageAction.Rollback => ("Roll back", $"Restore the saved copy of {name} {request.Version}? This changes the module, not your game data."),
+            ModulePackageAction.SwitchVersion => ("Switch version", $"Replace the installed version of {name} with {request.Version} and install its requirements?"),
+            _ => (library!.Offer.UpdateAvailable ? "Update" : library.Offer.Installed ? "Enable" : "Install",
+                $"Download the signed module {name} {request.Version} and its required modules.")
+        };
+        var dialog = ConsentDialogViewModel.ForPlanned(action, _gate, CreateError,
+            title: $"{verb} {name}", description: description);
+        if (request.Action is ModulePackageAction.Remove or ModulePackageAction.Rollback or ModulePackageAction.SwitchVersion)
+            dialog.UseSimpleConfirmation(verb, description);
+        else
+        {
+            dialog.UseDirectAction(verb, EffectKind.Write, EffectKind.Network, EffectKind.Execute);
+            dialog.SetSimpleConfirmationMessage($"{verb} {name}? {description}");
+        }
+        var fromDiscover = IsDiscoverActive;
+        dialog.OperationStarted += session => _ = ObserveInstallAsync(session, name, fromDiscover);
         ShowConsentDialog(dialog);
     }
 
-    private void RequestSurfaceInstall(string surfaceId, string itemId) =>
+    private async Task ObserveInstallAsync(OperationSession session, string name, bool fromDiscover)
+    {
+        try
+        {
+            await session.WaitForTerminalAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { return; }
+        if (_disposed) return;
+        _gate.Post(() =>
+        {
+            if (_disposed || session.TypedOutcome is not OperationOutcome<ModuleInstallOutcome>
+                { Value: { } result }) return;
+            Modules.InstallStatus = result switch
+            {
+                { RestartRequired: true } => $"Restart Rook to finish changing {name}.",
+                { Action: ModulePackageAction.Remove } => $"Removed · {name}",
+                { Action: ModulePackageAction.Disable } => $"Disabled · {name}",
+                { Activated: true } => $"Ready · {name} {result.Version}",
+                { Action: ModulePackageAction.Rollback, Activated: false } => $"Restored · {name} {result.Version} · Not active",
+                _ => $"{name} isn’t active. Choose Enable in Installed to retry."
+            };
+            // Catalog invalidation drops the detail before the terminal event arrives.
+            // The selection survives until explicitly closed, even if its lookup now fails.
+            if (result.Action == ModulePackageAction.Remove && _shell.Modules.SelectedModuleId == result.ModuleId)
+                _shell.Modules.ClearSelection();
+            if (fromDiscover && IsDiscoverActive && result.Activated)
+                ShowAllGames();
+            else if (IsModulesActive)
+                _ = Modules.RefreshCommand.ExecuteAsync();
+            else if (IsDiscoverActive)
+            {
+                if (!result.Activated) { Navigate(new ModulesRoute()); Modules.ShowRegistryTabCommand.Execute(null); }
+                else _ = Discover.RefreshCommand.ExecuteAsync();
+            }
+        });
+    }
+
+    internal void RequestSurfaceInstall(string surfaceId, string itemId) =>
         RequestSurfacePackage(surfaceId, itemId, remove: false);
 
-    private void RequestSurfaceRemove(string surfaceId, string itemId) =>
+    internal void RequestSurfaceRemove(string surfaceId, string itemId) =>
         RequestSurfacePackage(surfaceId, itemId, remove: true);
 
     private void RequestSurfacePackage(string surfaceId, string itemId, bool remove)
@@ -1280,6 +2003,30 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             CreateError,
             title: title,
             description: description);
+        if (review.IsRemove)
+        {
+            var origin = string.IsNullOrWhiteSpace(review.Target)
+                ? string.Empty
+                : $" from {review.Target}";
+            dialog.UseSimpleConfirmation(
+                "Remove",
+                $"Remove {review.ItemTitle}{origin}? This deletes the installed files.");
+        }
+        else
+        {
+            var verb = review.IsUpdate ? "Update" : "Install";
+            var destination = string.IsNullOrWhiteSpace(review.Target)
+                ? string.Empty
+                : $" for {review.Target}";
+            dialog.UseDirectAction(
+                verb,
+                EffectKind.Write,
+                EffectKind.Network);
+            dialog.SetSimpleConfirmationMessage(
+                review.IsUpdate
+                    ? $"{verb} {review.ItemTitle}{destination}? Rook will download the newer build and keep your current version."
+                    : $"{verb} {review.ItemTitle}{destination}? Rook will download and add it to your library.");
+        }
         dialog.OperationStarted += session => _ = ObserveSurfacePackageTerminalAsync(session);
         ShowConsentDialog(dialog);
     }
@@ -1309,6 +2056,286 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
                 $"Review the install plan for {item} for {target} and confirm each required effect explicitly before applying.");
     }
 
+    /// <summary>Opens the generic host form or read-only details for one authoritative live item
+    /// in the current library snapshot. Missing or ambiguous items show a typed error and trigger
+    /// a refresh instead of fabricating data.</summary>
+    internal void OpenSurfaceForm(string surfaceId, string itemId)
+    {
+        if (_disposed)
+            return;
+        if (!_gate.CheckAccess)
+        {
+            _gate.Post(() =>
+            {
+                if (!_disposed)
+                    OpenSurfaceForm(surfaceId, itemId);
+            });
+            return;
+        }
+        if (ConsentDialog is not null || HasPromptDialog)
+            return;
+        ModuleSurface? surface = null;
+        if (!string.IsNullOrWhiteSpace(surfaceId))
+        {
+            foreach (var candidate in _shell.Library.Surfaces ?? [])
+            {
+                if (candidate is not null
+                    && SurfaceRouting.IsSupported(candidate)
+                    && string.Equals(candidate.Id, surfaceId, StringComparison.Ordinal))
+                {
+                    surface = candidate;
+                    break;
+                }
+            }
+        }
+        SurfaceItem? match = null;
+        var matches = 0;
+        if (surface is not null && !string.IsNullOrWhiteSpace(itemId))
+        {
+            foreach (var section in surface.Sections ?? [])
+            {
+                if (section?.Items is null)
+                    continue;
+                foreach (var candidate in section.Items)
+                {
+                    if (candidate is null || !string.Equals(candidate.Id, itemId, StringComparison.Ordinal))
+                        continue;
+                    match = candidate;
+                    matches++;
+                }
+            }
+        }
+        if (surface is null || matches != 1 || match is null)
+        {
+            var error = surface is null
+                ? new ApiError(
+                    SurfaceErrorCodes.SurfaceNotFound,
+                    "The surface is no longer available; refresh before opening this item.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["surfaceId"] = surfaceId ?? string.Empty,
+                    })
+                : new ApiError(
+                    ApiErrorCodes.NotFound,
+                    matches > 1
+                        ? "The item id is ambiguous on this surface; refresh before opening it."
+                        : "The item is no longer available; refresh before opening it.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["surfaceId"] = surfaceId ?? string.Empty,
+                        ["itemId"] = itemId ?? string.Empty,
+                    });
+            _shell.ShowError(error);
+            ScheduleRefresh();
+            return;
+        }
+        var title = string.IsNullOrWhiteSpace(match.Title) ? itemId : match.Title.Trim();
+        var form = new SurfaceFormViewModel(surface.Id, itemId, title, match.Subtitle, match.Form);
+        SurfaceForm = null;
+        SurfaceForm = form;
+    }
+
+    /// <summary>Closes the generic host form or read-only details without cancelling host work.</summary>
+    internal void CloseSurfaceForm() => SurfaceForm = null;
+
+    private void OnSurfaceFormCancelled()
+    {
+        if (_disposed)
+            return;
+        if (!_gate.CheckAccess)
+        {
+            _gate.Post(() =>
+            {
+                if (!_disposed)
+                    SurfaceForm = null;
+            });
+            return;
+        }
+        SurfaceForm = null;
+    }
+
+    private void OnSurfaceFormReviewRequested(SurfaceFormRequest request)
+    {
+        if (_disposed || request is null)
+            return;
+        if (!_gate.CheckAccess)
+        {
+            _gate.Post(() =>
+            {
+                if (!_disposed)
+                    OnSurfaceFormReviewRequested(request);
+            });
+            return;
+        }
+        var form = _surfaceForm;
+        if (form is null || ConsentDialog is not null || HasPromptDialog)
+            return;
+        if (!_shell.TryCreateSurfaceForm(form.SurfaceId, form.ItemId, request, out var review, out var error)
+            || review is null)
+        {
+            if (error is not null)
+            {
+                form.SetError(error);
+                if (error.Code is ApiErrorCodes.PlanNotApplicable or ApiErrorCodes.NotFound)
+                    _ = RefreshSurfaceAfterMutationAsync();
+            }
+            return;
+        }
+        var dialog = ConsentDialogViewModel.ForPlanned(
+            review.Action,
+            _gate,
+            CreateError,
+            title: $"Review changes to {review.ItemTitle}",
+            description: SurfaceFormConsentText(review));
+        dialog.UseDirectAction(
+            "Save changes",
+            EffectKind.Write,
+            EffectKind.Network);
+        dialog.SetSimpleConfirmationMessage(
+            $"Save these changes to {review.ItemTitle}?\n\n{SurfaceFormConsentText(review)}");
+        var closed = false;
+        var errorSeen = false;
+        void OnActionChanged()
+        {
+            if (!_gate.CheckAccess)
+            {
+                _gate.Post(OnActionChanged);
+                return;
+            }
+            if (closed || _disposed)
+                return;
+            var actionError = review.Action.Error;
+            if (actionError is null)
+            {
+                errorSeen = false;
+                if (ReferenceEquals(_surfaceForm, form) && form.HasError)
+                    form.ClearError();
+                return;
+            }
+            if (errorSeen)
+                return;
+            errorSeen = true;
+            if (ReferenceEquals(_surfaceForm, form))
+                form.SetError(actionError);
+            _ = RefreshSurfaceAfterMutationAsync();
+        }
+        review.Action.Changed += OnActionChanged;
+        dialog.Closed += () =>
+        {
+            closed = true;
+            review.Action.Changed -= OnActionChanged;
+            if (_disposed || !ReferenceEquals(_surfaceForm, form))
+                return;
+            if (review.Action.Error is { } lastError)
+                form.SetError(lastError);
+            ScheduleRefresh();
+        };
+        dialog.OperationStarted += session =>
+        {
+            if (_disposed || !ReferenceEquals(_surfaceForm, form))
+                return;
+            form.SetBusy(true);
+            _ = ObserveSurfaceFormTerminalAsync(session, form);
+        };
+        ShowConsentDialog(dialog);
+    }
+
+    private async Task RefreshSurfaceAfterMutationAsync()
+    {
+        try
+        {
+            await _shell.Library.RefreshGamesAsync().ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception) when (!_disposed && exception is not OutOfMemoryException)
+        {
+            await ReportErrorAsync(exception).ConfigureAwait(true);
+        }
+        if (!_disposed)
+            ScheduleRefresh();
+    }
+
+    private static string SurfaceFormConsentText(SurfaceFormReview review)
+    {
+        if (review.Changes.Count == 0)
+            return $"No fields to edit. Confirm this action to {review.Submit}.";
+        var builder = new StringBuilder();
+        for (var index = 0; index < review.Changes.Count; index++)
+        {
+            if (index > 0)
+                builder.Append('\n');
+            var change = review.Changes[index];
+            builder.Append(change.Label).Append(": ").Append(change.Value);
+        }
+        return builder.ToString();
+    }
+
+    private async Task ObserveSurfaceFormTerminalAsync(
+        OperationSession session,
+        SurfaceFormViewModel form)
+    {
+        try
+        {
+            await session.WaitForTerminalAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return;
+        }
+        if (_disposed)
+            return;
+        var outcome = session.TypedOutcome as OperationOutcome<bool>;
+        var error = session.Error ?? outcome?.Error;
+        var succeeded = error is null
+            && (outcome is { IsSuccess: true, Value: true }
+                || (outcome is null && session.Status == OperationStatus.Succeeded));
+        if (succeeded)
+        {
+            try
+            {
+                await _shell.Library.RefreshGamesAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception exception) when (!_disposed && exception is not OutOfMemoryException)
+            {
+                await ReportErrorAsync(exception).ConfigureAwait(false);
+            }
+            _gate.Post(() =>
+            {
+                if (_disposed)
+                    return;
+                if (ReferenceEquals(_surfaceForm, form))
+                    SurfaceForm = null;
+                ScheduleRefresh();
+            });
+            return;
+        }
+        _gate.Post(() =>
+        {
+            if (_disposed)
+                return;
+            if (ReferenceEquals(_surfaceForm, form))
+            {
+                form.SetBusy(false);
+                if (error is not null)
+                    form.SetError(error);
+            }
+            if (error is not null)
+            {
+                _shell.ShowError(error);
+                ScheduleRefresh();
+            }
+            else
+            {
+                ScheduleRefresh();
+            }
+        });
+    }
+
     private async Task ObserveSurfacePackageTerminalAsync(OperationSession session)
     {
         try
@@ -1330,7 +2357,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         {
             try
             {
-                await _shell.Library.RefreshAsync().ConfigureAwait(false);
+                await _shell.Library.RefreshGamesAsync().ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -1538,9 +2565,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         ScheduleRefresh();
     }
 
-    /// <summary>Opens the launch plan/consent dialog for the workspace default launch command. If
-    /// no target is selected, forwards to Core's read-only preview so its typed error is shown and
-    /// no consent dialog is opened.</summary>
+    /// <summary>Starts one-click play for the workspace default launch command. If no target is
+    /// selected, forwards to Core's read-only preview so its typed error is shown.</summary>
     public async Task LaunchSelectedGameAsync()
     {
         if (_disposed || ConsentDialog is not null)
@@ -1559,7 +2585,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             ScheduleRefresh();
             return;
         }
-        ShowLaunchPlan(command);
+        await StartGameAsync(command, Workspace.SelectedTarget?.Target,
+            () => IsGameActive && command == _shell.GameWorkspace.DefaultLaunchCommand).ConfigureAwait(true);
     }
 
     private void ShowLaunchPlan(LaunchCommand command)
@@ -1573,11 +2600,13 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             CreateError,
             title: $"Launch {command.GameId}",
             description: "Review the launch plan and confirm each required effect explicitly before applying.");
+        dialog.UseSimpleConfirmation("Launch", "Start this game now?");
         ShowConsentDialog(dialog);
     }
 
     /// <summary>Shows a consent dialog and begins its automatic read-only planning when planned.
-    /// Only the dialog's own Plan/Apply commands can execute effects after explicit confirmation.</summary>
+    /// Only the dialog's own Plan/Apply commands can execute effects after explicit confirmation.
+    /// The shell's persisted review mode is applied before planning starts.</summary>
     public void ShowConsentDialog(ConsentDialogViewModel dialog)
     {
         ArgumentNullException.ThrowIfNull(dialog);
@@ -1585,6 +2614,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             return;
         if (_consentDialog is not null)
             return;
+        dialog.SetDetailedReview(_detailedReview);
         ConsentDialog = dialog;
         dialog.Closed += () => OnConsentDialogClosed(dialog);
         OnPropertyChanged(nameof(ConsentDialog));
@@ -1622,13 +2652,6 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         });
     }
 
-    /// <summary>Persists operation dock visibility.</summary>
-    public Task SetOperationDockOpenAsync(bool open)
-    {
-        IsOperationDockOpen = open;
-        return EnqueuePreferenceUpdateAsync(current => current with { OperationDockOpen = open });
-    }
-
     /// <summary>Awaits all queued preference writes.</summary>
     public async Task FlushPreferencesAsync()
     {
@@ -1658,29 +2681,34 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         if (_disposed)
             return;
         _disposed = true;
+        ResetTabReads();
+        var reviewCancellation = _reviewCancellation;
+        _reviewCancellation = null;
+        reviewCancellation?.Cancel();
+        reviewCancellation?.Dispose();
+        ClearReviewCore();
+        _exchangeCompletion?.TrySetCanceled();
+        _exchangeCompletion = null;
+        _exchangeConsentActive = false;
         DesktopViews.Select(null);
         _shell.PropertyChanged -= OnShellPropertyChanged;
-        _shell.Overview.Changed -= OnCoreChanged;
-        _shell.GameWorkspace.Changed -= OnCoreChanged;
-        _shell.Library.Changed -= OnCoreChanged;
+        _shell.Overview.Changed -= OnOverviewChanged;
+        _shell.GameWorkspace.Changed -= OnWorkspaceChanged;
+        Workspace.ResetCatalog();
+        _shell.Library.Changed -= OnLibraryChanged;
         Library.PropertyChanged -= OnLibraryPropertyChanged;
         Presentation.Dispose();
         _shell.Library.InstallRequested -= OnLibraryInstallRequested;
-        _shell.Modules.Changed -= OnCoreChanged;
+        _shell.Modules.Changed -= OnModulesChanged;
         _shell.Modules.UnsandboxedRequested -= OnModuleUnsandboxedRequested;
-        _shell.OperationsList.Changed -= OnCoreChanged;
-        _shell.Settings.Changed -= OnCoreChanged;
-        _shell.Doctor.Changed -= OnCoreChanged;
-        _shell.Doctor.Diagnostics.Changed -= OnCoreChanged;
+        _shell.OperationsList.Changed -= OnOperationsChanged;
+        _shell.Settings.Changed -= OnSettingsChanged;
+        _shell.Doctor.Changed -= OnDoctorChanged;
+        _shell.Doctor.Diagnostics.Changed -= OnDoctorChanged;
         _shell.Navigation.Changed -= OnCoreChanged;
         _shell.Session.Changed -= OnCoreChanged;
         _shell.Session.StateChanged -= OnSessionStateChanged;
         _shell.PromptQueue.Changed -= OnCoreChanged;
-        _shell.Operations.SessionChanged -= OnBoardSessionChanged;
-        _shell.Operations.PromptAvailable -= OnBoardPromptAvailable;
-        _shell.Operations.PromptResolved -= OnBoardPromptResolved;
-        _shell.Operations.Terminal -= OnBoardTerminal;
-        _shell.Operations.Faulted -= OnBoardFaulted;
         if (_shell.State is { } state)
         {
             state.StatusChanged -= OnStateStatusChanged;
@@ -1689,20 +2717,21 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             state.ResyncAcknowledgementFailed -= OnResyncAcknowledgementFailed;
             state.WatchError -= OnStateFaulted;
         }
-        foreach (var session in _observedSessions.Values)
-            session.Changed -= OnCoreChanged;
-        _observedSessions.Clear();
         var consent = _consentDialog;
         _consentDialog = null;
         consent?.Dispose();
         _promptDialog?.Clear();
         _promptDialog = null;
+        CloseSurfaceForm();
         DetachNativeSurface(notify: false);
+        _reviewGate.Dispose();
         _gate.Dispose();
     }
 
     /// <summary>Refreshes all App projections from Core state. Runs only on the UI thread.</summary>
-    public void RefreshNow()
+    public void RefreshNow() => RefreshPending(Pending.All);
+
+    private void RefreshPending(Pending requested)
     {
         if (_disposed)
             return;
@@ -1710,7 +2739,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
             return;
         try
         {
-            RefreshCore();
+            RefreshCore(requested | (Pending)Interlocked.Exchange(ref _pending, 0));
         }
         finally
         {
@@ -1718,8 +2747,10 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         }
     }
 
-    private void RefreshCore()
+    private void RefreshCore(Pending changes)
     {
+        var oldScreens = SurfaceScreens;
+        var wasUnavailable = IsDaemonUnavailable;
         var session = _shell.Session;
         ConnectionState = session.State;
         ConnectionText = session.State switch
@@ -1752,7 +2783,15 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
 
         var route = _shell.CurrentRoute;
         var previousRoute = _observedRoute;
+        // Keep the shelf usable until the game has its target-scoped tabs. Re-evaluate
+        // the current route on each feed event, so Back or another choice wins.
+        Library.IsOpeningGame = previousRoute is LibraryRoute && IsLibraryActive && !IsDaemonUnavailable
+            && route is GameRoute or GameContentRoute && _shell.GameWorkspace.IsPreparingNavigation;
+        if (Library.IsOpeningGame)
+            route = previousRoute!;
         _observedRoute = route;
+        if (!Equals(previousRoute, route))
+            CloseSurfaceForm();
         RouteToken = ShellRouteCodec.ToToken(route);
         IsOverviewActive = route is OverviewRoute;
         if (route is GameRoute or GameContentRoute && !IsGameActive)
@@ -1767,6 +2806,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         var libraryRoute = route is LibraryRoute;
         IsLibraryRouteActive = libraryRoute;
         IsPlayActive = libraryRoute && IsPlayMode && !_showLibraryManagement && !IsDaemonUnavailable;
+        if (IsGameActive && route is not (GameRoute or GameContentRoute))
+            Workspace.ResetCatalog();
         IsGameActive = route is GameRoute or GameContentRoute;
         IsLibraryActive = libraryRoute && (!IsPlayMode || _showLibraryManagement);
         IsDiscoverActive = route is DiscoverRoute;
@@ -1803,44 +2844,56 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
                     ? $"{fault.Code}: {fault.Message}"
                     : string.Empty;
 
-        Overview.Refresh();
-        Workspace.Refresh();
-        Library.Refresh();
+        if ((changes & Pending.Overview) != 0) Overview.Refresh();
+        if ((changes & Pending.Library) != 0)
+        {
+            Library.Refresh();
+            Discover.Refresh();
+        }
+        var libraryGameId = route switch
+        {
+            GameRoute game => game.GameId,
+            GameContentRoute content => content.GameId,
+            _ => null,
+        };
+        Workspace.LibraryGame = libraryGameId is not null
+            && string.Equals(_shell.GameWorkspace.GameId, libraryGameId, StringComparison.Ordinal)
+            ? Library.Shortcuts.FirstOrDefault(row =>
+                string.Equals(row.NavigationId, libraryGameId, StringComparison.Ordinal))
+            : null;
+        if (!IsPlayActive && PendingInstanceGame != libraryGameId) PendingInstanceGame = null;
+        if ((changes & Pending.Workspace) != 0) Workspace.Refresh();
+        if ((changes & (Pending.Workspace | Pending.Library)) != 0)
+            Workspace.Integrations = _shell.Library.IntegrationsFor(IsGameActive ? Workspace.Card : null);
         if (!wasPlaying && IsPlayActive)
             Presentation.Refresh();
-        Discover.Refresh();
-        Operations.Refresh();
-        Modules.Refresh();
+        var namesChanged = (changes & (Pending.Library | Pending.Workspace)) != 0;
+        if (namesChanged)
+        {
+            Operations.Names.Clear();
+            OperationDock.RefreshNames();
+        }
+        if ((changes & Pending.Operations) != 0 || (namesChanged && IsOperationsActive))
+            Operations.Refresh();
+        if ((changes & Pending.Modules) != 0 || IsModulesActive && (changes & Pending.Library) != 0)
+            Modules.Refresh();
         DesktopViews.Select(IsModulesActive ? _shell.Modules.SelectedModule : null);
         RefreshSidebar();
-        Settings.Refresh();
-        Doctor.Refresh();
-        SyncSessionSubscriptions(_shell.Operations.Sessions);
+        if ((changes & Pending.Settings) != 0) Settings.Refresh();
+        if ((changes & Pending.Doctor) != 0) Doctor.Refresh();
         OperationDock.Refresh();
+        if (IsOperationsActive || OperationDock.IsPresenting) LoadActivityGames();
+        Workspace.Basket.SetInstallBusy(OperationDock.Items.Any(item =>
+            item.IsLive && item.Kind is "content.apply" or "target.create"));
         _promptDialog?.Update(_shell.PromptQueue.Current);
         HasPromptDialog = _promptDialog?.IsOpen ?? false;
         if (_consentDialog is not null)
             _consentDialog.Refresh();
-        OnAllPropertiesChanged();
-    }
-
-    private void SyncSessionSubscriptions(IReadOnlyList<OperationSession> sessions)
-    {
-        var alive = new HashSet<string>(sessions.Select(session => session.OperationId), StringComparer.Ordinal);
-        foreach (var pair in _observedSessions.ToArray())
-        {
-            if (alive.Contains(pair.Key))
-                continue;
-            pair.Value.Changed -= OnCoreChanged;
-            _observedSessions.Remove(pair.Key);
-        }
-        foreach (var session in sessions)
-        {
-            if (_observedSessions.ContainsKey(session.OperationId))
-                continue;
-            _observedSessions[session.OperationId] = session;
-            session.Changed += OnCoreChanged;
-        }
+        if (!Equals(previousRoute, route) || (changes & Pending.Library) != 0)
+            OnPropertyChanged(nameof(ParentShelf));
+        if (!Equals(previousRoute, route) || !ReferenceEquals(oldScreens, SurfaceScreens)
+            || wasUnavailable != IsDaemonUnavailable || (IsGameActive && (changes & Pending.Workspace) != 0))
+            LayoutChanged?.Invoke();
     }
 
     private void OnConsentDialogClosed(ConsentDialogViewModel dialog)
@@ -1851,6 +2904,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
         OnPropertyChanged(nameof(ConsentDialog));
         OnPropertyChanged(nameof(HasConsentDialog));
         dialog.Dispose();
+        ReconcileDeferredNativeSurface();
         ScheduleRefresh();
     }
 
@@ -1998,38 +3052,46 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable, ILibra
     {
         _selectedTheme = ThemeService.Normalize(preferences.ThemeId);
         OnPropertyChanged(nameof(SelectedTheme));
+        _preferences = preferences with { Layout = _layout };
+        if (_detailedReview != preferences.DetailedReview)
+        {
+            _detailedReview = preferences.DetailedReview;
+            OnPropertyChanged(nameof(DetailedReview));
+            ConsentDialog?.SetDetailedReview(_detailedReview);
+        }
         WindowWidth = preferences.WindowWidth;
         WindowHeight = preferences.WindowHeight;
         WindowStateToken = preferences.WindowState;
-        IsOperationDockOpen = preferences.OperationDockOpen;
     }
 
-    private void OnCoreChanged() => ScheduleRefresh();
+    private void OnOverviewChanged() => QueueRefresh(Pending.Overview);
+    private void OnWorkspaceChanged() => QueueRefresh(Pending.Workspace);
+    private void OnLibraryChanged() => QueueRefresh(Pending.Library);
+    private void OnModulesChanged() => QueueRefresh(Pending.Modules);
+    private void OnOperationsChanged() => QueueRefresh(Pending.Operations);
+    private void OnSettingsChanged() => QueueRefresh(Pending.Settings);
+    private void OnDoctorChanged() => QueueRefresh(Pending.Doctor);
+    private void OnCoreChanged() => QueueRefresh(Pending.Shell);
 
-    private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e) => ScheduleRefresh();
+    private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // Navigation, session and library already have dedicated subscriptions.
+        if (e.PropertyName is nameof(ShellViewModel.ErrorBanner) or null or "")
+            OnCoreChanged();
+    }
 
     private void OnSessionStateChanged(DaemonConnectionState state)
     {
         if (state is DaemonConnectionState.Ready or DaemonConnectionState.Draining)
             Interlocked.Increment(ref _connectionTransitionSequence);
-        ScheduleRefresh();
+        OnCoreChanged();
     }
 
-    private void OnBoardSessionChanged(OperationSession session) => ScheduleRefresh();
+    private void OnStateStatusChanged(StateWatchStatus status) => OnCoreChanged();
 
-    private void OnBoardPromptAvailable(OperationSession session, PendingPrompt prompt) => ScheduleRefresh();
+    private void OnStateFaulted(ApiError error) => OnCoreChanged();
 
-    private void OnBoardPromptResolved(string operationId, string promptId) => ScheduleRefresh();
+    private void OnResyncAcknowledged(AcknowledgeResyncReply reply) => OnCoreChanged();
 
-    private void OnBoardTerminal(OperationSession session) => ScheduleRefresh();
-
-    private void OnBoardFaulted(OperationSession session) => ScheduleRefresh();
-
-    private void OnStateStatusChanged(StateWatchStatus status) => ScheduleRefresh();
-
-    private void OnStateFaulted(ApiError error) => ScheduleRefresh();
-
-    private void OnResyncAcknowledged(AcknowledgeResyncReply reply) => ScheduleRefresh();
-
-    private void OnResyncAcknowledgementFailed(ApiError error) => ScheduleRefresh();
+    private void OnResyncAcknowledgementFailed(ApiError error) => OnCoreChanged();
 }

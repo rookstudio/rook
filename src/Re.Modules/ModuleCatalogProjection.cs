@@ -38,6 +38,8 @@ internal static class ModuleCatalogProjection
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(modules);
+        // A lazy CLI composition knows its dependency closure, not the installed inventory.
+        if (modules.IsCommandSubset) return null;
         try
         {
             return ModuleCatalogStore.ForPaths(paths).PublishIfChanged(Descriptors(modules));

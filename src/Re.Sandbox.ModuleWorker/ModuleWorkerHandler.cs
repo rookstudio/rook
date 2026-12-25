@@ -67,11 +67,12 @@ internal static class ModuleWorkerHandler
                 return ErrorReply("bootstrap.failed", "Bootstrap document must be a JSON object.");
             }
 
+            var hostTransport = new ChannelGuestHostTransport(client);
             try
             {
                 runtime = await GuestModuleRuntime.StartAsync(
                         bootstrapElement.GetRawText(),
-                        new ChannelGuestHostTransport(client),
+                        hostTransport,
                         ct)
                     .ConfigureAwait(false);
             }
@@ -108,7 +109,7 @@ internal static class ModuleWorkerHandler
             switch (kindElement.GetString())
             {
                 case "register":
-                    return await RegisterAsync(runtime, ct).ConfigureAwait(false);
+                    return await RegisterAsync(runtime, hostTransport, ct).ConfigureAwait(false);
                 case "command":
                     if (!specElement.TryGetProperty("request", out var commandRequest)
                         || commandRequest.ValueKind != JsonValueKind.Object)
@@ -283,6 +284,7 @@ internal static class ModuleWorkerHandler
 
     private static async ValueTask<string> RegisterAsync(
         GuestModuleRuntime runtime,
+        IGuestHostTransport transport,
         CancellationToken ct)
     {
         try
@@ -302,6 +304,12 @@ internal static class ModuleWorkerHandler
             }
 
             var gameIds = new List<string>();
+            // These points are not resolvable until the host admits this registration
+            // and composes its providers. Inspect their games on the first status read.
+            var deferredOwners = snapshot.GetProperty("plugins").EnumerateArray()
+                .Where(plugin => plugin.TryGetProperty("contractPoints", out var points) && points.GetArrayLength() > 0)
+                .Select(plugin => plugin.GetProperty("id").GetString())
+                .ToHashSet(StringComparer.Ordinal);
             foreach (var game in gamesElement.EnumerateArray())
             {
                 if (game.ValueKind != JsonValueKind.Object
@@ -314,6 +322,8 @@ internal static class ModuleWorkerHandler
                         "Registration snapshot contains an invalid game entry.");
                 }
 
+                if (game.TryGetProperty("ownerPluginId", out var owner) && deferredOwners.Contains(owner.GetString()))
+                    continue;
                 gameIds.Add(gameId);
             }
 
@@ -328,20 +338,32 @@ internal static class ModuleWorkerHandler
             var value = JsonSerializer.SerializeToElement(
                 new { registration = snapshot, statuses },
                 JsonOptions);
-            try
+            if (GuestRegistrationTransport.TryEncodeInline(
+                    value,
+                    out var inlineReply,
+                    out var bytes))
             {
-                return GuestHostReplyCodec.Serialize(new GuestHostCallReply(true, value));
+                return inlineReply;
             }
-            catch (ArgumentException)
+            if (bytes is null)
             {
                 return ErrorReply(
                     "result.too-large",
                     "Registration result exceeds the bounded reply size.");
             }
+
+            var staged = await GuestRegistrationTransport.StageAsync(transport, bytes, ct)
+                .ConfigureAwait(false);
+            var marker = JsonSerializer.SerializeToElement(staged, JsonOptions);
+            return GuestHostReplyCodec.Serialize(new GuestHostCallReply(true, marker));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
+        }
+        catch (GuestHostCallException exception)
+        {
+            return ErrorReply(exception.ErrorCode, exception.ErrorMessage);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

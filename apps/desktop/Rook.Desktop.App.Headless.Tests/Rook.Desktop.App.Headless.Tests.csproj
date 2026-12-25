@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\..\src\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />
     <ProjectReference Include="..\..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\modules\Re.Module.Sharing\Desktop\Re.Module.Sharing.Desktop.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Headless" />

@@ -1,6 +1,6 @@
-# Install and first launch on Linux
-
 Status: current · Owner: rook · Read next: [runbook.md](runbook.md)
+
+# Install and first launch on Linux
 
 > **No supported public release exists yet.** Build from source per [`../CONTRIBUTING.md`](../CONTRIBUTING.md)
 > and [`../README.md`](../README.md#build-from-source). Only the source contract-5 line is supported.
@@ -14,7 +14,7 @@ assets `native/rook-sandbox`, `sandbox/worker/Re.Sandbox.Worker`,
 The sandbox host sets `DOTNET_ROOT` to `<release-root>/sandbox`; workers are framework-dependent
 apphosts sharing that staged runtime. Games, `accounts` and other registry modules are separate
 packages; no system .NET runtime is required. The CLI is primary; the in-tree Avalonia client
-under `apps/desktop/` runs from source but is not packaged. Linux x86-64 is the supported gated
+under `apps/desktop/` is separate from the CLI tarball. Linux x86-64 is the supported gated
 target. Windows has native builds, CI, per-user CLI installer and loopback daemon endpoint
 (unsigned until release signing); macOS has an Apple-silicon CLI build and daemon smoke but no
 signed bundle or live game check.
@@ -36,6 +36,43 @@ rl module install ../rook-games/games/drg/artifacts/modules/drg-0.1.0-pre.tar.gz
 `--with-modules` reads `artifacts/modules/*.tar.gz` from sibling `rook-games`/`rook-modules`, picks
 newest per id, skips bundled ids and installs the rest (`--replace`). Completion for the current
 shell refreshes by default; `--completion none` skips.
+
+## Rook Nightly
+
+On Linux x86-64, run `./scripts/install-nightly.py` from the launcher checkout to build and install,
+or repeat it to update. With Python 3.12+ and `flock`, you can also install a trusted local build:
+
+```bash
+./scripts/install-nightly.py --archive artifacts/rook-nightly-linux-x64.tar.gz
+```
+
+Keep its adjacent `.sha256`. The checksum detects corruption, not the identity of the builder.
+This local build is not a signed release. Open **Rook Nightly** in the application menu or run
+`rook-nightly`. The desktop starts its own daemon on demand. `rl` and `rl-complete` in `~/.local/bin`
+now use Nightly too. Standard CLI links are replaced, but the original install and data stay intact.
+The first launch includes only the base modules. For an independent Nightly catalog, pass
+`--catalog /path/to/feed` with a trusted build. The folder supplies that build’s signed catalog
+and public trust keys. Updates keep this catalog unless you supply a new one. Do not import keys
+from an untrusted download. **Manage modules → Catalog** downloads packages on demand;
+**Library → Add games** also works with a local executable without a catalog.
+Some modules need permission to access files or services. Choose **Not now** to leave one
+inactive, then **Enable** in **Manage modules → Installed** when ready. Permission applies to
+that package and profile, not to future versions.
+
+Select an installed module to disable it without deleting files or to remove it. **Used by**
+links to modules that must be disabled first, or removed first for an uninstall. Built-in
+modules stay with Rook. **Other versions** lists compatible releases from the signed catalog.
+**Roll back** restores a retained package, not game data. Official add-ons can only use builds
+approved by the current inventory.
+
+The private profile at `${XDG_DATA_HOME:-$HOME/.local/share}/rook-nightly/profile` is separate
+from both `rook-dev` and the regular CLI. `--profile PATH` also isolates desktop preferences.
+External game folders and Steam installations are **not** copies: back up saves before modding.
+
+Close Nightly and finish active operations before switching. The installer asks the Nightly
+daemon to stop without cancelling work. `./scripts/install-nightly.py --rollback` switches both
+binaries back after an update, not the profile or its database schema. Use the Nightly installer
+for this pair, not the stable `rl update` commands below.
 
 ## Windows package
 
@@ -68,7 +105,7 @@ private key in the protected release environment, never in the repo/artifacts. D
 Windows workflow runs native tests + AOT completion frontend. Windows daemon publishes
 `%LOCALAPPDATA%\rook\run\daemon.endpoint` (port + per-run token); `ROOK_RL_DAEMON_SOCKET` overrides
 the record path on both platforms. Unix CLI root:
-`${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli`; future desktop uses separate `rook/app`.
+`${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` for the standard CLI installation.
 
 ## Requirements
 
@@ -161,7 +198,7 @@ closed before swap. `updates.manifest` or `RL_UPDATE_MANIFEST` selects a local/o
 
 `apps/desktop/Rook.Desktop.App` over `apps/desktop/Rook.Desktop.Core`; run from source after
 `rl daemon start`: `dotnet run --project apps/desktop/Rook.Desktop.App -c Release` (accepts
-`--profile PATH`/`--root PATH`). Not packaged; signed desktop bundle and `rl update desktop` are
+`--profile PATH`/`--root PATH`). For [local Nightly](#rook-nightly) use the menu instead. Signed desktop bundles and `rl update desktop` distribution are
 future work. The typed daemon protocol/`Re.Daemon.Client` is the transport; clients authenticate
 with the per-run token. Unix endpoint `$XDG_RUNTIME_DIR/rook/daemon.sock` + `daemon.token` (or
 `$XDG_DATA_HOME/rook/run`), `ROOK_RL_DAEMON_SOCKET` overrides; token is `0600` in a `0700` dir,
@@ -173,16 +210,16 @@ regenerated each start.
 rl module registry list
 rl module registry install minecraft
 rl status
-rl account login-capability minecraft:java-session
+rl account login-capability minecraft:client-download
 rl minecraft play                # or: rl minecraft play --demo
 ```
 
 `rl status` shows a reason/next action per game; `rl module list --details` shows manifests/paths.
-Game files download only for a Microsoft account owning Minecraft: Java Edition; the guided run
+Install a [compatible account provider](accounts.md) or use the official demo. The guided run
 never creates an offline account and asks for missing version/loader, shows hosts/size and asks
 before launch. `--yes` takes recommended release/vanilla and consents to sources + launch; split
 with `--allow-sources all` and `--allow-launch`. Explicit path: `rl account login-capability
-minecraft:java-session`, `rl account use NAME --for minecraft`, `rl minecraft instance create Main
+minecraft:client-download`, `rl account use NAME --for minecraft`, `rl minecraft instance create Main
 --game-version 1.21.1`, `rl minecraft instance install main --allow-sources all`,
 `rl minecraft instance launch main --allow-launch`.
 

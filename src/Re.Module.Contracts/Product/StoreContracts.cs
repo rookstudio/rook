@@ -93,6 +93,10 @@ public interface IStoreIntegration
     /// <summary>The discovered store root, or null when the store is absent.</summary>
     string? Root { get; }
 
+    /// <summary>Content directories a dependent guest can request under a read-only
+    /// library grant. Primary library first; exclude client settings and credentials.</summary>
+    IReadOnlyList<string> LibraryContentRoots => [];
+
     /// <summary>Discovers the requested app ids in one provider-level read. A missing manifest is
     /// simply absent from the result; ids the provider does not recognize are ignored. The provider
     /// owns its short-lived cache so a status batch does not scan once per pack.</summary>

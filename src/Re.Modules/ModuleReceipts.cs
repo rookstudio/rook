@@ -71,9 +71,10 @@ internal static class ModuleReceiptStore
         Path.Combine(DirectoryFor(root), id + ".json");
 
     /// <summary>Reads one receipt, or null when the module has none.</summary>
-    public static ModuleReceipt? Read(string root, string id)
+    public static ModuleReceipt? Read(string root, string id) => ReadPath(PathFor(root, id));
+
+    internal static ModuleReceipt? ReadPath(string path)
     {
-        var path = PathFor(root, id);
         if (!File.Exists(path))
             return null;
         return JsonSerializer.Deserialize<ModuleReceipt>(RegularFile.ReadAllText(path), Json)

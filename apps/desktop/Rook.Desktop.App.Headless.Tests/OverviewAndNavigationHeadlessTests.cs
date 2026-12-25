@@ -1,4 +1,6 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using FluentAssertions;
 using Re.Product.Api;
 using Rook.Desktop.App.Headless.Tests.Support;
@@ -49,6 +51,26 @@ public sealed class OverviewAndNavigationHeadlessTests
         host.ViewModel.Workspace.ContentProfiles[0].InstanceId.Should().Be("default");
         host.ViewModel.Workspace.Checkpoints.Should().ContainSingle(item => item.Id == "ckpt-1");
         host.ViewModel.Workspace.CanLaunch.Should().BeTrue();
+    }
+
+    [AvaloniaFact]
+    public async Task Game_action_keeps_keyboard_focus_when_an_unrelated_error_arrives()
+    {
+        var api = new ScriptedApplicationApi();
+        UiTestHost.ConfigureWorkspace(api, "eco:test");
+        await using var host = await UiTestHost.CreateAsync(api);
+        host.ViewModel.NavigateOverviewCommand.Execute(null);
+        await host.AwaitProjectedAsync(host.Shell.LastOverviewActivation, () => host.ViewModel.Overview.HasLoaded);
+        var open = host.Window!.GetVisualDescendants().OfType<Button>()
+            .Single(button => button.Command == host.ViewModel.Overview.Games.Single().OpenCommand);
+        open.Focus().Should().BeTrue();
+
+        host.Shell.ShowError(new ApiError("test.unavailable", "Unavailable"));
+        await host.PumpUntilAsync(() => host.ViewModel.HasErrorBanner);
+        open.IsFocused.Should().BeTrue();
+        host.ViewModel.DismissErrorCommand.Execute(null);
+        await host.PumpAsync();
+        open.IsFocused.Should().BeTrue();
     }
 
     [AvaloniaFact]

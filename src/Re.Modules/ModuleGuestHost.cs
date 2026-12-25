@@ -371,7 +371,8 @@ internal interface IModuleGuestHost
         string snapshotDirectory,
         string snapshotAssemblyPath,
         ModuleTrustCheck trust,
-        string generationId);
+        string generationId,
+        IReadOnlyList<Re.Product.IStoreIntegration> stores);
 }
 
 /// <summary>Marker for a host-owned dynamic command source backed by a sandboxed guest module.

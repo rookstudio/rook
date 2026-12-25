@@ -1,0 +1,102 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels" xmlns:ui="using:Respect.Avalonia.UI" xmlns:views="using:Rook.Desktop.App.Views"
+             x:Class="Rook.Desktop.App.Views.InstanceShelf" x:DataType="vm:GameWorkspaceScreenViewModel" x:CompileBindings="True">
+  <UserControl.Styles>
+    <Style Selector="Button.tile">
+      <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="13" /><Setter Property="Padding" Value="10,8" /><Setter Property="Margin" Value="5" />
+      <Setter Property="BorderThickness" Value="1.5" /><Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+    </Style>
+    <Style Selector="Button.tile:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" /></Style>
+    <Style Selector="Button.tile.selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource RespectAccentTintBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <Grid x:Name="Toolbar" DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,14">
+      <TextBox x:Name="Find" Classes="search" TextChanged="Filter" KeyDown="FindKey" />
+      <Button x:Name="GroupOptions" Grid.Column="1" Classes="quiet icon" Click="GroupBy" ToolTip.Tip="Group by"><ui:Glyph Kind="Layers" /></Button>
+      <Button Grid.Column="2" Click="Create" x:Name="Add" Classes="primary" IsEnabled="{Binding !Basket.InstallBusy}">
+        <StackPanel Orientation="Horizontal" Spacing="7"><ui:Glyph Kind="Plus" Width="16" Height="16" /><TextBlock Text="{Binding CreateLabel}" FontWeight="SemiBold" /></StackPanel>
+      </Button>
+    </Grid>
+    <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="10">
+        <Border x:Name="Welcome" Classes="sheet" Padding="28" IsVisible="False">
+          <StackPanel Spacing="12">
+            <views:InstanceEmblem Emblem="{Binding Emblem}" Width="68" Height="68" HorizontalAlignment="Left" Margin="-7,-6,0,0" />
+            <TextBlock Text="{Binding WelcomeTitle}" FontSize="24" FontWeight="Bold" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" MaxWidth="460" HorizontalAlignment="Left" TextWrapping="Wrap" LineHeight="21"
+                       Text="{Binding WelcomeDetail}" />
+            <WrapPanel ItemSpacing="10" LineSpacing="8" Margin="0,8,0,0">
+            <Button Classes="primary" Click="Create" x:Name="FirstInstance" Padding="17,11" IsEnabled="{Binding !Basket.InstallBusy}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ui:Glyph Kind="Plus" Width="17" Height="17" />
+                <TextBlock Text="{Binding CreateLabel}" FontWeight="SemiBold" />
+              </StackPanel>
+            </Button>
+            </WrapPanel>
+            <TextBlock Text="{Binding ImportHint}" IsVisible="{Binding CanImport}" Classes="detail" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <ItemsControl x:Name="Groups">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="views:InstanceSection">
+              <StackPanel Margin="0,0,0,16" Spacing="6">
+                <Button Classes="quiet" Click="Collapse" Padding="2,5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                  <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="8">
+                    <Panel Width="13" Height="13" VerticalAlignment="Center"><ui:Glyph Kind="ChevronRight" Width="13" Height="13" IsVisible="{Binding !Expanded}" /><ui:Glyph Kind="ChevronDown" Width="13" Height="13" IsVisible="{Binding Expanded}" /></Panel>
+                    <TextBlock Grid.Column="1" Text="{Binding Title}" MaxWidth="240" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="2" Text="{Binding Items.Count}" Classes="muted" FontSize="13" VerticalAlignment="Center" />
+                    <Border Grid.Column="3" Height="1" Margin="6,0,0,0" Background="{DynamicResource RespectBorderBrush}" />
+                  </Grid>
+                </Button>
+                <ItemsControl ItemsSource="{Binding Items}" Classes.compact="{Binding Compact}" Margin="-5,0" IsVisible="{Binding Expanded}">
+                  <ItemsControl.Styles>
+                    <Style Selector="ItemsControl">
+                      <Setter Property="ItemsPanel"><ItemsPanelTemplate><views:ShelfPanel MinimumTileWidth="136" /></ItemsPanelTemplate></Setter>
+                      <Setter Property="ItemTemplate">
+                        <DataTemplate x:DataType="vm:WorkspaceTargetViewModel">
+                          <Button Classes="tile" Classes.selected="{Binding IsSelected}" Click="Pick" DoubleTapped="Play" ContextRequested="Context" ToolTip.Tip="{Binding Tooltip}" AutomationProperties.Name="{Binding Name}">
+                            <Grid RowDefinitions="*,Auto,Auto" RowSpacing="2">
+                              <views:InstanceEmblem Width="54" Height="54" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                              <ui:Glyph Kind="StarFilled" Width="13" Height="13" IsVisible="{Binding Active}" HorizontalAlignment="Left" VerticalAlignment="Top" Foreground="{DynamicResource RespectMutedTextBrush}" />
+                              <ui:Glyph Kind="Check" Width="16" Height="16" IsVisible="{Binding IsSelected}" HorizontalAlignment="Right" VerticalAlignment="Top" Foreground="{DynamicResource RespectAccentBrush}" />
+                              <TextBlock Grid.Row="1" Text="{Binding Name}" TextAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Grid.Row="2" Text="{Binding Subtitle}" TextAlignment="Center" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,0,0,3" />
+                            </Grid>
+                          </Button>
+                        </DataTemplate>
+                      </Setter>
+                    </Style>
+                    <Style Selector="ItemsControl.compact">
+                      <Setter Property="ItemsPanel"><ItemsPanelTemplate><views:ShelfPanel MinimumTileWidth="290" TileHeight="86" /></ItemsPanelTemplate></Setter>
+                      <Setter Property="ItemTemplate">
+                        <DataTemplate x:DataType="vm:WorkspaceTargetViewModel">
+                          <Button Classes="tile" Classes.selected="{Binding IsSelected}" Click="Pick" DoubleTapped="Play" ContextRequested="Context" ToolTip.Tip="{Binding Tooltip}" AutomationProperties.Name="{Binding Name}">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="4,0" VerticalAlignment="Center">
+                              <views:InstanceEmblem Width="42" Height="42" />
+                              <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Subtitle}" Classes="muted" FontSize="12" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
+                              <ui:Glyph Grid.Column="2" Kind="StarFilled" IsVisible="{Binding Active}" Width="15" Height="15" VerticalAlignment="Center" Foreground="{DynamicResource RespectAccentBrush}" />
+                            </Grid>
+                          </Button>
+                        </DataTemplate>
+                      </Setter>
+                    </Style>
+                  </ItemsControl.Styles>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock x:Name="Empty" Classes="muted" Margin="0,26" TextAlignment="Center" TextWrapping="Wrap" />
+        <Button Content="Load more" Command="{Binding LoadMoreTargetsCommand}" IsVisible="{Binding TargetsHasMore}" />
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

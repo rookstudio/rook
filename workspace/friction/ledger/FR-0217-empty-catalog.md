@@ -1,0 +1,11 @@
+# FR-0217: A clean profile had no path from Play to store games
+- **Status:** fixed · **Severity:** p2 · **Area:** launcher/desktop · **Found:** 2026-12-24 · **Fixed:** 2026-12-24
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.App.Headless.Tests/LibraryDiscoverHeadlessTests.cs
+- **Guard:** test: rook/apps/desktop/Rook.Desktop.App.Headless.Tests/ModulesManagerHeadlessTests.cs
+- **Guard:** test: rook/tests/Re.Cli.Tests/SandboxGrantConsentTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Library.Tests/LibrarySurfaceProviderTests.cs
+- **Source:** `rook/apps/desktop/Rook.Desktop.Core/Library/LibraryViewModel.cs`
+- **Symptom:** With no games the shelf offered only a library tile. Store providers were absent even in a valid signed catalog.
+- **Cause:** Discovery discarded non-game offers. The module manager exposed no install action, and a guest could be downloaded but not activated because the daemon had no interactive prompt.
+- **Resolution:** Retain store offers separately, open Add games from the empty shelf and use the same signed install path from both catalogs. Route guest access requests through the initiating operation, limited to its selected packages.
+- **Prevention:** Exercise controller acceptance with only a store available, store installation, update search, explicit refusal and approval bound to the reviewed snapshot. Read the catalog immediately after adding a local game: provider contents can change within the list cache lifetime.

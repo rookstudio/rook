@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:Respect.Avalonia.UI"
              xmlns:vm="using:Rook.Desktop.App.ViewModels"
              xmlns:views="using:Rook.Desktop.App.Views"
              x:Class="Rook.Desktop.App.Views.SettingsView"
@@ -7,11 +8,26 @@
              x:CompileBindings="True">
   <ScrollViewer>
     <StackPanel Spacing="10">
-      <DockPanel>
-        <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
+      <ui:PageHeader>
         <TextBlock Text="Settings" Classes="page-title" />
-      </DockPanel>
-      <TextBlock Text="Effective settings and local identity are read-only." Classes="muted" />
+        <Button Content="Refresh" Command="{Binding RefreshCommand}" />
+      </ui:PageHeader>
+      <Border Classes="sheet" Padding="20,16">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="22">
+          <StackPanel Spacing="5" VerticalAlignment="Center">
+            <TextBlock Text="Action confirmations" FontWeight="SemiBold" FontSize="16" />
+            <TextBlock Text="Standard runs everyday actions straight away. Detailed shows permissions and technical details before making changes."
+                       Classes="muted" TextWrapping="Wrap" LineHeight="20" MaxWidth="580" HorizontalAlignment="Left" />
+          </StackPanel>
+          <Border Grid.Column="1" CornerRadius="11" Background="{DynamicResource RespectHoverBrush}" Padding="4" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="3">
+              <Button Click="Standard" Content="Standard" Classes.primary="{Binding !$parent[Window].((vm:ShellWindowViewModel)DataContext).DetailedReview}" />
+              <Button Click="Detailed" Content="Detailed" Classes.primary="{Binding $parent[Window].((vm:ShellWindowViewModel)DataContext).DetailedReview}" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+      <TextBlock Text="Current configuration" Classes="section" Margin="0,14,0,2" />
       <Border Classes="subtle" IsVisible="{Binding HasError}">
         <views:ErrorDetailView DataContext="{Binding Error}" />
       </Border>

@@ -156,9 +156,24 @@ public partial class LibraryView : UserControl, IDesktopPlacements
     /// <summary>Toggles pin membership for a game and reports the change with undo.</summary>
     public void ChangePin(LibraryRowViewModel game)
     {
-        Model.TogglePin(game.Key);
+        ArgumentNullException.ThrowIfNull(game);
+        var undo = Model.ChangePin(game.Key);
+        if (undo is null)
+            return;
         var action = game.IsPinned ? "pinned to sidebar" : "unpinned";
-        MembershipChanged?.Invoke($"{game.DisplayName} {action}", () => Model.TogglePin(game.Key));
+        MembershipChanged?.Invoke($"{game.DisplayName} {action}", undo);
+    }
+
+    /// <summary>Pins a game, or moves an existing pin, before a visible pinned game; null appends.</summary>
+    public void PlacePin(LibraryRowViewModel game, string? beforeKey)
+    {
+        ArgumentNullException.ThrowIfNull(game);
+        var wasPinned = game.IsPinned;
+        var undo = Model.PlacePin(game.Key, beforeKey);
+        if (undo is null)
+            return;
+        var action = wasPinned ? "moved in Pinned" : "pinned to sidebar";
+        MembershipChanged?.Invoke($"{game.DisplayName} {action}", undo);
     }
 
     /// <summary>Toggles collection membership for a game and reports the change with undo.</summary>

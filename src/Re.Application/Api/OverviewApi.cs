@@ -165,12 +165,26 @@ public sealed partial class ApplicationApi
             health);
     }
 
-    private static GameCard ProjectCard(
+    private GameCard ProjectCard(
         GameStatusProjectionResult result,
         bool includeStats,
         StateSnapshot snapshot)
     {
         var status = result.Status;
+        var facts = status.Facts;
+        if (status.Capabilities.UsesAccounts && facts.TryGetValue("account.session", out var session)
+            && _deps.AccountProviders is { } providers)
+        {
+            var matches = new Dictionary<string, string>(facts, StringComparer.Ordinal);
+            var downloads = facts.GetValueOrDefault("account.download")?.Split(',') ?? [];
+            foreach (var provider in providers.List())
+            {
+                if (!provider.Capabilities.Contains(session, StringComparer.Ordinal)) continue;
+                matches["account.provider." + provider.Id] = downloads.Any(provider.Capabilities.Contains)
+                    ? "download" : "play";
+            }
+            facts = matches;
+        }
         var unavailable = result.InspectionError is { } error
             ? new ApiDiagnostic(
                 "game.inspection-failed",
@@ -202,7 +216,7 @@ public sealed partial class ApplicationApi
             status.SelectedSubject,
             status.Steps.Select(step => new GameReadinessStep(step.Label, step.Done)).ToArray(),
             status.Instances,
-            status.Facts,
+            facts,
             includeStats ? result.Stats : null,
             status.OwningStore,
             status.Source,

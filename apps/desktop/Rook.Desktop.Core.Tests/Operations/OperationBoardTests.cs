@@ -29,7 +29,9 @@ public sealed class OperationBoardTests
         string title = "Launch",
         string kind = "launch",
         OperationStatus status = OperationStatus.Running,
-        long lastSequence = 0) =>
+        long lastSequence = 0,
+        string? gameId = null,
+        string? targetId = null) =>
         new(
             id,
             title,
@@ -39,7 +41,9 @@ public sealed class OperationBoardTests
             null,
             At,
             null,
-            lastSequence);
+            lastSequence,
+            GameId: gameId,
+            TargetId: targetId);
 
     [Fact]
     public async Task Start_watches_events_without_eager_wait_and_reads_typed_outcome_after_terminal()
@@ -668,5 +672,159 @@ public sealed class OperationBoardTests
         attached.TypedOutcome.Should().BeOfType<OperationOutcome<int>>()
             .Which.Value.Should().Be(77);
         board.LiveCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Start_exposes_game_and_target_from_real_summary()
+    {
+        var feed = new OperationFeed();
+        var api = new ScriptedApplicationApi
+        {
+            WatchOperation = (id, after, ct) => feed.Watch(id, after, ct),
+            GetOperation = (id, _) => Task.FromResult<OperationSummary?>(
+                Summary(id, gameId: "eco:alpha", targetId: "main")),
+        };
+        await using var board = new OperationBoard(api, FastOptions());
+
+        var session = await board.StartAsync(new OperationRequest<int>((_, _) =>
+            Task.FromResult(new OperationHandle<int>(
+                "op-scoped-start",
+                false,
+                _ => throw new InvalidOperationException("lazy"),
+                (after, ct) => feed.Watch("op-scoped-start", after, ct)))));
+
+        session.Title.Should().Be("Launch");
+        session.GameId.Should().Be("eco:alpha");
+        session.TargetId.Should().Be("main");
+    }
+
+    [Fact]
+    public async Task Attach_exposes_summary_identity_for_same_titled_games_and_unscoped_operation()
+    {
+        var feed = new OperationFeed();
+        var api = new ScriptedApplicationApi
+        {
+            WatchOperation = (id, after, ct) => feed.Watch(id, after, ct),
+            GetOperation = (id, _) => Task.FromResult<OperationSummary?>(Summary(id)),
+        };
+        await using var board = new OperationBoard(api, FastOptions());
+        var page = new Page<OperationSummary>(
+            [
+                Summary("op-alpha", gameId: "eco:alpha", targetId: "main"),
+                Summary("op-beta", gameId: "eco:beta", targetId: "friends"),
+                Summary("op-global"),
+                Summary(
+                    "op-alpha-done",
+                    status: OperationStatus.Succeeded,
+                    lastSequence: 3,
+                    gameId: "eco:alpha",
+                    targetId: "main"),
+            ],
+            null,
+            "gen-1",
+            0,
+            "epoch-1");
+
+        var sessions = await board.AttachExistingAsync(page);
+
+        sessions.Select(session => session.Title)
+            .Should().Equal("Launch", "Launch", "Launch", "Launch");
+        sessions[0].GameId.Should().Be("eco:alpha");
+        sessions[0].TargetId.Should().Be("main");
+        sessions[1].GameId.Should().Be("eco:beta");
+        sessions[1].TargetId.Should().Be("friends");
+        sessions[2].GameId.Should().BeNull();
+        sessions[2].TargetId.Should().BeNull();
+        sessions[3].Finished.Should().BeTrue();
+        sessions[3].GameId.Should().Be("eco:alpha");
+        sessions[3].TargetId.Should().Be("main");
+    }
+
+    [Fact]
+    public async Task Attach_existing_adopts_late_summary_metadata_without_erasing_known_identity()
+    {
+        var feed = new OperationFeed();
+        var api = new ScriptedApplicationApi
+        {
+            WatchOperation = (id, after, ct) => feed.Watch(id, after, ct),
+            GetOperation = (id, _) => Task.FromResult<OperationSummary?>(Summary(id)),
+        };
+        await using var board = new OperationBoard(api, FastOptions());
+        var session = await board.AttachExistingAsync(Summary("op-adopt"));
+        session.GameId.Should().BeNull();
+        session.TargetId.Should().BeNull();
+        var changes = 0;
+        session.Changed += () => Interlocked.Increment(ref changes);
+
+        var adopted = await board.AttachExistingAsync(
+            Summary("op-adopt", gameId: "eco:late", targetId: "main"));
+
+        adopted.Should().BeSameAs(session);
+        session.GameId.Should().Be("eco:late");
+        session.TargetId.Should().Be("main");
+        changes.Should().Be(1, "late identity adoption notifies existing session subscribers");
+
+        var reiterate = await board.AttachExistingAsync(Summary("op-adopt"));
+
+        reiterate.Should().BeSameAs(session);
+        session.GameId.Should().Be("eco:late");
+        session.TargetId.Should().Be("main", "a summary without identity metadata must not erase known identity");
+        changes.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Reconnect_adopts_game_and_target_from_refreshed_summary()
+    {
+        var feed = new OperationFeed();
+        var summaryCalls = 0;
+        var watchCalls = 0;
+        var api = new ScriptedApplicationApi
+        {
+            WatchOperation = (id, after, ct) =>
+            {
+                if (Interlocked.Increment(ref watchCalls) == 1)
+                {
+                    return OperationFeed.Failing(
+                        new ApiError(
+                            ApiErrorCodes.OperationResyncRequired,
+                            "history trimmed",
+                            new Dictionary<string, string>
+                            {
+                                ["earliestSequence"] = "1",
+                                ["lastSequence"] = "0",
+                            }),
+                        ct);
+                }
+                return feed.Watch(id, after, ct);
+            },
+            GetOperation = (id, _) =>
+            {
+                var call = Interlocked.Increment(ref summaryCalls);
+                return Task.FromResult<OperationSummary?>(call == 1
+                    ? Summary(id)
+                    : Summary(id, gameId: "eco:reconnect", targetId: "main"));
+            },
+        };
+        await using var board = new OperationBoard(api, FastOptions());
+        var session = await board.StartAsync(new OperationRequest<int>((_, _) =>
+            Task.FromResult(new OperationHandle<int>(
+                "op-reconnect-identity",
+                false,
+                _ => throw new InvalidOperationException("lazy"),
+                (after, ct) => feed.Watch("op-reconnect-identity", after, ct)))));
+        session.GameId.Should().BeNull();
+
+        await AsyncWait.UntilAsync(
+            () => session.GameId == "eco:reconnect" && session.TargetId == "main",
+            because: "a refreshed summary after reconnect should populate existing session identity");
+        session.GameId.Should().Be("eco:reconnect");
+        session.TargetId.Should().Be("main");
+
+        feed.Emit(new OperationFinishedEvent(
+            "op-reconnect-identity", 1, At, OperationStatus.Succeeded, "done", null, null, []));
+        var final = await session.WaitForTerminalAsync().TimeoutAsync();
+        final.Finished.Should().BeTrue();
+        session.GameId.Should().Be("eco:reconnect");
+        session.TargetId.Should().Be("main");
     }
 }

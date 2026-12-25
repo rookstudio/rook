@@ -17,6 +17,23 @@ public partial class MainWindow
     private Point? _pointer;
     private string? _padName;
     private bool _dispatchingPad;
+    private InputModality _lastInput = InputModality.Unspecified;
+
+    private enum InputModality
+    {
+        Unspecified,
+        Pointer,
+        Keyboard,
+        Gamepad,
+    }
+
+    private NavigationMethod AutomaticFocusMethod => _lastInput switch
+    {
+        InputModality.Pointer => NavigationMethod.Pointer,
+        InputModality.Keyboard => NavigationMethod.Tab,
+        InputModality.Gamepad => NavigationMethod.Directional,
+        _ => NavigationMethod.Unspecified,
+    };
 
     private void EnableGamepad()
     {
@@ -36,14 +53,31 @@ public partial class MainWindow
             // Layout and popup changes can resend the stationary pointer.
             var position = e.GetPosition(this);
             if (_pointer is { } previous && Math.Abs(position.X - previous.X) < 5 && Math.Abs(position.Y - previous.Y) < 5) return;
+            _lastInput = InputModality.Pointer;
             if (_pointer.HasValue) _presentationPage?.ShowHints(false);
             _pointer = position;
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerPressedEvent, (_, _) => _presentationPage?.ShowHints(false), RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerWheelChangedEvent, (_, _) => _presentationPage?.ShowHints(false), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, _) =>
+        {
+            _lastInput = InputModality.Pointer;
+            _presentationPage?.ShowHints(false);
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerWheelChangedEvent, (_, _) =>
+        {
+            _lastInput = InputModality.Pointer;
+            _presentationPage?.ShowHints(false);
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, (_, _) =>
         {
-            if (!_dispatchingPad) _presentationPage?.ShowHints(false);
+            if (_dispatchingPad)
+            {
+                _lastInput = InputModality.Gamepad;
+            }
+            else
+            {
+                _lastInput = InputModality.Keyboard;
+                _presentationPage?.ShowHints(false);
+            }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         Opened += (_, _) =>
         {
@@ -60,6 +94,7 @@ public partial class MainWindow
                 }
                 if (key != PadKey.None)
                 {
+                    _lastInput = InputModality.Gamepad;
                     _dispatchingPad = true;
                     try { HandlePad(key); }
                     finally { _dispatchingPad = false; }
@@ -126,20 +161,21 @@ public partial class MainWindow
             FocusNativeSurface();
             return;
         }
-        SurfacePage.Focus(NavigationMethod.Directional);
+        SurfacePage.Focus(AutomaticFocusMethod);
     }
 
     private void FocusNativeSurface()
     {
         if (!NativeSurfacePage.IsVisible) return;
+        var method = AutomaticFocusMethod;
         if (DataContext is ShellWindowViewModel vm && vm.NativeSurfaceView is { } native)
         {
-            if (native.Focus(NavigationMethod.Directional)) return;
+            if (native.Focus(method)) return;
             var target = native.GetVisualDescendants().OfType<InputElement>()
                 .FirstOrDefault(element => element.Focusable && element.IsEffectivelyVisible && element.IsEffectivelyEnabled);
-            if (target is not null && target.Focus(NavigationMethod.Directional)) return;
+            if (target is not null && target.Focus(method)) return;
         }
-        NativeSurfacePage.Focus(NavigationMethod.Directional);
+        NativeSurfacePage.Focus(method);
     }
 
     private void ToggleCouch(object? sender, RoutedEventArgs e) => SwitchCouch();
@@ -187,6 +223,16 @@ public partial class MainWindow
         {
             if (key == PadKey.Back) vm.ConsentDialog?.CloseCommand.Execute(null);
             else NavigateControls(vm.HasConsentDialog ? ConsentPanel : PromptPanel);
+            return;
+        }
+        if (vm.HasSurfaceForm)
+        {
+            if (key == PadKey.Back)
+            {
+                vm.SurfaceForm?.CancelCommand.Execute(null);
+                Dispatcher.UIThread.Post(FocusSurface, DispatcherPriority.Loaded);
+            }
+            else SurfaceFormPage.HandlePad(key);
             return;
         }
         if (vm.IsPlayActive) _presentationPage?.ShowHints(true);

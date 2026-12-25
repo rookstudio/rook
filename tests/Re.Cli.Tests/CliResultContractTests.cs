@@ -465,7 +465,7 @@ public sealed class CliResultContractTests
     [Fact]
     public async Task GameTargetRestoreFailureCarriesTypedErrorAndPayload()
     {
-        var source = new GameTargetSource(null!, new FailingCheckpoints());
+        var source = new Re.Cli.App.GameTargetSource(null!, new FailingCheckpoints());
         var command = new GameTargetRestoreCommand(source);
 
         var result = await command.HandleAsync(

@@ -1,0 +1,131 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:Respect.Avalonia.UI">
+  <!-- Keep Fluent editing, light-dismiss, scrolling and keyboard navigation. The field
+       stays one pixel wide at the edge in every state, including keyboard focus. -->
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="FieldHover" Color="#101C1D25" />
+          <SolidColorBrush x:Key="FieldFocus" Color="#CCFFFFFF" />
+          <SolidColorBrush x:Key="FieldEdge" Color="#351C1D25" />
+          <SolidColorBrush x:Key="FieldActiveEdge" Color="#80656878" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="FieldHover" Color="#19FFFFFF" />
+          <SolidColorBrush x:Key="FieldFocus" Color="#20FFFFFF" />
+          <SolidColorBrush x:Key="FieldEdge" Color="#36FFFFFF" />
+          <SolidColorBrush x:Key="FieldActiveEdge" Color="#80D0D2DD" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+  <Style Selector="TextBox, ComboBox">
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+  <Style Selector="TextBox">
+    <Setter Property="PlaceholderForeground" Value="{DynamicResource RespectMutedTextBrush}" />
+  </Style>
+  <Style Selector="ComboBox">
+    <Setter Property="PlaceholderForeground" Value="{DynamicResource RespectMutedTextBrush}" />
+  </Style>
+  <Style Selector="TextBox:focus, TextBox:pointerover, ComboBox:focus, ComboBox:pointerover, ComboBox:pressed">
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+  </Style>
+  <Style Selector="TextBox:not(:disabled) /template/ TextBlock#PART_Placeholder, ComboBox:not(:disabled) /template/ TextBlock#PlaceholderTextBlock">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement, ComboBox:pointerover /template/ Border#Background">
+    <Setter Property="Background" Value="{DynamicResource FieldHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource FieldEdge}" />
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement, ComboBox:focus-visible /template/ Border#Background,
+                   ComboBox:pressed /template/ Border#Background, ComboBox[IsDropDownOpen=True] /template/ Border#Background">
+    <Setter Property="Background" Value="{DynamicResource FieldFocus}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource FieldActiveEdge}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="TextBox:disabled /template/ Border#PART_BorderElement, ComboBox:disabled /template/ Border#Background">
+    <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+  </Style>
+  <Style Selector="TextBox.search">
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="InnerLeftContent">
+      <Template>
+        <ui:Glyph Margin="11,0,0,0" Width="17" Height="17" Foreground="{DynamicResource RespectMutedTextBrush}" Kind="Search" />
+      </Template>
+    </Setter>
+  </Style>
+  <Style Selector="ComboBox">
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="MaxDropDownHeight" Value="340" />
+  </Style>
+  <Style Selector="ComboBox:not(:disabled) /template/ PathIcon#DropDownGlyph">
+    <Setter Property="Data" Value="M1 1 L6 6 11 1 12 2 6 8 0 2 Z" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+    <Setter Property="Margin" Value="0,0,12,0" />
+  </Style>
+  <Style Selector="ComboBox[IsDropDownOpen=True] /template/ PathIcon#DropDownGlyph">
+    <Setter Property="RenderTransform" Value="rotate(180deg)" />
+  </Style>
+  <Style Selector="ComboBox /template/ Popup#PART_Popup">
+    <Setter Property="VerticalOffset" Value="6" />
+  </Style>
+  <Style Selector="ComboBox[IsDropDownOpen=True] /template/ Border#PopupBorder">
+    <Setter Property="Background" Value="{DynamicResource RespectSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="6" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusXl}" />
+  </Style>
+  <Style Selector="ComboBox[IsDropDownOpen=True] /template/ ItemsPresenter#PART_ItemsPresenter">
+    <Setter Property="Margin" Value="0" />
+  </Style>
+  <Style Selector="ComboBoxItem">
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Option" Padding="{TemplateBinding Padding}" Background="Transparent"
+                BorderThickness="1" CornerRadius="{DynamicResource RespectRadiusMd}">
+          <Grid ColumnDefinitions="*,18" ColumnSpacing="12">
+            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Name="Choice" VerticalAlignment="Center" ClipToBounds="True" />
+            <ui:Glyph Name="Check" Grid.Column="1" Kind="Check" Width="17" Height="17" IsVisible="{TemplateBinding IsSelected}"
+                      Foreground="{DynamicResource RespectAccentBrush}" />
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:selected /template/ ContentPresenter#Choice, ^:pointerover /template/ ContentPresenter#Choice,
+                     ^:pressed /template/ ContentPresenter#Choice">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+    </Style>
+    <Style Selector="^:selected /template/ Border#Option">
+      <Setter Property="Background" Value="{DynamicResource RespectAccentSoftBrush}" />
+    </Style>
+    <Style Selector="^:pointerover /template/ Border#Option, ^:focus-visible /template/ Border#Option">
+      <Setter Property="Background" Value="{DynamicResource RespectPressedBrush}" />
+    </Style>
+    <Style Selector="^:focus-visible /template/ Border#Option">
+      <Setter Property="BorderBrush" Value="{DynamicResource FieldActiveEdge}" />
+    </Style>
+    <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.5" /></Style>
+  </Style>
+</Styles>

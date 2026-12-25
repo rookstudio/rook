@@ -215,14 +215,16 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         string snapshotDirectory,
         string snapshotAssemblyPath,
         ModuleTrustCheck trust,
-        string generationId)
+        string generationId,
+        IReadOnlyList<IStoreIntegration> stores)
     {
         var session = CreateSession(
             manifest,
             snapshotDirectory,
             snapshotAssemblyPath,
             trust,
-            generationId);
+            generationId,
+            stores);
         GuestRegistrationResult registration;
         try
         {
@@ -247,7 +249,8 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         string snapshotDirectory,
         string snapshotAssemblyPath,
         ModuleTrustCheck trust,
-        string generationId)
+        string generationId,
+        IReadOnlyList<IStoreIntegration> stores)
     {
         var moduleDirectory = Path.GetFullPath(snapshotDirectory);
         if (!string.Equals(
@@ -286,6 +289,31 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             declaredSet,
             _configuration);
 
+        // A writable game install cannot also be nested under a read-only library mount.
+        // Project only its manifest data; the exact directory still goes through root consent.
+        var installs = new List<StoreApp>();
+        foreach (var binding in grants.Launchables)
+        {
+            if (binding.GameRoot is not { } name || binding.Store is not { } kind
+                || binding.AppId is not { } id) continue;
+            var key = kind.Replace('-', '_').ToUpperInvariant() + "_ROOT";
+            if (configuration.ContainsKey("RL_" + key) || configuration.ContainsKey("RELIB_" + key))
+                continue;
+            var store = stores.FirstOrDefault(candidate => candidate.Kind == kind);
+            if (store?.FindApp(id) is not { Installed: true, InstallDirectory: { } path } app
+                || app.Kind != kind || app.Id != id
+                || !GuestSandboxRules.TryResolveNoSymlink(path, out var full) || !Directory.Exists(full)
+                || !store.LibraryContentRoots.Any(root => full.StartsWith(
+                    Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+                continue;
+            var setting = "RL_" + name.Replace('-', '_').ToUpperInvariant();
+            if (!declaredSet.Contains(setting) || configuration.TryGetValue(setting, out var existing) && existing != full)
+                continue;
+            configuration[setting] = full;
+            if (!installs.Any(candidate => candidate.Kind == kind && candidate.Id == id))
+                installs.Add(app with { InstallDirectory = full });
+        }
+
         var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal);
         var resolvedAdditionalRoots = new Dictionary<string, IReadOnlyList<string>>(
             StringComparer.Ordinal);
@@ -297,8 +325,35 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                 continue;
             }
             var resolved = ResolveRoot(grant.Name, declaredSet, configuration);
+            if (grant is { Name: "system-jvms", Role: "runtime", Access: "read" }
+                && OperatingSystem.IsLinux() && Directory.Exists("/usr/lib/jvm"))
+                resolved = "/usr/lib/jvm";
+            if (resolved is null && grant.Access == "read" && grant.Role == "library"
+                && grant.Name.EndsWith("-root", StringComparison.Ordinal))
+            {
+                var kind = grant.Name[..^5];
+                var key = kind.Replace('-', '_').ToUpperInvariant() + "_ROOT";
+                var setting = "RL_" + key;
+                if (!installs.Any(app => app.Kind == kind)
+                    && declaredSet.Contains(setting) && !configuration.ContainsKey("RELIB_" + key)
+                    && stores.FirstOrDefault(store => store.Kind == kind)?.LibraryContentRoots is { Count: > 0 } roots)
+                {
+                    // Same exact paths enter the grant fingerprint, worker and game settings.
+                    // Never infer a write grant or expose the client's parent directory.
+                    resolved = roots[0];
+                    configuration[setting] = resolved;
+                    if (roots.Count > 1)
+                        resolvedAdditionalRoots[grant.Name] = roots.Skip(1).ToArray();
+                }
+            }
             if (resolved is null)
                 continue;
+            // A fresh profile can admit a game before the first kernel session creates its
+            // own directories. Never create an external store or a user-supplied game path.
+            if (grant.Access == "write" && grant.Name is "kernel-store" or "kernel-world" or "kernel-stage"
+                && Path.GetDirectoryName(resolved) == _paths.KernelWorkspace
+                && !Directory.Exists(resolved) && GuestSandboxRules.TryResolveNoSymlink(resolved))
+                Directory.CreateDirectory(resolved);
             resolvedRoots[grant.Name] = resolved;
             if (string.Equals(grant.Name, "kernel-store", StringComparison.Ordinal)
                 && _services.Find<KernelWorkspace>() is { } workspace)
@@ -426,6 +481,7 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                 ResolveEndpointFromEnvironment = _paths.ResolveEndpointFromEnvironment,
             },
             Workspace = BuildWorkspaceSnapshot(),
+            StoreInstalls = installs,
             AvailableServices = DescribeAvailableServices(grants),
             Origin = new GuestOriginSnapshot
             {

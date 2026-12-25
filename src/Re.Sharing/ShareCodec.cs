@@ -169,7 +169,8 @@ public static class ShareCodec
         string? localTargetId,
         bool replace,
         IReadOnlyList<string>? include = null,
-        IReadOnlyList<string>? exclude = null)
+        IReadOnlyList<string>? exclude = null,
+        bool preserveLocalAdditions = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(preview);
@@ -179,7 +180,8 @@ public static class ShareCodec
             replace,
             Selection(include),
             Selection(exclude),
-            preview);
+            preview,
+            preserveLocalAdditions);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(identity, Json);
         return "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
@@ -197,7 +199,8 @@ public static class ShareCodec
         bool Replace,
         IReadOnlyList<string> Include,
         IReadOnlyList<string> Exclude,
-        SharePreview Preview);
+        SharePreview Preview,
+        bool PreserveLocalAdditions = false);
 
     /// <summary>Validates a document without serializing it. <paramref name="requireAttachmentData"/>
     /// is false for a persisted record, whose bytes live in the blob store.</summary>

@@ -115,6 +115,21 @@ public sealed class GuestGameCapabilityShapeTests
         GuestCapabilityNames.TargetLifecycle,
     ];
 
+    private static readonly string[] DrgShape =
+    [
+        GuestCapabilityNames.ExternalStore,
+        GuestCapabilityNames.Backup,
+        GuestCapabilityNames.Content,
+        GuestCapabilityNames.ContentApply,
+        GuestCapabilityNames.ContentEdit,
+        GuestCapabilityNames.ContentConflict,
+        GuestCapabilityNames.ContentUpdate,
+        GuestCapabilityNames.ContentDeployment,
+        GuestCapabilityNames.ContentDeploymentIngest,
+        GuestCapabilityNames.TargetSwitch,
+        GuestCapabilityNames.TargetLifecycle,
+    ];
+
     private static readonly string[] DeployableTargetShape =
     [
         GuestCapabilityNames.Diagnostics,
@@ -168,9 +183,6 @@ public sealed class GuestGameCapabilityShapeTests
     [Fact]
     public async Task ProductionShapes_ExposeExactlyTheirDeclaredInterfacesAndMetadata()
     {
-        var dispatcher = new ScriptedGuestDispatcher(_ =>
-            throw new InvalidOperationException("Metadata reads must not dispatch."));
-        var session = CreateSession(dispatcher);
         var shapes = new (string Name, string[] Capabilities, Type ProxyType)[]
         {
             ("status-only", [], typeof(GuestGameStatusProxy)),
@@ -181,6 +193,7 @@ public sealed class GuestGameCapabilityShapeTests
             ("full-content", FullContentShape, typeof(GuestGameStatusProxyDCBSGAIKWPQNLXYZ)),
             ("full-update", FullUpdateShape, typeof(GuestGameStatusProxyUVDCEBSGAIKWPQXYZ)),
             ("deployment", DeploymentShape, typeof(GuestGameStatusProxyEBGAKWPQXY)),
+            ("drg-deployment", DrgShape, typeof(GuestGameStatusProxyEBGAIKWPQXY)),
             ("edit-verify", EditVerifyShape, typeof(GuestGameStatusProxyVDCBGAIKW)),
             ("deployable-target", DeployableTargetShape, typeof(GuestGameStatusProxyDCEBSGAIKWXY)),
             (
@@ -199,6 +212,13 @@ public sealed class GuestGameCapabilityShapeTests
         foreach (var shape in shapes)
         {
             var summary = Summary("eco:" + shape.Name, shape.Capabilities);
+            var snapshot = new GameStatus(summary.Id, summary.DisplayName, true, "Ready", []);
+            var dispatcher = new ScriptedGuestDispatcher(request =>
+            {
+                request.GetProperty("gameId").GetString().Should().Be(summary.Id);
+                return Success(snapshot);
+            }, "status");
+            var session = CreateSession(dispatcher);
             var game = GuestGameStatusProxyFactory.Create(session, summary);
             game.Should().BeOfType(shape.ProxyType);
             game.Id.Should().Be(summary.Id);
@@ -213,11 +233,16 @@ public sealed class GuestGameCapabilityShapeTests
             }
 
             AssertMetadata(game, shape.Capabilities);
+            dispatcher.DispatchCount.Should().Be(0, "metadata reads must not inspect the game");
             var status = await game.InspectAsync();
-            status.Id.Should().Be(summary.Id);
-        }
+            status.Should().BeEquivalentTo(snapshot);
+            (await game.InspectAsync()).Should().BeSameAs(status);
+            dispatcher.DispatchCount.Should().Be(1, "an omitted registration status is fetched once");
 
-        dispatcher.DispatchCount.Should().Be(0);
+            var provided = GuestGameStatusProxyFactory.Create(session, summary, 0, snapshot);
+            (await provided.InspectAsync()).Should().BeSameAs(snapshot);
+            dispatcher.DispatchCount.Should().Be(1, "provider snapshots need no additional dispatch");
+        }
     }
 
     [Fact]
@@ -978,7 +1003,7 @@ public sealed class GuestGameCapabilityShapeTests
     private static string Failure(string code, string message) =>
         GuestHostReplyCodec.Serialize(new GuestHostCallReply(false, null, code, message));
 
-    private sealed class ScriptedGuestDispatcher(Func<JsonElement, string> responder)
+    private sealed class ScriptedGuestDispatcher(Func<JsonElement, string> responder, string expectedKind = "game-capability")
         : ISandboxModuleDispatcher
     {
         public List<JsonElement> Invocations { get; } = [];
@@ -1022,13 +1047,13 @@ public sealed class GuestGameCapabilityShapeTests
             if (!envelope.Ok
                 || envelope.Value is not { } spec
                 || !spec.TryGetProperty("kind", out var kind)
-                || kind.GetString() != "game-capability"
+                || kind.GetString() != expectedKind
                 || !spec.TryGetProperty("request", out var invocation)
                 || invocation.ValueKind != JsonValueKind.Object)
             {
                 return SandboxModuleDispatchResult.Refused(
                     "fake.invalid",
-                    "Expected a game-capability invocation.");
+                    $"Expected a {expectedKind} invocation.");
             }
 
             var requestElement = invocation.Clone();

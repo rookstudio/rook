@@ -1,0 +1,52 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels" xmlns:ui="using:Respect.Avalonia.UI" xmlns:sdk="using:Rook.Desktop.Sdk"
+             xmlns:views="using:Rook.Desktop.App.Views" x:Class="Rook.Desktop.App.Views.GameMasthead" x:DataType="vm:GameWorkspaceScreenViewModel" x:CompileBindings="True">
+  <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,0,0,16">
+    <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center" Margin="0,0,10,0">
+      <sdk:GameArtwork x:Name="Badge" DataContext="{Binding LibraryGame}" Slot="Tile" Width="50" Height="50" CornerRadius="12" DecodeWidth="112" Margin="0,0,14,0" />
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+        <TextBlock Text="{Binding GameTitle}" FontSize="26" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+        <TextBlock Text="{Binding Metadata}" IsVisible="{Binding HasMetadata}" Classes="muted" FontSize="13" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+    </Grid>
+    <StackPanel Orientation="Horizontal" Grid.Column="1" VerticalAlignment="Center" Spacing="2" Margin="0,0,8,0">
+      <Button x:Name="Integrations" Classes="quiet" IsVisible="{Binding HasIntegrations}" Click="ShowIntegrations"
+              ToolTip.Tip="Game support and integrations" Padding="10,7" CornerRadius="10">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <ui:Glyph Kind="Modules" Width="18" Height="18" />
+          <TextBlock x:Name="IntegrationText" Text="{Binding IntegrationLabel}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+      <Button Classes="quiet icon" x:Name="Favorite" IsVisible="{Binding HasLibraryGame}" Click="ToggleFavorite" ToolTip.Tip="Toggle favorite">
+        <Panel>
+          <ui:Glyph Kind="Star" Width="19" Height="19" IsVisible="{Binding !LibraryGame.IsFavorite}" />
+          <ui:Glyph Kind="StarFilled" Width="19" Height="19" Foreground="{DynamicResource RespectAccentBrush}" IsVisible="{Binding LibraryGame.IsFavorite}" />
+        </Panel>
+      </Button>
+      <Button Classes="quiet icon" Click="More" ToolTip.Tip="More actions"><ui:Glyph Kind="More" /></Button>
+    </StackPanel>
+    <Button Grid.Column="2" x:Name="AccountPicker" IsVisible="{Binding HasAccountPicker}" Click="ChooseAccount"
+            Height="44" CornerRadius="11" Margin="0,0,8,0" Padding="12,4" ToolTip.Tip="{Binding AccountLabel}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <PathIcon Width="17" Height="17" Data="M12,1 A5,5 0 1 1 11.99,1 M12,3 A3,3 0 1 0 12.01,3 M2,22 C2,11 22,11 22,22 L20,22 C20,14 4,14 4,22 Z" />
+        <TextBlock x:Name="AccountText" Text="{Binding AccountLabel}" MaxWidth="110" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontWeight="SemiBold" />
+        <ui:Glyph Kind="ChevronDown" Width="14" Height="14" />
+      </StackPanel>
+    </Button>
+    <Button Grid.Column="3" x:Name="BuildPicker" IsVisible="{Binding HasBuildChoice}" MaxWidth="238" Click="ChooseBuild" Height="44" Margin="0,0,8,0" Padding="10,4,14,4" CornerRadius="11" ToolTip.Tip="{Binding PickerLabel}">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+        <views:InstanceEmblem DataContext="{Binding SelectedTarget}" Width="28" Height="28" />
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock Text="{Binding BuildName}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding BuildVersion}" TextTrimming="CharacterEllipsis" FontSize="11" Classes="muted" IsVisible="{Binding HasVersion}" />
+        </StackPanel>
+        <ui:Glyph Grid.Column="2" Kind="ChevronDown" Width="14" Height="14" />
+      </Grid>
+    </Button>
+    <Panel Grid.Column="4" Background="Transparent" ToolTip.Tip="{Binding PlayHint}">
+      <Button Classes="primary" x:Name="PlayGame" Height="44" MinWidth="116" CornerRadius="11" HorizontalContentAlignment="Center" Command="{Binding LaunchCommand}" IsEnabled="{Binding PlayEnabled}">
+        <StackPanel Orientation="Horizontal" Spacing="8"><ui:Glyph Kind="Play" Width="16" Height="16" /><TextBlock Text="{Binding PlayLabel}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" /></StackPanel>
+      </Button>
+    </Panel>
+  </Grid>
+</UserControl>

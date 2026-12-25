@@ -551,6 +551,50 @@ internal sealed class DaemonConnectionSession
                 return;
             }
         }
+        if (call is PlanSurfaceFormCall or SubmitSurfaceFormCall)
+        {
+            if (_helloResponse is null
+                || !DaemonHandshake.OffersFeature(
+                    _helloResponse,
+                    DaemonCapabilities.SurfaceForm,
+                    DaemonHandshake.SurfaceFormApiMinor))
+            {
+                EnqueueErrorFrame(
+                    header.CorrelationId,
+                    new ApiError(
+                        DaemonErrorCodes.CapabilityUnsupported,
+                        "The connection did not negotiate surface form submission.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["capability"] = DaemonCapabilities.SurfaceForm.ToString(),
+                            ["negotiatedApiMinor"] = _helloResponse?.NegotiatedApiMinor
+                                .ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                        }));
+                return;
+            }
+        }
+        if (call is PlanSurfaceExchangeCall or ExchangeSurfaceCall or SubmitSurfaceExchangeCall)
+        {
+            if (_helloResponse is null
+                || !DaemonHandshake.OffersFeature(
+                    _helloResponse,
+                    DaemonCapabilities.SurfaceExchange,
+                    DaemonHandshake.SurfaceExchangeApiMinor))
+            {
+                EnqueueErrorFrame(
+                    header.CorrelationId,
+                    new ApiError(
+                        DaemonErrorCodes.CapabilityUnsupported,
+                        "The connection did not negotiate private surface exchange.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["capability"] = DaemonCapabilities.SurfaceExchange.ToString(),
+                            ["negotiatedApiMinor"] = _helloResponse?.NegotiatedApiMinor
+                                .ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                        }));
+                return;
+            }
+        }
         if (IsSessionShuttingDown)
         {
             EnqueueErrorFrame(

@@ -1,16 +1,21 @@
-# GUI contract
-
 Status: current · Owner: rook · Read next: [game-module.md](game-module.md)
+
+# GUI contract
 
 Seam a GUI builds on. The CLI `--json` envelope is the machine contract; the typed daemon protocol
 and `Re.Daemon.Client` are the supported operation transport. The in-tree Avalonia client under
-`apps/desktop/` uses the typed daemon API through `Rook.Desktop.Core` and is not yet packaged.
-Modules contribute [data-only surfaces](module-surfaces.md) over the daemon, including the shared
-Library/Play catalog. Play, Library and optional native views use public
-[Desktop SDK](desktop-modules-roadmap.md) interfaces. Outside the trusted build, a view requires
-[explicit session approval](adr/0013-desktop-session-trust.md). `ISurfaceInstallApi` plans
-installation and removal separately; review package and destination, then follow the operation
-stream. See [bundled desktop views](adr/0012-bundled-desktop-views.md).
+`apps/desktop/` uses the typed daemon API through `Rook.Desktop.Core`.
+Module contributions cover the shared Library/Play catalog, bounded forms, workspace tabs and
+private exchanges through [data-only surfaces](module-surfaces.md) over the daemon. Play, Library
+and optional native views use public [Desktop SDK](desktop-modules-roadmap.md) interfaces; shared
+controls live in `Respect.Avalonia.UI`. Outside the trusted build, a native view requires
+[explicit session approval](adr/0013-desktop-session-trust.md); data-only forms need no native view,
+only a reviewed plan and per-submission consent. `ISurfaceInstallApi` plans installation and removal
+separately; `ISurfaceFormApi` plans and submits one typed form change; `ISurfaceExchangeApi` runs a
+declared read-only exchange directly or plans and submits an effectful one with bound consent.
+Review package, destination, form or exchange effects, then follow the operation or short-lived
+result. See [bundled desktop views](adr/0012-bundled-desktop-views.md) and
+[module surfaces](module-surfaces.md).
 
 ## Read the same commands as the terminal
 
@@ -196,11 +201,30 @@ Forms with effects require "I authorize these effects for this run" before submi
 remains visible; consent is per submission, not remembered.
 
 - Version/loader are immutable on an existing instance; create a new one to change.
+- A surface form is reviewed through `ISurfaceFormApi`; submit only after a matching `ConsentGrant`
+  bound to the owner, exact form/item, revision, effect set and canonical inputs. The confirmation
+  shows the reviewed change and effects before granting. Raw inputs are never persisted or logged,
+  cancellation and stale revisions submit nothing, and a fresh read/refresh follows invalidation.
+  Native-view session approval is separate and grants no form submission. Form calls require the
+  daemon `SurfaceForm` capability and negotiated API minor; an older connection refuses them before
+  sending.
+- A private surface exchange follows the same split through optional `ISurfaceExchangeApi`. The
+  provider declares each action's effect tokens; read-only actions run directly and return a
+  short-lived sensitive result that is never persisted, recorded in overview/history/logs, or
+  cached as surface state. An effectful action refuses direct execution with `consent.required`:
+  resolve `PlanSurfaceExchangeAsync` (no provider invocation, no input echo), review the exact
+  surface, action, item, revision, input, sorted options and declared effects, then submit the
+  identical request with a matching `ConsentGrant` to `SubmitSurfaceExchangeAsync`. Stale state,
+  changed declarations, unknown actions/effects, oversize input/output and cancellation refuse
+  without writing or starting a process; raw inputs/options are redacted from errors. Desktop views
+  reach this only through `DesktopSurfaceContext.ExchangeAsync`, never by shelling out or invoking a
+  provider; exchange calls require the daemon `SurfaceExchange` capability and its negotiated API
+  minor.
 - `instance plan` is the pre-flight read (`preflight` in declarations); forms require successful preview before consent-bearing submit and show sources, bytes, stages and refusal codes.
 - `--yes` means source + launch consent; a GUI should use explicit `--allow-sources`/`--allow-launch` instead of inferring from clicks.
 - Long installs/repairs/mod applies/Java installs run as daemon operations; `rl attach OP --follow` streams frames on stderr. Launch supervises the game process; a GUI wanting it in its own process tree calls the launch workflow through a host rather than fire-and-forget.
 
 ## Not yet covered
 
-A packaged desktop client and a reusable `Re.Host`-level GUI host library; desktop packaging and
-Windows/macOS support.
+A reusable `Re.Host`-level GUI host library, an independently packaged release of the in-tree
+`Respect.Avalonia.UI` controls, signed desktop distribution and Windows/macOS desktop support.

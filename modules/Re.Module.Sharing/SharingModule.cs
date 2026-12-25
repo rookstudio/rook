@@ -30,13 +30,17 @@ public sealed class SharingModule : ILauncherModule
         ArgumentNullException.ThrowIfNull(builder);
         var services = builder.Services;
         var options = services.Require<ModuleOptions>();
+        var games = services.Require<ShareGameRegistry>();
         var manager = new ShareManager(
-            services.Require<ShareGameRegistry>(),
+            games,
             services.Require<IStore>(),
             services.Require<ProductPaths>().Data,
             services.Find<ShareHttpClient>()?.Client ?? services.Require<HttpClient>(),
             targets: services.Find<IGameTargetRegistry>(),
             checkpoints: services.Find<IGameTargetCheckpoints>());
+        var surfaceRegistry = services.Find<IModuleSurfaceRegistry>();
+        if (surfaceRegistry is not null)
+            surfaceRegistry.Register(new ShareSurfaceProvider(manager, games));
         var console = services.Find<IShareConsole>() ?? new SystemShareConsole();
 
         builder.AddPlugin(ShareProductPlugin.Id, new ShareProductPlugin(

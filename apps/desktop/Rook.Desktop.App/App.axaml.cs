@@ -1,10 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Re.Daemon.Protocol;
 using Rook.Desktop.App.Composition;
 using Rook.Desktop.App.Views;
 using Rook.Desktop.Core.Errors;
@@ -133,8 +133,26 @@ public partial class App : Application
             failed.Show();
             return;
         }
-        var startup = CreateStartupWindow();
         var cts = new CancellationTokenSource();
+        var preferences = composition.LoadWindowPreferencesAsync(cts.Token);
+        var supervised = Environment.GetEnvironmentVariable("ROOK_DEV_WAIT_FOR_HOST") == "1";
+        if (supervised)
+            Environment.SetEnvironmentVariable("ROOK_DEV_WAIT_FOR_HOST", null);
+        // Let Avalonia, the daemon and the first call's JSON metadata initialize
+        // concurrently. Neither task needs a mapped window or a pumping dispatcher.
+        var protocol = Task.Run(() =>
+        {
+            _ = DaemonProtocolJsonContext.Default.DaemonCall;
+            _ = DaemonProtocolJsonContext.Default.DaemonReply;
+        }, cts.Token);
+        var backend = Task.WhenAll(protocol, Task.Run(async () =>
+        {
+            int? expectedPid = supervised ? await ReadHostPidAsync(cts.Token).ConfigureAwait(false) : null;
+            await preferences.ConfigureAwait(false);
+            await composition.InitializeAsync(cts.Token, expectedPid).ConfigureAwait(false);
+            await composition.PrepareFirstFrameAsync(cts.Token).ConfigureAwait(false);
+        }, cts.Token));
+        var window = new MainWindow();
         lock (CompositionGate)
         {
             _composition = composition;
@@ -143,25 +161,24 @@ public partial class App : Application
         }
         desktop.ShutdownRequested += (_, _) => cts.Cancel();
         desktop.Exit += (_, _) => cts.Cancel();
-        desktop.MainWindow = startup;
-        startup.Show();
-        var initialization = InitializeDesktopAsync(desktop, composition, startup, cts);
+        var initialization = InitializeDesktopAsync(desktop, composition, window, preferences, backend, supervised, cts);
         lock (CompositionGate)
             _initialization = initialization;
     }
 
-    private static Window CreateStartupWindow() => new()
+    private static async Task<int> ReadHostPidAsync(CancellationToken ct)
     {
-        Title = "Rook",
-        Width = 420,
-        Height = 180,
-        Content = new TextBlock
+        // Unix console reads may block synchronously. Closing the window must
+        // release shutdown even when the parent hasn't signalled yet.
+        var signal = await Task.Run(() =>
         {
-            Text = "Starting Rook…",
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        },
-    };
+            using var input = new StreamReader(Console.OpenStandardInput());
+            return input.ReadLine();
+        }, ct).WaitAsync(ct).ConfigureAwait(false);
+        return int.TryParse(signal, out var pid) && pid > 0
+            ? pid
+            : throw new InvalidOperationException("The development host stopped during startup.");
+    }
 
     private static Window BuildStartupFailureWindow(PresentedError presented) => new()
     {
@@ -192,36 +209,37 @@ public partial class App : Application
     private static async Task InitializeDesktopAsync(
         IClassicDesktopStyleApplicationLifetime desktop,
         DesktopComposition composition,
-        Window startup,
+        MainWindow window,
+        Task preferences,
+        Task backend,
+        bool supervised,
         CancellationTokenSource cts)
     {
         var ct = cts.Token;
-        var startupReplaced = false;
-        void OnStartupClosed(object? sender, EventArgs args)
-        {
-            if (!startupReplaced)
-                cts.Cancel();
-        }
-        startup.Closed += OnStartupClosed;
+        void OnStartupClosed(object? sender, EventArgs args) => cts.Cancel();
+        window.Closed += OnStartupClosed;
         try
         {
-            await composition.InitializeAsync(ct).ConfigureAwait(false);
+            // Keep one native window and swap the root content in one UI turn.
+            // A second native window can obscure the splash before its first paint.
+            var workspace = window.Content;
+            var startup = new StartupView();
+            if (supervised)
+                startup.SetStatus("Starting services…");
+            window.Content = startup;
+            await preferences.ConfigureAwait(false);
+            await RunOnUiThreadAsync(() =>
+            {
+                desktop.MainWindow = window;
+                window.ShowStartup(composition.Preferences);
+            }, ct).ConfigureAwait(false);
+            await backend.ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             await RunOnUiThreadAsync(
                 () =>
                 {
                     ct.ThrowIfCancellationRequested();
-                    var windowViewModel = composition.CreateShellWindowViewModel();
-                    var window = new MainWindow
-                    {
-                        DataContext = windowViewModel,
-                    };
-                    window.Classes.Add("motion");
-                    windowViewModel.AttachTopLevel(window);
-                    desktop.MainWindow = window;
-                    window.Show();
-                    startupReplaced = true;
-                    startup.Close();
+                    window.OpenWorkspace(composition.CreateShellWindowViewModel(), workspace);
                 },
                 ct).ConfigureAwait(false);
         }
@@ -242,8 +260,8 @@ public partial class App : Application
                         var failed = BuildStartupFailureWindow(ErrorPresenter.Present(exception));
                         desktop.MainWindow = failed;
                         failed.Show();
-                        startupReplaced = true;
-                        startup.Close();
+                        window.Closed -= OnStartupClosed;
+                        window.Close();
                     },
                     ct).ConfigureAwait(false);
             }
@@ -253,7 +271,13 @@ public partial class App : Application
         }
         finally
         {
-            startup.Closed -= OnStartupClosed;
+            // Also join when cancellation interrupted the window handoff first.
+            if (!backend.IsCompleted)
+            {
+                await cts.CancelAsync().ConfigureAwait(false);
+                await backend.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+            window.Closed -= OnStartupClosed;
         }
     }
 

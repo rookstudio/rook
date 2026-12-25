@@ -1,3 +1,4 @@
+using System.Globalization;
 using Re.Product;
 using Re.Product.Api;
 using Re.Vocab.Core;
@@ -30,6 +31,9 @@ public sealed partial class ApplicationApi
     private const int MaximumPackageReleaseTagLength = 128;
     private const int MaximumPackageUpdateFromLength = 128;
     private const int PackageRevisionLength = 128;
+    private const int MaximumFormFields = 32;
+    private const int MaximumFormChoices = 128;
+    private const int MaximumFormRevisionLength = 128;
 
     private readonly record struct SurfaceValidation(string? Code, string? Message)
     {
@@ -660,6 +664,7 @@ public sealed partial class ApplicationApi
 
         var sectionIds = new HashSet<string>(StringComparer.Ordinal);
         var itemIds = new HashSet<string>(StringComparer.Ordinal);
+        var sectionsWithGameItems = new HashSet<string>(StringComparer.Ordinal);
         var totalItems = 0;
         foreach (var section in surface.Sections)
         {
@@ -674,6 +679,7 @@ public sealed partial class ApplicationApi
             totalItems += section.Items.Count;
             if (totalItems > MaximumSurfaceItems)
                 return SurfaceValidation.Invalid("The surface contains too many items.");
+            var hasGameItem = false;
             foreach (var item in section.Items)
             {
                 if (item is null || !IsSafeToken(item.Id))
@@ -686,14 +692,31 @@ public sealed partial class ApplicationApi
                     return SurfaceValidation.Invalid("A surface item subtitle is invalid.");
                 if (item.GameId is not null && !IsCanonicalId(item.GameId))
                     return SurfaceValidation.Invalid("A surface item has an invalid game id.");
+                if (item.TargetId is not null)
+                {
+                    if (item.GameId is null)
+                        return SurfaceValidation.Invalid(
+                            "A surface item target id requires a game id.");
+                    if (!IsDisplayText(item.TargetId, MaximumTokenLength, required: true))
+                        return SurfaceValidation.Invalid("A surface item has an invalid target id.");
+                }
                 if (item.RelatedItemId is not null && !IsSafeToken(item.RelatedItemId))
                     return SurfaceValidation.Invalid("A surface item has an invalid related item id.");
+                if (item.Package is not null && item.Form is not null)
+                    return SurfaceValidation.Invalid(
+                        "A surface item cannot declare both a package and a form.");
                 if (!ValidatePackage(item.Package))
                     return SurfaceValidation.Invalid("A surface item has invalid package metadata.");
+                if (!ValidateForm(item.Form))
+                    return SurfaceValidation.Invalid("A surface item has an invalid form.");
+                if (item.GameId is not null)
+                    hasGameItem = true;
             }
+            if (hasGameItem)
+                sectionsWithGameItems.Add(section.Id);
         }
 
-        if (!ValidateMounts(surface, sectionIds))
+        if (!ValidateMounts(surface, sectionIds, sectionsWithGameItems))
             return SurfaceValidation.Invalid("The surface mounts are invalid.");
 
         if (surface.Catalog is not { } catalog)
@@ -751,7 +774,10 @@ public sealed partial class ApplicationApi
         return SurfaceValidation.Valid;
     }
 
-    private static bool ValidateMounts(ModuleSurface surface, HashSet<string> sectionIds)
+    private static bool ValidateMounts(
+        ModuleSurface surface,
+        HashSet<string> sectionIds,
+        HashSet<string> sectionsWithGameItems)
     {
         var mounts = surface.Mounts;
         if (mounts is null)
@@ -770,11 +796,13 @@ public sealed partial class ApplicationApi
             if (mount.Order is < 0 or > 1000)
                 return false;
             if (mount.Slot is not (SurfaceSlots.Sidebar or SurfaceSlots.AppBar
-                or SurfaceSlots.Group or SurfaceSlots.Game))
+                or SurfaceSlots.Group or SurfaceSlots.Game
+                or SurfaceSlots.GameTab or SurfaceSlots.GameMenu))
             {
                 return false;
             }
-            var requiresSection = mount.Slot is SurfaceSlots.Group or SurfaceSlots.Game;
+            var requiresSection = mount.Slot is SurfaceSlots.Group or SurfaceSlots.Game
+                or SurfaceSlots.GameTab or SurfaceSlots.GameMenu;
             if (mount.SectionId is null)
             {
                 if (requiresSection)
@@ -784,8 +812,106 @@ public sealed partial class ApplicationApi
             {
                 return false;
             }
+            if (mount.Slot is SurfaceSlots.GameTab or SurfaceSlots.GameMenu
+                && (mount.SectionId is null || !sectionsWithGameItems.Contains(mount.SectionId)))
+            {
+                return false;
+            }
             if (!ValidateGlyph(mount.Glyph))
                 return false;
+        }
+        return true;
+    }
+
+    private static bool ValidateForm(SurfaceForm? form)
+    {
+        if (form is null)
+            return true;
+        if (form.Fields is null || form.Fields.Count > MaximumFormFields)
+            return false;
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in form.Fields)
+        {
+            if (field is null)
+                return false;
+            if (!IsDisplayText(field.Name, MaximumTokenLength, required: true))
+                return false;
+            if (!names.Add(field.Name))
+                return false;
+            if (field.Type is not ("string" or "int" or "bool" or "enum"))
+                return false;
+            if (!IsDisplayText(field.Label, MaximumTokenLength, required: true))
+                return false;
+
+            HashSet<string>? choices = null;
+            if (field.Choices is not null)
+            {
+                if (field.Choices.Count > MaximumFormChoices)
+                    return false;
+                choices = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var choice in field.Choices)
+                {
+                    if (!IsDisplayText(choice, MaximumTokenLength, required: true)
+                        || !choices.Add(choice))
+                    {
+                        return false;
+                    }
+                }
+            }
+            if (field.Type == "enum" && (choices is null || choices.Count == 0))
+                return false;
+            if (field.Default is not null && !ValidateFormValue(field, field.Default))
+                return false;
+        }
+
+        if (form.Submit is null)
+            return form.Revision is null && form.Effects is null;
+        if (!IsDisplayText(form.Submit, MaximumTokenLength, required: true))
+            return false;
+        if (!IsFormRevision(form.Revision))
+            return false;
+        if (form.Effects is null || form.Effects.Count is 0 or > 4)
+            return false;
+        var effects = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var effect in form.Effects)
+        {
+            if (!SurfaceFormEffects.IsKnown(effect) || !effects.Add(effect))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool ValidateFormValue(SettingField field, string value)
+    {
+        if (!IsDisplayText(value, MaximumTokenLength, required: true))
+            return false;
+        return field.Type switch
+        {
+            "string" => true,
+            "int" => int.TryParse(
+                value,
+                NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture,
+                out _),
+            "bool" => value is "true" or "false",
+            "enum" => field.Choices is not null
+                && field.Choices.Contains(value, StringComparer.Ordinal),
+            _ => false,
+        };
+    }
+
+    private static bool IsFormRevision(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > MaximumFormRevisionLength)
+            return false;
+        foreach (var character in value)
+        {
+            if (!char.IsAsciiLetterOrDigit(character)
+                && character is not ('.' or '_' or ':' or '-'))
+            {
+                return false;
+            }
         }
         return true;
     }

@@ -60,6 +60,9 @@ public sealed record GuestBootstrapConfig
     /// The paths are only usable when the module's approved root grants include them.</summary>
     public GuestWorkspaceSnapshot? Workspace { get; init; }
 
+    /// <summary>Manifest metadata for store apps bound to approved game roots.</summary>
+    public IReadOnlyList<Re.Product.StoreApp> StoreInstalls { get; init; } = [];
+
     /// <summary>Stable names of optional host services actually present in the live host
     /// composition. Null means the legacy fixture assumption that every core proxy exists.</summary>
     public IReadOnlyList<string>? AvailableServices { get; init; }
@@ -207,7 +210,7 @@ public sealed record GuestBootstrapConfig
                 root,
                 ["moduleId", "modulePath", "assembly", "entry", "stateRoot", "cacheRoot",
                  "moduleOptions", "platform", "paths", "hostInfo", "productPaths",
-                 "workspace", "availableServices", "origin"],
+                 "workspace", "availableServices", "origin", "storeInstalls"],
                 "bootstrap",
                 out error))
         {
@@ -298,6 +301,10 @@ public sealed record GuestBootstrapConfig
             ProductPaths = productPaths,
             Workspace = workspace,
             AvailableServices = availableServices,
+            StoreInstalls = root.TryGetProperty("storeInstalls", out var installs)
+                ? installs.Deserialize<Re.Product.StoreApp[]>(GuestJson.StrictOptions)
+                    ?? throw new GuestBootstrapException("Invalid store installs.")
+                : [],
             Origin = origin,
         };
         return true;

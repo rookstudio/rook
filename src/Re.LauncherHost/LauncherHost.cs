@@ -73,7 +73,8 @@ internal static class LauncherHost
             version,
             refreshStatus,
             options.BundleRoot,
-            options.Clock?.Invoke()).ConfigureAwait(false);
+            options.Clock?.Invoke(),
+            options.ReadDaemonStatus).ConfigureAwait(false);
         if (passiveExit is not null)
             return passiveExit.Value;
 
